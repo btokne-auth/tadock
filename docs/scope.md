@@ -1,0 +1,260 @@
+# TaDock: scope and plan
+
+Last updated: Dec 24, 2026
+Status: building. Look F is locked. The empty notch (D2) is built and waits for Pau's test on her laptop.
+
+## Name
+TaDock = Taurus + dock, and it sounds like "ta-da!".
+
+## What it is
+A very light Windows desktop widget for daily use. It turns a screenshot into a reminder, converts files, and keeps quick actions within reach. Mobile (Android) comes later.
+
+For Pau's own use first, in a private repo.
+
+## One-day build
+Pau has one day and is aiming for all 9 features. Build in this order, so whatever is finished always works. Each step must work before the next one starts.
+
+- D1. Create the private repo and add the docs.
+- D2. Set up GitHub to build the Windows app, then test an empty notch: see-through around the cat, stays on top, memory, CPU, and whether Windows warns about it.
+- D3. Lock look F and write a short `DESIGN.md`.
+- D4. Reminders and quick add, with missed reminders and starting with Windows, because without those two a reminder can't be relied on. Save the time each reminder is finished from the first version, so the history has data from day one.
+- D5. Snap: capture, read the text, suggest a reminder, copy the text.
+- D6. Pin a screenshot.
+- D7. Snippets and letter case converter.
+- D8. Convert documents: MD and TXT, PDF, Word, then Excel.
+- D9. Convert images, then the shelf.
+- D10. Final check on Pau's laptop, and a short README.
+
+If time runs short, these move to after the one-day build first: the history screen (its data is still saved from day one), the shelf, converting images, repeating reminders, changing the shortcuts. Android always comes after. The stages further down stay as the full plan.
+
+Why this order: Isola (github.com/Scriptily/isola-notch), a free Windows notch app, already has a shelf, image conversion, typed reminders and copying text from the screen. TaDock builds what Isola doesn't have first: screenshot to reminder, Taglish dates, document conversion, pinned screenshots, snippets and letter case. Isola is GPL-3.0, so its code is never copied.
+
+GitHub builds the app, so Pau does not need to install Rust or the C++ Build Tools on her laptop.
+
+## v1 features (Windows only)
+1. **Snap to reminder:** press a shortcut, drag a box on the screen, and the app reads the text and suggests a title, date and time. The user always confirms before it saves.
+2. **Reminders:** list, snooze, done, repeat, a history of what was finished, and catch-up for reminders missed while the laptop was off.
+3. **Quick add:** type something like "pasa report bukas 3pm" (English and Taglish).
+4. **Copy text from screen.**
+5. **Convert files:** see the table below.
+6. **Shelf:** park files, links, text or screenshots, then click one to copy it and paste it anywhere. See "Shelf rules" below.
+7. **Pin a screenshot:** it floats on top of other windows until closed.
+8. **Snippets:** a searchable list of saved text with one-click copy. Each one has a name and its text, and there is no limit on how many.
+9. **Letter case converter:** UPPERCASE, lowercase, Sentence case and Title Case. Copy text, pick a case, then paste.
+
+## Shelf rules (proposed defaults)
+- Items stay for 7 days, even after a restart, then clear by themselves. Settings: 1 day, 7 days, or until removed.
+- Any item can be kept, so it never clears.
+- Each item shows how long it has left.
+- There is no limit on how many items it holds. See "How many snippets and shelf items" below.
+- Files on the shelf are links to the original. Clearing one never deletes or moves the real file.
+- Screenshots that exist only on the shelf go to the Recycle Bin when they clear.
+
+## Conversions
+| From | To | How |
+|---|---|---|
+| DOCX, XLSX | PDF | The laptop's own Word or Excel |
+| PDF | PNG | Windows' own PDF tools |
+| PDF | TXT, MD | Built in; scanned pages use OCR |
+| PDF | DOCX | Word; complex layouts will shift |
+| DOCX | TXT, MD | Built in |
+| MD, TXT | DOCX, PDF | Built in, simple layout |
+| XLSX | TXT, MD | Built in, as tables |
+| PNG/JPG | PDF, GIF, TXT | Built in; TXT uses OCR |
+| GIF | PNG | Built in, one image per frame |
+
+- DOCX or XLSX to PDF, and PDF to DOCX, need Office installed. Without it, the app says so instead of producing a messy file.
+- Pairs that don't make sense (like GIF to XLSX) are not shown.
+- Choosing or dropping a file never converts it by itself. The user picks the type, and can still change the file.
+
+## Not in v1
+Accounts, sync, cloud AI, mobile, and audio or video conversion.
+
+## Later, in this order
+1. Blur private information before sharing a screenshot
+2. Remove location data from photos
+3. Compress images, and merge or split PDFs
+4. QR reader and file hash checker
+5. Clipboard history that skips passwords
+6. CSV and JSON conversion
+
+Moved out of v1 (proposed, Dec 24):
+- Dragging a file out of the shelf. Windows needs separate code for it, so v1 copies the file instead.
+- Snippet starter packs: Excel formulas, Windows shortcuts, common replies, and Git and terminal commands. None on by default.
+- camelCase, snake_case and kebab-case in the letter case converter.
+
+Other ideas, not ordered: clean paste, work modes, focus timer, keep awake, laptop and network info.
+
+## Limits to design for
+- Windows 10 and 11, office laptops with 8 GB RAM
+- Works offline and installs without admin rights
+- Screenshots and reminders stay on the laptop
+- If a company blocks apps its IT hasn't approved, the app needs IT's okay. It does not work around the block.
+
+Targets, to be measured on Pau's laptop in D2:
+
+| | Target |
+|---|---|
+| Memory while resting | under 30 MB |
+| Memory with the window open | under 100 MB |
+| Installer | under 20 MB |
+| CPU when idle | about 0% |
+
+## Stack
+| Part | Choice | Status |
+|---|---|---|
+| Language | Rust | Decided |
+| UI | Slint, a notch at the top of the screen, drawn without the graphics card | Decided; Tauri 2 only if the D2 test fails |
+| Window | Our own see-through window that Slint draws into, with no extra window library | Built in D2, waiting for the test on a real laptop |
+| Storage | SQLite, on the laptop | Proposed |
+| Text reading (OCR) | Windows' built-in OCR, Tesseract as backup | Tested in D5 |
+| Date reading | Our own English and Taglish rules | Proposed |
+
+The app's logic goes in its own Rust core, separate from the UI, so the UI can be swapped and Android can reuse it.
+
+**Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock's own number comes from the D2 test. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
+
+**Credit:** Slint's free licence asks for a visible credit, so Settings says "Made with Slint". Check the exact wording before any public release.
+
+## Risks to test first
+- **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer). Filipino support is unconfirmed.
+- **Memory:** the targets above are goals, not measured results.
+- **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. It worked in a Windows-like test setup, so Pau's laptop is the real test.
+- **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. Check on Pau's laptop in D2.
+- **Drag and drop:** our own window can ask Windows for dropped files directly. Build and test it in D8. Dragging files out is moved to later.
+- **Office conversions:** they depend on the Word or Excel version on the laptop.
+- **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
+
+## Stages and tasks
+**Stage 0: Setup and risk check**
+1. Create the private repo and add these docs.
+2. Set up GitHub to build the app, so nothing has to be installed on Pau's laptop.
+3. Test OCR on 10 real screenshots, including Taglish chats.
+4. Test an empty Slint notch: see-through window, memory and CPU.
+5. Test Word to PDF on Pau's laptop.
+6. Decide: continue with Slint or switch to Tauri.
+
+**Stage 1: Design**
+
+7. Compare 2-3 notch looks side by side; Pau picks one.
+8. Write `DESIGN.md`.
+
+**Stage 2: Reminders**
+
+9. Tray icon, shortcut and main window.
+10. Reminder storage and list.
+11. Timing, notifications, snooze and catch-up.
+12. Quick add with date reading.
+
+**Stage 3: Snap**
+
+13. Drag-to-select capture, including multiple monitors.
+14. OCR and copy text.
+15. Suggested reminder and confirm screen.
+16. Pin a screenshot on top.
+
+**Stage 4: Shelf and text tools**
+
+17. Shelf: drop in, copy, and open.
+18. Shelf timing: time left, keep, and clearing.
+19. Snippets with search.
+20. Letter case converter.
+
+**Stage 5: Convert**
+
+21. Images, started from the shelf.
+22. PDF.
+23. Word, MD and TXT.
+24. Excel.
+
+**Stage 6: Release**
+
+25. Settings, start with Windows, and memory check.
+26. Polish, installer and README.
+27. One week of daily use, then fixes.
+
+**Stage 7: Android**
+
+28. Share a screenshot to the app.
+29. Phone notifications.
+
+Stages 2 to 5 each end with a version Pau can install and use.
+
+## The notch (chosen)
+A small notch at the top edge of the screen instead of a normal window. It grows and shrinks like a phone's dynamic island, with TaDock's own look.
+
+Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
+
+- Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The pill with the next reminder shows when that reminder is within the hour, or when the mouse is on the cat
+- Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
+- Full screen: TaDock hides while an app is full screen, like a video or a slideshow. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
+- Right-click the cat: Hide for 1 hour, Settings, Quit. While hidden, reminders wait quietly and show when it's back (proposed)
+- Colours: light and dark. The panel is solid, and the cat has a thin light edge so she still shows on dark windows
+- Keyboard: opening TaDock takes the keyboard, and closing it gives the keyboard back to the app that had it. Pointing at the cat never takes it
+- Reminder due: it grows to show the reminder with Done and Snooze, then shrinks back
+- Click or shortcut: opens to Quick add, the reminder list (it scrolls), Snap, Convert, Snippets, Case and Shelf. Click her head or anywhere else to close
+- Drag a file onto it: choose convert, remind me, or keep on the shelf
+
+## Choosing a time (as designed in look F)
+- **Typing:** today, tomorrow, bukas, makalawa, weekdays (friday, sa lunes), dates (dec 28) and "in 20 min". No time typed: offer two quick times that follow the clock, plus a calendar button.
+- **Picker:** one big line always shows the result, like "Mon, Dec 28, 4:30 PM", and how far away it is. You can type over it ("fri 4:30pm"). Below it, the next 7 days starting today, then the whole day as one bar: slide the cat's paw, or click a spot or an hour. Dragging moves in 15-minute steps, the arrows in 5. Clicking the month name opens a full month for far dates.
+- **Picker, helpful details:** dots show reminders already set that day, night hours are shaded, and time that has passed is blanked out and can't be picked. It warns when another reminder is less than 15 minutes away.
+- **Where it opens:** the calendar button in Quick add, the name or time of any reminder, Edit after a snap, Remind me on a dragged file, and Snooze until.
+- **Snooze:** 10 min, 30 min, 1 hour or 3 hours in one click, or "Snooze until" for any day and time. It can always be undone.
+
+## Missed and repeating reminders (as designed in look F)
+- **Laptop was off or asleep:** one card shows on return, like "3 missed", with Later and See them. In the list they are labelled Missed. Opening one suggests the next full hour.
+- **Ignored while the laptop was on:** it waits at the top as "Missed 3:00 PM" until it is ticked, snoozed or changed. A reminder never disappears by itself.
+- **Several due at the same time:** show the first and say how many more. (Rule only, not in the demo.)
+- **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
+- Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
+- A month without that date uses its last day, then goes back to the original date the month after. Save the original date, or a reminder on the 31st slowly turns into the 28th.
+- Check the clock again when the laptop wakes up or its time changes.
+
+## Editing names, notes and files (as designed in look F)
+- **Reminder name and note:** both sit at the top of the same screen as the date and time. Clicking a name opens it with the name selected. A cleared name goes back to the old one. The note shows in the list and in full (up to two lines) when the reminder is due.
+- **Snap:** the text it read is saved as the note, so the original message stays with the reminder.
+- **Converted file:** click its name to rename the new file. The original is never renamed.
+- **Shelf:** renaming a file renames the real file on the laptop (decided by Pau, Dec 24). "File renamed" and Undo show for a few seconds. If Windows refuses because the file is open in another app, or a file with that name already exists, say so and change nothing. Renaming a web link changes only its label.
+- The file type (.pdf, .docx) can't be changed while renaming, and characters Windows doesn't allow are left out. Enter saves, Escape cancels.
+
+## What a snap can give (as designed in look F)
+- **Text with a time:** suggests the reminder, ready to confirm or edit.
+- **Text with no time:** suggests the name, and Remind me asks for the time.
+- **Only a picture:** no text to copy, but it can still be pinned, kept or used for a reminder.
+- **Keep** puts the picture on the shelf. **Pin** floats it on top of other windows.
+
+## How many snippets and shelf items (as designed in look F)
+- **No limit on either.** Both lists show about four rows, then scroll, and both can be searched.
+- **Keeping it light:** snippets are only text, and files on the shelf are only links, so they take almost no space. Draw only the rows on screen. Test with 1,000 snippets (D7) and 500 shelf items (D9) and check the memory target still holds.
+- **Screenshots that exist only on the shelf are real pictures**, so they do take space. They clear after 7 days unless kept. If the kept ones pass 500 MB in total, TaDock says so and lets the user choose what to remove. It never deletes them by itself. (Proposed)
+- **Snippets:** click to copy, pencil to change or delete. Typing a new name and pressing Add starts a new one. The add screen stays open while the user copies text from another window. With no name, the first words of the text become the name.
+- **Shelf:** Add opens the Windows file picker, same result as dragging a file in. Click a row to copy the file itself, ready to paste into an email or a folder. The pencil renames it. Pointing at a row shows Open and Remove. Remove only takes it off the shelf and never touches the real file. Adding the same file twice moves it to the top instead of listing it twice.
+- Delete and Remove can be undone for 5 seconds.
+
+## History of finished reminders (as designed in look F)
+- **Where it is:** a line under the list, like "3 done today", opens it. When the list is empty, that line sits beside "Nothing left to do", and the resting notch shows it too.
+- **What it shows:** finished reminders grouped by day, with the time each one was finished. It can be searched by name, note or day ("yesterday", "monday").
+- **Copy week** copies the last 7 days as plain text, ready to paste into a report. One day can be copied on its own, and after a search it copies only the matches.
+- **Put back** returns a reminder ticked by mistake while its time is still ahead. **Do again** makes a new reminder from an old one and asks for a new time; the old entry stays in the history.
+- **How long it stays:** until the user removes it. It is only text and stays on the laptop. Settings has a Clear button for it, with Undo for 5 seconds. (Proposed)
+- **Left out on purpose:** streaks, points and charts.
+- A reminder ticked just before adding another one must still reach the history.
+
+## Settings (as designed in look F)
+| Setting | Starts as |
+|---|---|
+| Start with Windows | On |
+| Sound when something is due | On |
+| Hide when I share my screen | On |
+| Look | Auto, which follows Windows; or Light, or Dark |
+| Shortcut to open | Ctrl + Alt + Q |
+| Shortcut to snap | Ctrl + Alt + W |
+| Shelf clears after | 7 days; or 1 day, or Never |
+| History | Clear, with Undo |
+
+- Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
+- "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
+
+## Open questions
+- Check trademarks and domains before any public release. Similar names already exist, such as TDock and TaraDock, which are also Windows dock tools.

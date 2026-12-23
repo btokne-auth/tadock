@@ -1,0 +1,84 @@
+# Design: TaDock
+
+Look F, locked by Pau on Dec 24, 2026.
+Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
+
+## Direction
+A small black cat peeks over a panel at the top edge of the screen. She sleeps when nothing is near, and the panel opens under her paws when needed.
+
+It should feel calm, quick and a little alive. The cat brings the personality, so the panel itself stays plain: one green, no decoration. Her arrow tail is the nod to Sagittarius, and the name is the nod to Taurus.
+
+## Colour
+| Role | Light | Dark |
+|---|---|---|
+| Panel | `#f5f6f7` | `#2b2d30` |
+| Text | `#1b1c1e` | `#f1f3f4` |
+| Muted text | `#55585e` | `#a7adb4` |
+| Hint inside a field | `#65686e` | `#9aa0a7` |
+| Green fill: main button, ticks, picked day (white text on it) | `#0b7a5b` | `#108264` |
+| Green text: links, "Copied" | `#0b7a5b` | `#55cfa6` |
+| Soft green: time buttons | green at 12%, text `#086349` | light green at 18%, text `#86e2c3` |
+| Plain button | black at 7% | white at 10% |
+| Field | white at 72% | white at 7% |
+| Field border | black at 14% | white at 16% |
+| Divider | black at 12% | white at 13% |
+| Focus ring | green at 28%, 3 px | light green at 34%, 3 px |
+| Menu | `#ffffff` | `#383b3f` |
+
+- The cat is always `#1a1b1d` with yellow eyes `#ffd65c`. A thin white edge at 60% keeps her visible on dark windows.
+- Green means "main action", "picked" or "you are typing here". Nothing else gets a colour. Missed and due are said in words.
+- In code, colours live in `app/ui/look.slint`. Other files never write a colour of their own.
+
+## Type
+- Geist (free licence, packed inside the app) in three weights: 400, 500 and 600.
+
+| Size | Used for |
+|---|---|
+| 26 | The time of the next reminder |
+| 17, weight 600 | Main line on a card, next reminder |
+| 16 | Text in a field |
+| 15 | List rows, settings |
+| 14 | Buttons, the resting pill |
+| 13 | Second lines, dates |
+| 12 | Tool names |
+
+- Sentence case everywhere. Short and plain: "Missed 3:00 PM", "Nothing left to do".
+
+## Spacing and layout
+Sizes are in px at 100% zoom, width x height.
+
+| State | Size | Corner | Gap above |
+|---|---|---|---|
+| Nap (only the cat and her ledge) | 64 x 20 | 10 | 28 |
+| Pill | 272 x 36 | 18 | 30 |
+| Open list, Convert, Snippets, Case, Shelf | 424 wide, height fits | 22 | 48 |
+| Edit and date picker | 480 x 408 | 22 | 48 |
+| Cards: due, missed, snap, dropped file | 372 to 392 wide | 24 | 52 to 58 |
+
+- Things sit 10 px from the panel's edge. Cards use 12, with text at 18.
+- Heights: field 44, button 36, small button 32, first reminder 56, other rows 40, tools 52.
+- Corners: field 12, button 10, small button 8, group 14, menu 12.
+- A wide panel always moves back inside the screen, 8 px from the side.
+
+## Components
+- **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open), happy (saved, done, copied), curious (a file is over her), worried (a problem).
+- **Tail:** only when open. Three quick wags when something is saved or done.
+- **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
+- **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right.
+- **Lists:** about four rows, then scroll. Actions for a row show when the mouse is on it.
+- **Delete, remove, rename:** happen right away, with Undo for 5 seconds. No "are you sure?".
+- **Shadow:** soft and wide when open. Small at rest, so it never blocks clicks on the app behind.
+
+## Motion
+- Opening, closing and resizing: 300 ms, `cubic-bezier(0.23, 1, 0.32, 1)`. Fast at first, then it settles.
+- Hover, fades and rings: 130 ms.
+- A small bounce only for "reminder due" and "file ready", because those should catch the eye.
+- Everything follows "Animation effects" in Windows. When that is off, changes are instant.
+- Nothing moves while she naps, so TaDock uses no processor.
+
+## Don'ts
+- No coloured strip on the side of a card, no gradients, no icons in coloured squares, no colour-coding.
+- No frosted glass, and nothing that rotates or stretches. The light way of drawing can't do them. The wag is five drawn steps.
+- No streaks, points or charts.
+- No second accent colour.
+- Nothing borrowed from Sipot: not its fonts, colours, dots or black pill.
