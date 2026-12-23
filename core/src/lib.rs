@@ -1,0 +1,12 @@
+//! TaDock's logic. There are no screens and no Windows code in here, so the phone app can use it later.
+
+pub mod clock;
+pub mod reading;
+pub mod repeat;
+pub mod say;
+pub mod store;
+
+pub use clock::{Day, Moment};
+pub use reading::{Heard, read};
+pub use repeat::Repeat;
+pub use store::{Finished, Reminder, Store};

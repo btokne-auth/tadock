@@ -5,9 +5,9 @@ name: Build TaDock
 on:
   push:
     branches: [main]
-    paths: ["app/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+    paths: ["app/**", "core/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
   pull_request:
-    paths: ["app/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+    paths: ["app/**", "core/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
   workflow_dispatch: # adds a "Run workflow" button on the Actions page
 
 permissions:
@@ -28,6 +28,11 @@ jobs:
             ~/.cargo/registry
             target
           key: windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows- # a new library doesn't mean starting over
+
+      # Dates, reminders and saving. If any of these is wrong, there is no new app to download.
+      - name: Test the reminder logic
+        run: cargo test --release --locked -p tadock-core
 
       - name: Build
         run: cargo build --release --locked

@@ -6,7 +6,7 @@ A very light Windows desktop widget that turns screenshots into reminders, conve
 ## Stack
 - Language: Rust
 - UI: Slint, drawn without the graphics card, inside our own see-through window (Tauri 2 only if the D2 test fails)
-- Database: SQLite, on the laptop (starts in D4)
+- Database: SQLite, on the laptop
 - OCR: Windows' built-in OCR, Tesseract as backup (starts in D5)
 - Hosting: none, the app works offline
 - Builds: GitHub builds the Windows app (`.github/workflows/build.yml`)
@@ -24,6 +24,9 @@ cargo run --example pictures
 
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
+
+# on any computer: tests the dates, the reminders and saving
+cargo test -p tadock-core
 ```
 
 ## Structure
@@ -33,7 +36,11 @@ cargo run --example pictures -- 1.25
 - `app/src/clipboard.rs`: copy and paste.
 - `app/src/checks.rs`: memory, CPU and Windows version for the test panel.
 - `app/fonts/`: Geist and its licence.
-- `core/` (starts in D4): reminders, dates, reading text and conversions. No UI and no Windows code here.
+- `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
+- `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
+- `core/src/store.rs`: saves reminders, the history and settings, with a daily backup.
+- `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
+- `core/tests/phrases.md`: every phrase TaDock understands. It's also the test, so add a row to teach it something new.
 
 ## People
 | Person | Owns |
@@ -42,8 +49,8 @@ cargo run --example pictures -- 1.25
 
 ## Status
 - **Done:** D1, repo and docs; D3, look F locked and `DESIGN.md` written
-- **In progress:** D2, the empty notch. Built, waiting for Pau's test on her laptop
-- **Pending:** D4 to D10 (see `docs/scope.md`)
+- **In progress:** D2, the empty notch. Built, waiting for Pau's test on her laptop. D4, reminders: the logic is done, the screens come after the D2 test
+- **Pending:** D5 to D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

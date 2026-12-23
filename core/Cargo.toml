@@ -1,0 +1,11 @@
+[package]
+name = "tadock-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "TaDock's logic: reading dates, reminders and their history. No screens and no Windows code."
+
+[dependencies]
+# Keeps everything in one small file on the laptop.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

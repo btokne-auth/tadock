@@ -1,0 +1,384 @@
+//! Saves, changes, ticks and undoes reminders, the way the screens will.
+
+use std::fs;
+use std::path::PathBuf;
+use tadock_core::store::{Draft, Opened, Store};
+use tadock_core::{Moment, Repeat, read};
+
+fn at(text: &str) -> Moment {
+    text.parse().unwrap()
+}
+
+fn now() -> Moment {
+    at("2026-12-24 14:15")
+}
+
+/// Adds a line the way Quick add will.
+fn add(store: &Store, line: &str) -> i64 {
+    let heard = read(line, now());
+    let draft = Draft {
+        repeat: heard.repeat,
+        date: heard.date,
+        ..Draft::new(&heard.name, heard.when().expect("this line has no time"))
+    };
+    store.add(&draft).unwrap()
+}
+
+fn names(store: &Store) -> Vec<String> {
+    store.waiting().unwrap().into_iter().map(|r| r.name).collect()
+}
+
+fn folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("tadock-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Windows doesn't delete a file that is still open, so close it first.
+fn clean(folder: PathBuf, store: Store) {
+    drop(store);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_soonest_comes_first() {
+    let store = Store::in_memory().unwrap();
+    for line in ["pasa report bukas 3pm", "reply to Ana 5:30pm", "submit form 3pm", "dentist jan 5 9am"] {
+        add(&store, line);
+    }
+    assert_eq!(names(&store), ["Submit form", "Reply to Ana", "Pasa report", "Dentist"]);
+    assert_eq!(store.next_ring().unwrap(), Some(at("2026-12-24 15:00")));
+}
+
+#[test]
+fn ticking_and_undoing() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "submit form 3pm");
+    let before = store.get(id).unwrap().unwrap();
+    let ticked = store.tick(id, now()).unwrap().unwrap();
+    assert_eq!((ticked.next, names(&store).len()), (None, 0));
+    assert_eq!(store.done_on(now().day()).unwrap(), 1);
+    assert_eq!(store.next_ring().unwrap(), None);
+    store.untick(&ticked).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap(), before);
+    assert_eq!(store.done_on(now().day()).unwrap(), 0);
+    // Ticking something that isn't there does nothing.
+    assert_eq!(store.tick(999, now()).unwrap(), None);
+}
+
+#[test]
+fn repeating_ones_come_back() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "timesheet every friday 5pm");
+    let ticked = store.tick(id, at("2026-12-25 17:05")).unwrap().unwrap();
+    assert_eq!(ticked.next, Some(at("2027-01-01 17:00")));
+    assert_eq!(store.get(id).unwrap().unwrap().when(), at("2027-01-01 17:00"));
+    store.untick(&ticked).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().when(), at("2026-12-25 17:00"));
+}
+
+#[test]
+fn the_31st_stays_the_31st() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "bayad renta tuwing katapusan 9am");
+    let mut days = Vec::new();
+    for _ in 0..5 {
+        let when = store.get(id).unwrap().unwrap().when();
+        days.push(when.to_string()[..10].to_string());
+        store.tick(id, when.plus(5)).unwrap();
+    }
+    assert_eq!(days, ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+}
+
+#[test]
+fn snoozing_does_not_move_the_schedule() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "vitamins every day 9am");
+    let due = at("2026-12-25 09:00");
+    let before = store.snooze(id, due.plus(30)).unwrap().unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().when(), at("2026-12-25 09:30"));
+    // Undo
+    store.put(&before).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().when(), due);
+    // Snooze again and finish it: tomorrow it's 9:00 again, not 9:30.
+    store.snooze(id, due.plus(30)).unwrap();
+    store.tick(id, due.plus(31)).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().when(), at("2026-12-26 09:00"));
+}
+
+#[test]
+fn ringing_and_missed() {
+    let store = Store::in_memory().unwrap();
+    let a = add(&store, "water the plants 3pm");
+    let b = add(&store, "call Leo 3pm");
+    add(&store, "reply to Ana 5:30pm");
+    assert!(store.ringing(at("2026-12-24 14:59")).unwrap().is_empty());
+    let due: Vec<_> = store.ringing(at("2026-12-24 15:00")).unwrap().into_iter().map(|r| r.id).collect();
+    assert_eq!(due, [a, b]);
+    store.mark_told(a).unwrap();
+    store.mark_told(b).unwrap();
+    // They showed once, and still wait in the list.
+    assert!(store.ringing(at("2026-12-24 15:10")).unwrap().is_empty());
+    assert_eq!(names(&store).len(), 3);
+    assert_eq!(store.next_ring().unwrap(), Some(at("2026-12-24 17:30")));
+    // A snoozed one rings again.
+    store.snooze(a, at("2026-12-24 15:20")).unwrap();
+    assert_eq!(store.next_ring().unwrap(), Some(at("2026-12-24 15:20")));
+    assert_eq!(store.ringing(at("2026-12-24 15:20")).unwrap()[0].id, a);
+}
+
+#[test]
+fn changing() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "vitamins every day 3pm");
+    store.snooze(id, at("2026-12-24 15:30")).unwrap();
+    let snoozed = store.get(id).unwrap().unwrap();
+    // A new name and note. The time in the screen is the snoozed one, and it stays snoozed.
+    let mut draft = Draft {
+        note: " After lunch ".into(),
+        repeat: Repeat::Daily,
+        ..Draft::new("Vitamin C", snoozed.when())
+    };
+    store.change(id, &draft).unwrap();
+    let after = store.get(id).unwrap().unwrap();
+    assert_eq!((after.name.as_str(), after.note.as_str()), ("Vitamin C", "After lunch"));
+    assert_eq!((after.due, after.snoozed), (snoozed.due, snoozed.snoozed));
+    // A new time replaces the snooze. An empty name keeps the old one.
+    draft.name = "  ".into();
+    draft.due = at("2026-12-24 20:00");
+    let before = store.change(id, &draft).unwrap().unwrap();
+    let after = store.get(id).unwrap().unwrap();
+    assert_eq!(
+        (after.name.as_str(), after.when(), after.snoozed),
+        ("Vitamin C", at("2026-12-24 20:00"), None)
+    );
+    store.put(&before).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().when(), at("2026-12-24 15:30"));
+    // Taking it away, and back.
+    let gone = store.remove(id).unwrap().unwrap();
+    assert!(names(&store).is_empty());
+    store.put(&gone).unwrap();
+    assert_eq!(names(&store), ["Vitamin C"]);
+    // Nothing without a name.
+    let id = store.add(&Draft::new("   ", at("2026-12-25 09:00"))).unwrap();
+    assert_eq!(store.get(id).unwrap().unwrap().name, "Reminder");
+}
+
+/// A week of finished work: what, and when it was ticked.
+fn with_history() -> Store {
+    let store = Store::in_memory().unwrap();
+    for (name, note, done) in [
+        ("Old thing", "", "2026-12-10 09:00"),
+        ("Reply to HR", "", "2026-12-21 10:00"),
+        ("Book the meeting room", "3rd floor", "2026-12-23 09:00"),
+        ("Team update", "", "2026-12-23 16:00"),
+        ("Call the supplier", "100% paid", "2026-12-24 09:10"),
+        ("Send the invoice", "", "2026-12-24 11:30"),
+    ] {
+        let id = store.add(&Draft { note: note.into(), ..Draft::new(name, at(done)) }).unwrap();
+        store.tick(id, at(done)).unwrap();
+    }
+    store
+}
+
+#[test]
+fn history() {
+    let store = with_history();
+    let find = |text: &str| -> Vec<String> {
+        store.finished(text, now(), 0, 50).unwrap().into_iter().map(|f| f.name).collect()
+    };
+    assert_eq!(find("").len(), 6);
+    assert_eq!(find("")[0], "Send the invoice"); // the newest first
+    assert_eq!(find("invoice"), ["Send the invoice"]);
+    assert_eq!(find("FLOOR"), ["Book the meeting room"]); // in the note
+    assert_eq!(find("yesterday"), ["Team update", "Book the meeting room"]);
+    assert_eq!(find("kahapon").len(), 2);
+    assert_eq!(find("monday"), ["Reply to HR"]);
+    assert_eq!(find("dec 10"), ["Old thing"]);
+    assert_eq!(find("100%"), ["Call the supplier"]); // % is just a letter here
+    assert!(find("_").is_empty() && find("zzz").is_empty());
+    assert_eq!(store.count_finished("", now()).unwrap(), 6);
+    assert_eq!(store.count_finished("yesterday", now()).unwrap(), 2);
+    assert_eq!(store.done_on(now().day()).unwrap(), 2);
+    let page: Vec<_> = store.finished("", now(), 4, 2).unwrap().into_iter().map(|f| f.name).collect();
+    assert_eq!(page, ["Reply to HR", "Old thing"]);
+}
+
+#[test]
+fn copying_the_week() {
+    let store = with_history();
+    let week = "Thu, Dec 24\n- Call the supplier\n- Send the invoice\n\n\
+                Wed, Dec 23\n- Book the meeting room\n- Team update\n\n\
+                Mon, Dec 21\n- Reply to HR";
+    assert_eq!(store.copy_week(now()).unwrap(), week);
+    assert_eq!(store.copy_day(now().day().plus(-3), now()).unwrap(), "Mon, Dec 21\n- Reply to HR");
+    assert_eq!(store.copy_found("invoice", now()).unwrap(), "Thu, Dec 24\n- Send the invoice");
+    assert_eq!(store.copy_day(now().day().plus(1), now()).unwrap(), "");
+}
+
+#[test]
+fn taking_things_out_of_the_history() {
+    let store = with_history();
+    let first = store.finished("", now(), 0, 1).unwrap()[0].clone();
+    store.forget(first.id).unwrap();
+    assert_eq!(store.count_finished("", now()).unwrap(), 5);
+    store.undo_forget().unwrap();
+    assert_eq!(store.count_finished("", now()).unwrap(), 6);
+    // Removing a second one makes the first one final, like in the design.
+    store.forget(first.id).unwrap();
+    store.clear_history().unwrap();
+    assert_eq!(store.count_finished("", now()).unwrap(), 0);
+    store.undo_forget().unwrap();
+    assert_eq!(store.count_finished("", now()).unwrap(), 5);
+    store.clear_history().unwrap();
+    store.forget_for_good().unwrap();
+    store.undo_forget().unwrap();
+    assert_eq!(store.count_finished("", now()).unwrap(), 0);
+}
+
+#[test]
+fn putting_back() {
+    let store = Store::in_memory().unwrap();
+    // Once: it's back where it was.
+    let id = add(&store, "submit form 3pm");
+    store.tick(id, now()).unwrap();
+    let done = store.finished("", now(), 0, 1).unwrap()[0].id;
+    assert_eq!(store.put_back(done).unwrap().unwrap().when(), at("2026-12-24 15:00"));
+    assert_eq!((names(&store).len(), store.count_finished("", now()).unwrap()), (1, 0));
+    // Repeating and renamed since: only the time goes back, and there is still just one.
+    let id = add(&store, "vitamins every day 4pm");
+    store.tick(id, now()).unwrap();
+    let next = store.get(id).unwrap().unwrap();
+    store.change(id, &Draft { repeat: Repeat::Daily, ..Draft::new("Vitamin C", next.due) }).unwrap();
+    let done = store.finished("", now(), 0, 1).unwrap()[0].id;
+    let back = store.put_back(done).unwrap().unwrap();
+    assert_eq!((back.name.as_str(), back.when()), ("Vitamin C", at("2026-12-24 16:00")));
+    assert_eq!(names(&store), ["Submit form", "Vitamin C"]);
+    assert_eq!(store.put_back(done).unwrap(), None);
+}
+
+#[test]
+fn it_is_all_still_there_after_closing() {
+    let folder = folder("closing");
+    {
+        let (store, opened) = Store::open(&folder).unwrap();
+        assert_eq!(opened, Opened::Fine);
+        let id = add(&store, "₱500 para kay Niño bukas 3pm");
+        store.snooze(id, at("2026-12-25 15:30")).unwrap();
+        let done = add(&store, "submit form 3pm");
+        store.tick(done, now()).unwrap();
+        store.set("look", "dark").unwrap();
+    }
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!(opened, Opened::Fine);
+    let waiting = store.waiting().unwrap();
+    assert_eq!(waiting[0].name, "₱500 para kay Niño");
+    assert_eq!(waiting[0].snoozed, Some(at("2026-12-25 15:30")));
+    assert_eq!(store.count_finished("", now()).unwrap(), 1);
+    assert_eq!(store.setting("look").unwrap().as_deref(), Some("dark"));
+    assert_eq!(store.setting("nothing").unwrap(), None);
+    clean(folder, store);
+}
+
+#[test]
+fn a_damaged_file_comes_back_from_the_backup() {
+    let folder = folder("damaged");
+    let today = now().day();
+    {
+        let (store, _) = Store::open(&folder).unwrap();
+        add(&store, "pasa report bukas 3pm");
+        assert!(store.back_up(&folder, today).unwrap());
+        assert!(!store.back_up(&folder, today).unwrap()); // once a day is enough
+        add(&store, "added after the backup bukas 4pm");
+        assert!(store.back_up(&folder, today.plus(1)).unwrap()); // the next day, over the old one
+    }
+    let damage = || fs::write(folder.join("tadock.db"), vec![7u8; 9000]).unwrap();
+    damage();
+    {
+        let (store, opened) = Store::open(&folder).unwrap();
+        assert_eq!(opened, Opened::FromBackup);
+        assert_eq!(names(&store), ["Pasa report", "Added after the backup"]);
+    }
+    assert!(folder.join("tadock-damaged.db").exists()); // set aside, not deleted
+    // No backup either: start over, but still work.
+    damage();
+    fs::remove_file(folder.join("tadock-backup.db")).unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!(opened, Opened::StartedOver);
+    add(&store, "fresh start bukas 3pm");
+    assert_eq!(names(&store).len(), 1);
+    clean(folder, store);
+}
+
+#[test]
+fn a_missing_or_empty_file_comes_back_from_the_backup() {
+    let folder = folder("missing");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    store.back_up(&folder, now().day()).unwrap();
+    drop(store);
+    // A power cut can leave an empty file behind.
+    fs::write(folder.join("tadock.db"), "").unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::FromBackup, 1));
+    drop(store);
+    fs::remove_file(folder.join("tadock.db")).unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::FromBackup, 1));
+    clean(folder, store);
+}
+
+#[test]
+fn a_file_in_use_is_left_alone() {
+    let folder = folder("in-use");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    store.back_up(&folder, now().day()).unwrap();
+    add(&store, "added after the backup bukas 4pm");
+    drop(store);
+    let other = rusqlite::Connection::open(folder.join("tadock.db")).unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let why = Store::open(&folder).err().expect("it should not open").to_string();
+    assert!(why.contains("locked"), "{why}");
+    drop(other);
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::Fine, 2));
+    assert!(!folder.join("tadock-damaged.db").exists());
+    clean(folder, store);
+}
+
+#[test]
+fn a_file_from_a_newer_tadock_is_left_alone() {
+    let folder = folder("newer");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    drop(store);
+    let file = folder.join("tadock.db");
+    rusqlite::Connection::open(&file).unwrap().execute_batch("PRAGMA user_version = 99").unwrap();
+    let before = fs::read(&file).unwrap();
+    let why = Store::open(&folder).err().expect("it should not open").to_string();
+    assert!(why.contains("newer TaDock"), "{why}");
+    assert_eq!(fs::read(&file).unwrap(), before);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn thousands_of_them_stay_quick() {
+    let store = Store::in_memory().unwrap();
+    let start = std::time::Instant::now();
+    for n in 0..5000 {
+        let id = store.add(&Draft::new(&format!("Task {n}"), now().plus(n))).unwrap();
+        if n % 2 == 0 {
+            store.tick(id, now().plus(-n)).unwrap();
+        }
+    }
+    let filled = start.elapsed();
+    let start = std::time::Instant::now();
+    assert_eq!(store.waiting().unwrap().len(), 2500);
+    assert_eq!(store.finished("task 49", now(), 0, 4).unwrap().len(), 4);
+    store.next_ring().unwrap();
+    let asked = start.elapsed();
+    println!("5,000 added in {filled:?}, three questions answered in {asked:?}");
+    assert!(asked.as_millis() < 500);
+}

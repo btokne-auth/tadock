@@ -1,5 +1,5 @@
 [workspace]
-members = ["app"]
+members = ["app", "core"]
 resolver = "3"
 
 # The version you download: small, fast to start, and with nothing extra inside.

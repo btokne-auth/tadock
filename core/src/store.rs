@@ -1,0 +1,528 @@
+//! Keeps reminders, and the ones already finished, in one file on the laptop.
+
+use crate::clock::{Day, Moment};
+use crate::reading::past_day;
+use crate::repeat::Repeat;
+use crate::say;
+use rusqlite::{Connection, Error, ErrorCode, OptionalExtension, Row, ffi, params};
+use std::fs;
+use std::path::Path;
+
+pub type Result<T> = rusqlite::Result<T>;
+
+/// One reminder that is still waiting.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Reminder {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    /// The time it was made for.
+    pub due: Moment,
+    /// A later time picked with Snooze. A repeating one still counts its next time from `due`.
+    pub snoozed: Option<Moment>,
+    pub repeat: Repeat,
+    /// The day of the month it was made for, so the 31st stays the 31st.
+    pub date: u32,
+    /// It has already shown itself as due.
+    pub told: bool,
+}
+
+impl Reminder {
+    /// When it rings.
+    pub fn when(&self) -> Moment {
+        self.snoozed.unwrap_or(self.due)
+    }
+}
+
+/// What the user filled in, for a new reminder or a change.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    pub name: String,
+    pub note: String,
+    pub due: Moment,
+    pub repeat: Repeat,
+    /// The typed day of the month, if it was more than the month has: "every 31st" in February.
+    pub date: Option<u32>,
+}
+
+impl Draft {
+    pub fn new(name: &str, due: Moment) -> Draft {
+        Draft { name: name.into(), note: String::new(), due, repeat: Repeat::Once, date: None }
+    }
+
+    fn name(&self) -> &str {
+        match self.name.trim() {
+            "" => "Reminder",
+            name => name,
+        }
+    }
+
+    fn date(&self) -> u32 {
+        self.date.unwrap_or(self.due.day().parts().2)
+    }
+}
+
+/// One finished reminder in the history.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Finished {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    /// The time it was for.
+    pub due: Moment,
+    /// When it was ticked.
+    pub at: Moment,
+}
+
+/// A tick, with what is needed to undo it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Ticked {
+    pub before: Reminder,
+    /// The next one, if it repeats.
+    pub next: Option<Moment>,
+    history: i64,
+}
+
+/// How opening the file went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opened {
+    Fine,
+    /// The file was damaged or gone. This is the last backup, from today or an earlier day.
+    FromBackup,
+    /// The file was damaged and there was no backup.
+    StartedOver,
+}
+
+pub struct Store {
+    db: Connection,
+}
+
+const FILE: &str = "tadock.db";
+const BACKUP: &str = "tadock-backup.db";
+const DAMAGED: &str = "tadock-damaged.db";
+
+/// The shape of the file. Later versions add steps to the end and never change the old ones,
+/// so a file from any older TaDock still opens.
+const STEPS: &[&str] = &["
+    CREATE TABLE reminders (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        name    TEXT NOT NULL,
+        note    TEXT NOT NULL,
+        due     TEXT NOT NULL,
+        snoozed TEXT,
+        repeat  TEXT NOT NULL,
+        date    INTEGER NOT NULL,
+        told    INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE finished (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        reminder INTEGER NOT NULL,
+        name     TEXT NOT NULL,
+        note     TEXT NOT NULL,
+        due      TEXT NOT NULL,
+        repeat   TEXT NOT NULL,
+        date     INTEGER NOT NULL,
+        at       TEXT NOT NULL,
+        gone     INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX finished_at ON finished (at);
+    CREATE TABLE settings (
+        name  TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) STRICT;
+"];
+
+const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
+const FINISHED: &str = "id, name, note, due, at";
+
+impl Store {
+    /// Opens the file in this folder, or makes one. If the file is damaged or gone, the backup takes over.
+    ///
+    /// Anything else that goes wrong, like a full disk or a file another program is holding, is not
+    /// damage. Then this gives the error and doesn't touch the file.
+    pub fn open(folder: &Path) -> Result<(Store, Opened)> {
+        let (file, backup) = (folder.join(FILE), folder.join(BACKUP));
+        let nothing_there = fs::metadata(&file).map_or(true, |m| m.len() == 0);
+        if !(nothing_there && backup.exists()) {
+            match Store::open_file(&file) {
+                Ok(store) => return Ok((store, Opened::Fine)),
+                Err(why) if !is_damage(&why) => return Err(why),
+                Err(_) => {}
+            }
+        }
+        // Set it aside first. If that doesn't work, stop here instead of writing over it.
+        if file.exists() {
+            fs::rename(&file, folder.join(DAMAGED)).map_err(from_disk)?;
+        }
+        if backup.exists() {
+            fs::copy(&backup, &file).map_err(from_disk)?;
+            match Store::open_file(&file) {
+                Ok(store) => return Ok((store, Opened::FromBackup)),
+                Err(why) if !is_damage(&why) => return Err(why),
+                Err(_) => fs::remove_file(&file).map_err(from_disk)?,
+            }
+        }
+        Store::open_file(&file).map(|store| (store, Opened::StartedOver))
+    }
+
+    /// Only in memory, for tests.
+    pub fn in_memory() -> Result<Store> {
+        Store::prepare(Connection::open_in_memory()?)
+    }
+
+    fn open_file(file: &Path) -> Result<Store> {
+        let store = Store::prepare(Connection::open(file)?)?;
+        let health: String = store.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if health == "ok" { Ok(store) } else { Err(trouble(ffi::SQLITE_CORRUPT, &health)) }
+    }
+
+    fn prepare(db: Connection) -> Result<Store> {
+        // If another program holds the file, wait a second at most. A small cache keeps TaDock light.
+        db.execute_batch(
+            "PRAGMA busy_timeout = 1000; PRAGMA journal_mode = TRUNCATE; PRAGMA cache_size = -256;",
+        )?;
+        let done: u32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let done = done as usize;
+        if done > STEPS.len() {
+            return Err(trouble(ffi::SQLITE_SCHEMA, "these reminders were saved by a newer TaDock"));
+        }
+        for (n, step) in STEPS.iter().enumerate().skip(done) {
+            db.execute_batch(&format!("BEGIN; {step} PRAGMA user_version = {}; COMMIT;", n + 1))?;
+        }
+        // Things removed just before TaDock closed, when there was no more time to undo them.
+        db.execute("DELETE FROM finished WHERE gone = 1", [])?;
+        Ok(Store { db })
+    }
+
+    /// Makes a copy of the file, once a day at most. Call it after starting.
+    pub fn back_up(&self, folder: &Path, today: Day) -> Result<bool> {
+        let today = Moment::new(today, 0).to_string()[..10].to_string();
+        let backup = folder.join(BACKUP);
+        if backup.exists() && self.setting("backed up")?.as_deref() == Some(&today) {
+            return Ok(false);
+        }
+        // Make the new copy first, so there is never a moment without one.
+        let fresh = folder.join("tadock-backup.new");
+        let _ = fs::remove_file(&fresh);
+        self.db.execute("VACUUM INTO ?1", [fresh.to_string_lossy()])?;
+        fs::rename(&fresh, &backup).map_err(from_disk)?;
+        self.set("backed up", &today)?;
+        Ok(true)
+    }
+
+    // Reminders that are waiting.
+
+    pub fn add(&self, draft: &Draft) -> Result<i64> {
+        self.db.execute(
+            "INSERT INTO reminders (name, note, due, snoozed, repeat, date, told) VALUES (?1, ?2, ?3, NULL, ?4, ?5, 0)",
+            params![draft.name(), draft.note.trim(), draft.due.to_string(), draft.repeat.word(), draft.date()],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    /// Everything that is waiting, the soonest first.
+    pub fn waiting(&self) -> Result<Vec<Reminder>> {
+        self.reminders("ORDER BY coalesce(snoozed, due), id", [])
+    }
+
+    pub fn get(&self, id: i64) -> Result<Option<Reminder>> {
+        Ok(self.reminders("WHERE id = ?1", [id])?.pop())
+    }
+
+    /// Saves a change. If the time stays the same, a snooze stays too.
+    /// Gives back the reminder as it was, for Undo.
+    pub fn change(&self, id: i64, draft: &Draft) -> Result<Option<Reminder>> {
+        let Some(before) = self.get(id)? else { return Ok(None) };
+        let same = draft.due == before.when();
+        self.put(&Reminder {
+            name: if draft.name.trim().is_empty() { before.name.clone() } else { draft.name().into() },
+            note: draft.note.trim().into(),
+            repeat: draft.repeat,
+            due: if same { before.due } else { draft.due },
+            snoozed: before.snoozed.filter(|_| same),
+            date: if same && draft.date.is_none() { before.date } else { draft.date() },
+            told: before.told && same,
+            ..before.clone()
+        })?;
+        Ok(Some(before))
+    }
+
+    /// Rings again at a later time. Gives back the reminder as it was, for Undo.
+    pub fn snooze(&self, id: i64, until: Moment) -> Result<Option<Reminder>> {
+        let Some(before) = self.get(id)? else { return Ok(None) };
+        self.put(&Reminder { snoozed: Some(until), told: false, ..before.clone() })?;
+        Ok(Some(before))
+    }
+
+    /// Takes a reminder away without finishing it. Gives it back, for Undo.
+    pub fn remove(&self, id: i64) -> Result<Option<Reminder>> {
+        let before = self.get(id)?;
+        self.db.execute("DELETE FROM reminders WHERE id = ?1", [id])?;
+        Ok(before)
+    }
+
+    /// Puts a reminder back exactly as it was. This is Undo for `change`, `snooze` and `remove`.
+    pub fn put(&self, r: &Reminder) -> Result<()> {
+        self.db.execute(
+            &format!("INSERT OR REPLACE INTO reminders ({REMINDER}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"),
+            params![
+                r.id,
+                r.name,
+                r.note,
+                r.due.to_string(),
+                r.snoozed.map(|m| m.to_string()),
+                r.repeat.word(),
+                r.date,
+                r.told
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Finishes a reminder: it goes to the history, and a repeating one moves to its next time.
+    pub fn tick(&self, id: i64, now: Moment) -> Result<Option<Ticked>> {
+        let Some(before) = self.get(id)? else { return Ok(None) };
+        let next = before.repeat.next(before.due, before.date, now);
+        self.together(|| {
+            self.db.execute(
+                "INSERT INTO finished (reminder, name, note, due, repeat, date, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    before.id,
+                    before.name,
+                    before.note,
+                    before.due.to_string(),
+                    before.repeat.word(),
+                    before.date,
+                    now.to_string()
+                ],
+            )?;
+            let history = self.db.last_insert_rowid();
+            match next {
+                Some(due) => self.put(&Reminder { due, snoozed: None, told: false, ..before.clone() })?,
+                None => {
+                    self.remove(id)?;
+                }
+            }
+            Ok(Some(Ticked { before, next, history }))
+        })
+    }
+
+    /// Undoes a tick: the reminder is back as it was, and it leaves the history.
+    pub fn untick(&self, ticked: &Ticked) -> Result<()> {
+        self.together(|| {
+            self.db.execute("DELETE FROM finished WHERE id = ?1", [ticked.history])?;
+            self.put(&ticked.before)
+        })
+    }
+
+    // What to show, and when to wake up.
+
+    /// The next moment something has to show. There is nothing to check before that.
+    pub fn next_ring(&self) -> Result<Option<Moment>> {
+        let soonest = "SELECT min(coalesce(snoozed, due)) FROM reminders WHERE told = 0";
+        self.db.query_row(soonest, [], |r| moment(r, 0))
+    }
+
+    /// Reminders whose time has come and that haven't shown themselves yet, the oldest first.
+    pub fn ringing(&self, now: Moment) -> Result<Vec<Reminder>> {
+        self.reminders(
+            "WHERE told = 0 AND coalesce(snoozed, due) <= ?1 ORDER BY coalesce(snoozed, due), id",
+            [now.to_string()],
+        )
+    }
+
+    /// It has shown itself. It still waits in the list until it's ticked, snoozed or changed.
+    pub fn mark_told(&self, id: i64) -> Result<()> {
+        self.db.execute("UPDATE reminders SET told = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    // The history.
+
+    /// Finished reminders, the newest first. Finds by name, note or day ("yesterday", "monday").
+    pub fn finished(&self, find: &str, now: Moment, skip: u32, most: u32) -> Result<Vec<Finished>> {
+        let (like, day) = search(find, now.day());
+        self.history(
+            &format!("AND {MATCHES} ORDER BY at DESC, id DESC LIMIT ?3 OFFSET ?4"),
+            params![like, day, most, skip],
+        )
+    }
+
+    pub fn count_finished(&self, find: &str, now: Moment) -> Result<u32> {
+        let (like, day) = search(find, now.day());
+        let sql = format!("SELECT count(*) FROM finished WHERE gone = 0 AND {MATCHES}");
+        self.db.query_row(&sql, params![like, day], |r| r.get(0))
+    }
+
+    /// For "3 done today".
+    pub fn done_on(&self, day: Day) -> Result<u32> {
+        let (from, to) = (Moment::new(day, 0).to_string(), Moment::new(day.plus(1), 0).to_string());
+        let sql = "SELECT count(*) FROM finished WHERE gone = 0 AND at >= ?1 AND at < ?2";
+        self.db.query_row(sql, [from, to], |r| r.get(0))
+    }
+
+    /// "Put back" for one ticked by mistake. A repeating one goes back to the time that was ticked.
+    pub fn put_back(&self, id: i64) -> Result<Option<Reminder>> {
+        let sql = "SELECT reminder, name, note, due, NULL, repeat, date, 0 FROM finished WHERE id = ?1 AND gone = 0";
+        let Some(old) = self.db.query_row(sql, [id], reminder).optional()? else { return Ok(None) };
+        self.together(|| {
+            // It may have been renamed since. Then only its time goes back.
+            let back = match self.get(old.id)? {
+                Some(now) => Reminder { due: old.due, snoozed: None, told: false, ..now },
+                None => old,
+            };
+            self.put(&back)?;
+            self.db.execute("DELETE FROM finished WHERE id = ?1", [id])?;
+            Ok(Some(back))
+        })
+    }
+
+    /// Takes one out of the history. It can still come back with `undo_forget`.
+    pub fn forget(&self, id: i64) -> Result<()> {
+        self.forget_for_good()?;
+        self.db.execute("UPDATE finished SET gone = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Clears the whole history. It can still come back with `undo_forget`.
+    pub fn clear_history(&self) -> Result<()> {
+        self.forget_for_good()?;
+        self.db.execute("UPDATE finished SET gone = 1", [])?;
+        Ok(())
+    }
+
+    pub fn undo_forget(&self) -> Result<()> {
+        self.db.execute("UPDATE finished SET gone = 0 WHERE gone = 1", [])?;
+        Ok(())
+    }
+
+    /// Call it when the 5 seconds for Undo are over.
+    pub fn forget_for_good(&self) -> Result<()> {
+        self.db.execute("DELETE FROM finished WHERE gone = 1", [])?;
+        Ok(())
+    }
+
+    /// The last seven days as plain text, ready to paste into a report.
+    pub fn copy_week(&self, now: Moment) -> Result<String> {
+        self.copy_days(now.day().plus(-6), now.day(), now.day())
+    }
+
+    pub fn copy_day(&self, day: Day, now: Moment) -> Result<String> {
+        self.copy_days(day, day, now.day())
+    }
+
+    /// Only what a search found.
+    pub fn copy_found(&self, find: &str, now: Moment) -> Result<String> {
+        Ok(as_text(&self.finished(find, now, 0, u32::MAX)?, now.day()))
+    }
+
+    fn copy_days(&self, from: Day, to: Day, today: Day) -> Result<String> {
+        let (from, to) = (Moment::new(from, 0).to_string(), Moment::new(to.plus(1), 0).to_string());
+        Ok(as_text(&self.history("AND at >= ?1 AND at < ?2 ORDER BY at DESC, id DESC", [from, to])?, today))
+    }
+
+    // Settings.
+
+    pub fn setting(&self, name: &str) -> Result<Option<String>> {
+        self.db.query_row("SELECT value FROM settings WHERE name = ?1", [name], |r| r.get(0)).optional()
+    }
+
+    pub fn set(&self, name: &str, value: &str) -> Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?1, ?2)", [name, value])?;
+        Ok(())
+    }
+
+    // Small helpers.
+
+    /// Does a few things as one. If any of them fails, none of them happened.
+    fn together<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        let step = self.db.unchecked_transaction()?;
+        let done = work()?;
+        step.commit()?;
+        Ok(done)
+    }
+
+    fn reminders(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Reminder>> {
+        let mut ask = self.db.prepare(&format!("SELECT {REMINDER} FROM reminders {rest}"))?;
+        ask.query_map(values, reminder)?.collect()
+    }
+
+    fn history(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Finished>> {
+        let mut ask = self.db.prepare(&format!("SELECT {FINISHED} FROM finished WHERE gone = 0 {rest}"))?;
+        ask.query_map(values, |r| {
+            Ok(Finished {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                note: r.get(2)?,
+                due: needed(moment(r, 3)?)?,
+                at: needed(moment(r, 4)?)?,
+            })
+        })?
+        .collect()
+    }
+}
+
+const MATCHES: &str = r"(name LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\' OR substr(at, 1, 10) = ?2)";
+
+/// What to look for: the text itself, and the day it may stand for.
+fn search(find: &str, today: Day) -> (String, String) {
+    let find = find.trim();
+    let safe: String =
+        find.chars().flat_map(|c| if "%_\\".contains(c) { vec!['\\', c] } else { vec![c] }).collect();
+    let day = past_day(find, today).map_or(String::new(), |d| Moment::new(d, 0).to_string()[..10].into());
+    (format!("%{safe}%"), day)
+}
+
+/// The newest day first, and inside a day in the order things were finished.
+fn as_text(newest_first: &[Finished], today: Day) -> String {
+    let days: Vec<String> = newest_first
+        .chunk_by(|a, b| a.at.day() == b.at.day())
+        .map(|day| {
+            let lines: Vec<String> = day.iter().rev().map(|f| format!("- {}", f.name)).collect();
+            format!("{}\n{}", say::full_day(day[0].at.day(), today), lines.join("\n"))
+        })
+        .collect();
+    days.join("\n\n")
+}
+
+/// True only if the file itself is broken.
+fn is_damage(why: &Error) -> bool {
+    matches!(why.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
+}
+
+fn trouble(code: i32, why: &str) -> Error {
+    Error::SqliteFailure(ffi::Error::new(code), Some(why.into()))
+}
+
+fn from_disk(why: std::io::Error) -> Error {
+    trouble(ffi::SQLITE_IOERR, &why.to_string())
+}
+
+fn moment(r: &Row, at: usize) -> Result<Option<Moment>> {
+    let text: Option<String> = r.get(at)?;
+    text.map(|t| {
+        t.parse().map_err(|why: String| {
+            Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, why.into())
+        })
+    })
+    .transpose()
+}
+
+fn needed<T>(value: Option<T>) -> Result<T> {
+    value.ok_or(Error::InvalidQuery)
+}
+
+fn reminder(r: &Row) -> Result<Reminder> {
+    let repeat: String = r.get(5)?;
+    Ok(Reminder {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        note: r.get(2)?,
+        due: needed(moment(r, 3)?)?,
+        snoozed: moment(r, 4)?,
+        // A repeat this version doesn't know is safer once than never.
+        repeat: Repeat::from_word(&repeat).unwrap_or_default(),
+        date: r.get(6)?,
+        told: r.get(7)?,
+    })
+}
