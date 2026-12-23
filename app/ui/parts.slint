@@ -1,0 +1,132 @@
+// Small pieces used on every screen: icons, buttons and the text field.
+import { Look } from "look.slint";
+
+export component Icon inherits Path {
+    in property <length> size: 22px;
+    in property <color> tint: Look.text;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: tint;
+    stroke-width: size * 1.6 / 24;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+export component Button {
+    in property <string> text;
+    in property <bool> main;
+    in property <length> radius: 10px;
+    callback clicked <=> area.clicked;
+    height: 36px;
+    min-width: label.preferred-width + 28px;
+
+    Rectangle {
+        border-radius: radius;
+        background: main ? Look.accent : Look.button;
+    }
+    Rectangle {
+        border-radius: radius;
+        background: area.pressed ? Look.pressed : area.has-hover ? Look.hover : transparent;
+    }
+    label := Text {
+        text: root.text;
+        color: main ? Look.on-accent : Look.text;
+        font-size: 14px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea { }
+}
+
+export component Field {
+    in property <string> hint;
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-hover: area.has-hover;
+    callback accepted(string);
+    height: 44px;
+    forward-focus: input;
+
+    // The ring around the field while typing in it.
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: 4px; // one of them hides under the field's own border
+        border-color: input.has-focus ? Look.focus : transparent;
+        animate border-color { duration: Look.quick; }
+    }
+    Rectangle {
+        border-radius: 12px;
+        background: Look.field;
+        border-width: 1px;
+        border-color: input.has-focus ? Look.accent : Look.field-line;
+        animate border-color { duration: Look.quick; }
+    }
+    area := TouchArea {
+        clicked => { input.focus(); }
+    }
+    box := Rectangle {
+        x: 11px;
+        width: parent.width - 11px - add.width - 14px;
+        clip: true;
+        Text {
+            x: 3px;
+            width: parent.width - 3px;
+            text: hint;
+            visible: input.text == "";
+            color: Look.placeholder;
+            font-size: 16px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        input := TextInput {
+            // Long text slides along so the cursor stays in view.
+            x: min(3px, max(box.width - self.width - 3px, box.width / 2 - self.cursor-x));
+            property <length> cursor-x;
+            width: max(box.width - 6px, self.preferred-width + 2px);
+            height: box.height;
+            color: Look.text;
+            font-size: 16px;
+            single-line: true;
+            vertical-alignment: center;
+            selection-background-color: Look.selection;
+            selection-foreground-color: Look.text;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            cursor-position-changed(at) => { self.cursor-x = at.x; }
+            accepted => { if (self.text != "") { root.accepted(self.text); } }
+        }
+    }
+    add := Button {
+        x: parent.width - self.width - 6px;
+        y: 6px;
+        height: 32px;
+        radius: 8px;
+        text: "Add";
+        main: input.text != "";
+        clicked => { if (input.text != "") { root.accepted(input.text); } input.focus(); }
+    }
+}
+
+export component Tool {
+    in property <string> text;
+    in property <string> icon;
+    Icon { x: (parent.width - self.width) / 2; y: 6px; commands: icon; }
+    Text {
+        y: 31px;
+        height: 16px;
+        width: parent.width;
+        text: root.text;
+        color: Look.text;
+        font-size: 12px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

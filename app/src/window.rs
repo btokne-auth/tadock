@@ -1,0 +1,726 @@
+//! The see-through window TaDock lives in.
+//!
+//! Slint draws the notch into a picture in memory, without the graphics card. This file puts that
+//! picture on the screen as a "layered" window: every pixel keeps its own transparency, and a
+//! click on a fully see-through pixel goes to the app behind it.
+
+use crate::checks::{self, wide};
+use crate::clipboard::{copy, paste};
+use crate::picture::Picture;
+use crate::{Look, Mode, TaDock};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::mem::{size_of, zeroed};
+use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
+use windows_sys::Win32::Graphics::Dwm::DwmFlush;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::{ABM_NEW, ABM_REMOVE, ABN_FULLSCREENAPP, APPBARDATA, SHAppBarMessage};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+const NAME: &str = "TaDock";
+/// Windows sends this when another app goes full screen, or leaves it.
+const FULL_SCREEN: u32 = WM_APP + 1;
+/// Windows sends this when the mouse leaves the window.
+const WM_MOUSELEAVE: u32 = 0x02A3;
+/// How far the mouse has to move before a click on the cat becomes a slide.
+const SLIDE_AFTER: f32 = 6.0;
+/// Space kept between TaDock and the sides of the screen.
+const EDGE: f32 = 8.0;
+
+thread_local!(static NOTCH: OnceCell<Rc<Notch>> = const { OnceCell::new() });
+
+/// What Slint asks from the computer: a window, a clock and the clipboard.
+struct Computer {
+    view: Rc<MinimalSoftwareWindow>,
+    started: Instant,
+}
+
+impl Platform for Computer {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(self.view.clone())
+    }
+    fn duration_since_start(&self) -> Duration {
+        self.started.elapsed()
+    }
+    fn click_interval(&self) -> Duration {
+        Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
+    }
+    fn set_clipboard_text(&self, text: &str, clipboard: Clipboard) {
+        if matches!(clipboard, Clipboard::DefaultClipboard) {
+            copy(our_window(), text);
+        }
+    }
+    fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
+        matches!(clipboard, Clipboard::DefaultClipboard).then(|| paste(our_window())).flatten()
+    }
+}
+
+/// The mouse button is held down on her.
+#[derive(Clone, Copy)]
+struct Grab {
+    from: i32,
+    place: i32,
+    sliding: bool,
+}
+
+struct Notch {
+    hwnd: HWND,
+    ui: TaDock,
+    view: Rc<MinimalSoftwareWindow>,
+    picture: RefCell<Picture>,
+    /// The picture is new, so everything has to be drawn once.
+    fresh: Cell<bool>,
+    /// She moved, so the window has to follow even if nothing was redrawn.
+    moved: Cell<bool>,
+    /// The main screen, without the taskbar.
+    screen: Cell<RECT>,
+    scale: Cell<f32>,
+    /// How far she sits from the middle of the screen, in pixels.
+    place: Cell<i32>,
+    grab: Cell<Option<Grab>>,
+    mouse_inside: Cell<bool>,
+    in_use: Cell<bool>,
+    /// The app that was in use before TaDock opened, to go back to it after.
+    app_before: Cell<HWND>,
+    first_half: Cell<Option<u16>>,
+    nap: RefCell<checks::Nap>,
+    draws: Cell<(u32, Duration)>,
+    /// Messages that Windows gives a number to while running.
+    wake: u32,
+    taskbar_back: u32,
+}
+
+pub fn run() {
+    std::panic::set_hook(Box::new(|problem| {
+        let text =
+            format!("TaDock had a problem and has to close.\n\nPlease send a picture of this:\n{problem}");
+        unsafe {
+            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(NAME).as_ptr(), MB_ICONWARNING | MB_TOPMOST)
+        };
+    }));
+
+    unsafe {
+        // Only one TaDock at a time. Starting it again opens the one already running.
+        CreateMutexW(null(), 0, wide(r"Local\TaDock").as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let running = FindWindowW(wide(NAME).as_ptr(), null());
+            if !running.is_null() {
+                AllowSetForegroundWindow(ASFW_ANY);
+                PostMessageW(running, message_named("TaDockOpen"), 0, 0);
+            }
+            return;
+        }
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+
+    let view = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+    let computer = Computer { view: view.clone(), started: Instant::now() };
+    slint::platform::set_platform(Box::new(computer)).expect("Slint was already set up");
+    let ui = TaDock::new().expect("the notch could not be made");
+
+    let notch = Rc::new(Notch {
+        hwnd: make_window(),
+        ui,
+        view,
+        picture: RefCell::new(Picture::new(2, 2)),
+        fresh: Cell::new(true),
+        moved: Cell::new(true),
+        screen: Cell::new(unsafe { zeroed() }),
+        scale: Cell::new(1.0),
+        place: Cell::new(0),
+        grab: Cell::new(None),
+        mouse_inside: Cell::new(false),
+        in_use: Cell::new(false),
+        app_before: Cell::new(null_mut()),
+        first_half: Cell::new(None),
+        nap: RefCell::default(),
+        draws: Cell::new((0, Duration::ZERO)),
+        wake: message_named("TaDockOpen"),
+        taskbar_back: message_named("TaskbarCreated"),
+    });
+    let _ = NOTCH.with(|n| n.set(notch.clone()));
+    notch.connect();
+    notch.look_around();
+    notch.ui.show().expect("the notch could not be shown");
+    notch.watch_full_screen(ABM_NEW);
+    unsafe { ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE) };
+    notch.keep_running();
+}
+
+fn make_window() -> HWND {
+    unsafe {
+        let app = GetModuleHandleW(null());
+        let name = wide(NAME);
+        let mut class: WNDCLASSEXW = zeroed();
+        class.cbSize = size_of::<WNDCLASSEXW>() as u32;
+        class.lpfnWndProc = Some(on_message);
+        class.hInstance = app;
+        class.lpszClassName = name.as_ptr();
+        RegisterClassExW(&class);
+        // On top of other windows, with no button on the taskbar and no title bar.
+        let kind = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        let hwnd = CreateWindowExW(
+            kind,
+            name.as_ptr(),
+            name.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            null_mut(),
+            null_mut(),
+            app,
+            null(),
+        );
+        assert!(!hwnd.is_null(), "Windows could not make the window");
+        hwnd
+    }
+}
+
+impl Notch {
+    /// Connects the buttons on the panel to the code.
+    fn connect(self: &Rc<Self>) {
+        let me = Rc::downgrade(self);
+        let with = move |act: fn(&Notch)| {
+            let me = me.clone();
+            move || {
+                if let Some(notch) = me.upgrade() {
+                    act(&notch);
+                }
+            }
+        };
+        self.ui.on_refresh(with(|n| n.show_numbers()));
+        self.ui.on_check_mouse(with(|n| {
+            if unsafe { WindowFromPoint(mouse()) } != n.hwnd {
+                n.mouse_inside.set(false);
+                n.send(WindowEvent::PointerExited);
+            }
+        }));
+        self.ui.on_copy_results(with(|n| copy(n.hwnd, &n.results())));
+        self.ui.on_quit(with(|n| unsafe {
+            DestroyWindow(n.hwnd);
+        }));
+    }
+
+    /// Runs until TaDock quits. While nothing happens it sleeps, and uses no processor at all.
+    fn keep_running(&self) {
+        let mut message: MSG = unsafe { zeroed() };
+        loop {
+            unsafe {
+                while PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    if message.message == WM_QUIT {
+                        return;
+                    }
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+            slint::platform::update_timers_and_animations();
+            self.follow_mode();
+            self.fit(true);
+            self.draw();
+            if self.view.has_active_animations() {
+                // Wait for the screen's next frame. The short sleep is for computers that don't wait.
+                let asked = Instant::now();
+                unsafe { DwmFlush() };
+                std::thread::sleep(Duration::from_millis(6).saturating_sub(asked.elapsed()));
+                continue;
+            }
+            // Everything stopped moving, so give back the room it no longer needs.
+            self.fit(false);
+            self.draw();
+            if self.ui.get_mode() == Mode::Nap {
+                self.nap.borrow_mut().start();
+            }
+            let wait = slint::platform::duration_until_next_timer_update()
+                .map_or(u32::MAX, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32 + 1);
+            unsafe {
+                MsgWaitForMultipleObjectsEx(0, null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            }
+        }
+    }
+
+    /// Reads the screen, its zoom level, and the colours and animations picked in Windows.
+    fn look_around(&self) {
+        unsafe {
+            let mut screen: MONITORINFO = zeroed();
+            screen.cbSize = size_of::<MONITORINFO>() as u32;
+            let main = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+            GetMonitorInfoW(main, &mut screen);
+            self.screen.set(screen.rcWork);
+            let scale = GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+            if scale != self.scale.replace(scale) || self.fresh.get() {
+                self.fresh.set(true);
+                self.view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+            }
+            let mut animate: i32 = 1;
+            SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut animate).cast(), 0);
+            let look = self.ui.global::<Look>();
+            look.set_calm(animate == 0);
+            look.set_dark(checks::dark());
+        }
+        self.put(self.place.get());
+        self.moved.set(true);
+        self.view.request_redraw();
+    }
+
+    fn px(&self, size: f32) -> i32 {
+        (size * self.scale.get()).round() as i32
+    }
+
+    /// The furthest something this wide can sit from the middle and still be inside the screen.
+    fn furthest(&self, wide: i32) -> i32 {
+        let screen = self.screen.get();
+        ((screen.right - screen.left - wide) / 2 - self.px(EDGE)).max(0)
+    }
+
+    fn put(&self, place: i32) {
+        let most = self.furthest(self.px(64.0));
+        let place = place.clamp(-most, most);
+        if place != self.place.replace(place) {
+            self.moved.set(true);
+        }
+    }
+
+    /// Gives the window just enough room for what it shows. Wide panels move back inside the screen.
+    fn fit(&self, only_grow: bool) {
+        let scale = self.scale.get();
+        let most = self.furthest(self.px(self.ui.get_goal_w()));
+        let place = self.place.get();
+        let shift = (place.clamp(-most, most) - place) as f32 / scale;
+        if shift != self.ui.get_shift() {
+            self.ui.set_shift(shift);
+        }
+        let (w, h) = {
+            let now = self.picture.borrow();
+            // Always an even width, so the middle never falls between two pixels.
+            let w = (self.ui.get_canvas_w() * scale / 2.0).ceil() as i32 * 2;
+            let h = (self.ui.get_canvas_h() * scale).ceil() as i32;
+            let (w, h) = if only_grow { (w.max(now.w), h.max(now.h)) } else { (w, h) };
+            if (w, h) == (now.w, now.h) {
+                return;
+            }
+            (w, h)
+        };
+        self.picture.replace(Picture::new(w, h));
+        self.fresh.set(true);
+        self.view.set_size(PhysicalSize::new(w as u32, h as u32));
+        self.view.request_redraw();
+    }
+
+    /// Draws what changed and hands the picture to Windows.
+    fn draw(&self) {
+        let mut picture = self.picture.borrow_mut();
+        let began = Instant::now();
+        let whole = RECT { left: 0, top: 0, right: picture.w, bottom: picture.h };
+        let mut changed = whole;
+        let drew = self.view.draw_if_needed(|renderer| {
+            let fresh = self.fresh.replace(false);
+            if fresh {
+                renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
+            }
+            let row = picture.w as usize;
+            let area = renderer.render(picture.pixels(), row);
+            if fresh {
+                renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+            } else {
+                let (from, size) = (area.bounding_box_origin(), area.bounding_box_size());
+                changed = RECT {
+                    left: from.x,
+                    top: from.y,
+                    right: from.x + size.width as i32,
+                    bottom: from.y + size.height as i32,
+                };
+            }
+        });
+        if !drew && !self.moved.get() {
+            return;
+        }
+        if self.moved.replace(false) {
+            changed = whole;
+        }
+        let screen = self.screen.get();
+        let middle = (screen.left + screen.right) / 2 + self.place.get();
+        let at = POINT { x: middle - picture.w / 2, y: screen.top };
+        let size = SIZE { cx: picture.w, cy: picture.h };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let news = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: null_mut(),
+            pptDst: &at,
+            psize: &size,
+            hdcSrc: picture.dc,
+            pptSrc: &POINT { x: 0, y: 0 },
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: &changed,
+        };
+        unsafe { UpdateLayeredWindowIndirect(self.hwnd, &news) };
+        let (count, time) = self.draws.get();
+        self.draws.set((count + 1, time + began.elapsed()));
+    }
+
+    /// Opening takes the keyboard. Closing gives it back to the app that had it.
+    fn follow_mode(&self) {
+        if self.ui.get_mode() != Mode::Nap {
+            self.nap.borrow_mut().end();
+        }
+        let open = self.ui.get_mode() == Mode::Open;
+        let in_use = open || self.ui.get_menu();
+        if in_use == self.in_use.replace(in_use) {
+            return;
+        }
+        unsafe {
+            if in_use {
+                self.show_numbers();
+                let front = GetForegroundWindow();
+                if front != self.hwnd {
+                    self.app_before.set(front);
+                    SetForegroundWindow(self.hwnd);
+                }
+                SetFocus(self.hwnd);
+            } else {
+                let before = self.app_before.replace(null_mut());
+                if GetForegroundWindow() == self.hwnd && !before.is_null() {
+                    SetForegroundWindow(before);
+                }
+            }
+        }
+    }
+
+    fn show_numbers(&self) {
+        self.ui.set_memory(format!("{:.1} MB", checks::memory().0).into());
+        let nap = self.nap.borrow();
+        let enough = nap.asleep.as_secs() >= 20;
+        self.ui.set_cpu(if enough {
+            format!("{:.1}%", nap.share()).into()
+        } else {
+            "Let her nap first".into()
+        });
+        self.ui.set_system(format!("{}, {:.0}%", checks::windows().0, self.scale.get() * 100.0).into());
+    }
+
+    /// The text that "Copy results" copies.
+    fn results(&self) -> String {
+        let (now, asked) = checks::memory();
+        let (name, build) = checks::windows();
+        let screen = self.screen.get();
+        let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
+        let (count, time) = self.draws.get();
+        let nap = self.nap.borrow();
+        let (share, busy, asleep) = (nap.share(), nap.busy.as_millis(), nap.asleep.as_secs());
+        format!(
+            "TaDock test {}\nMemory: {now:.1} MB (asked for {asked:.1} MB)\n\
+             CPU while asleep: {share:.2}% (worked {busy} ms in {asleep} s)\n\
+             Drawing: {:.1} ms each time, {count} times\nWindows {name}, build {build}\n\
+             Screen: {} x {} at {:.0}%, {screens} in total\nLook: {}\n",
+            env!("CARGO_PKG_VERSION"),
+            time.as_secs_f32() * 1000.0 / count.max(1) as f32,
+            screen.right - screen.left,
+            screen.bottom - screen.top,
+            self.scale.get() * 100.0,
+            if checks::dark() { "dark" } else { "light" },
+        )
+    }
+
+    /// Asks Windows to tell us when an app goes full screen. No checking on a timer needed.
+    fn watch_full_screen(&self, what: u32) {
+        unsafe {
+            let mut us: APPBARDATA = zeroed();
+            us.cbSize = size_of::<APPBARDATA>() as u32;
+            us.hWnd = self.hwnd;
+            us.uCallbackMessage = FULL_SCREEN;
+            SHAppBarMessage(what, &mut us);
+        }
+    }
+
+    fn send(&self, event: WindowEvent) {
+        self.view.dispatch_event(event);
+    }
+
+    fn spot(&self, l: LPARAM) -> LogicalPosition {
+        let (x, y) = (l as i16 as f32, (l >> 16) as i16 as f32);
+        LogicalPosition::new(x / self.scale.get(), y / self.scale.get())
+    }
+
+    /// Follows the mouse while the button is held. True while she is being slid.
+    fn slide(&self) -> bool {
+        let Some(mut grab) = self.grab.get() else { return false };
+        let x = mouse().x;
+        if !grab.sliding && (x - grab.from).abs() < self.px(SLIDE_AFTER) {
+            return false;
+        }
+        if !grab.sliding {
+            grab.sliding = true;
+            self.grab.set(Some(grab));
+            self.ui.set_sliding(true);
+            self.send(WindowEvent::PointerExited); // so letting go doesn't count as a click
+        }
+        self.put(grab.place + x - grab.from);
+        true
+    }
+
+    /// The mouse button went up. True if that was the end of a slide.
+    fn let_go(&self) -> bool {
+        let slid = self.grab.take().is_some_and(|g| g.sliding);
+        self.ui.set_sliding(false);
+        slid
+    }
+
+    fn press(&self, text: impl Into<SharedString>, again: bool) {
+        let text = text.into();
+        self.send(if again {
+            WindowEvent::KeyPressRepeated { text }
+        } else {
+            WindowEvent::KeyPressed { text }
+        });
+    }
+
+    fn release(&self, text: impl Into<SharedString>) {
+        self.send(WindowEvent::KeyReleased { text: text.into() });
+    }
+
+    /// Handles one message from Windows. None means Windows should do its usual thing.
+    fn handle(&self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        match message {
+            WM_MOUSEMOVE => {
+                if !self.mouse_inside.replace(true) {
+                    let mut leave = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: self.hwnd,
+                        dwHoverTime: 0,
+                    };
+                    unsafe { TrackMouseEvent(&mut leave) };
+                }
+                if !self.slide() {
+                    self.send(WindowEvent::PointerMoved { position: self.spot(l) });
+                }
+            }
+            WM_MOUSELEAVE => {
+                self.mouse_inside.set(false);
+                if self.grab.get().is_none() {
+                    self.send(WindowEvent::PointerExited);
+                }
+            }
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                let left = message == WM_LBUTTONDOWN;
+                let position = self.spot(l);
+                self.send(WindowEvent::PointerMoved { position });
+                if left {
+                    unsafe { SetCapture(self.hwnd) };
+                    if self.ui.get_on_cat() || self.ui.get_mode() != Mode::Open {
+                        self.grab.set(Some(Grab {
+                            from: mouse().x,
+                            place: self.place.get(),
+                            sliding: false,
+                        }));
+                    }
+                }
+                let button = if left { PointerEventButton::Left } else { PointerEventButton::Right };
+                self.send(WindowEvent::PointerPressed { position, button });
+            }
+            WM_LBUTTONUP | WM_RBUTTONUP => {
+                let left = message == WM_LBUTTONUP;
+                let position = self.spot(l);
+                let slid = left && self.let_go();
+                if left {
+                    unsafe { ReleaseCapture() };
+                }
+                if slid {
+                    self.send(WindowEvent::PointerMoved { position });
+                } else {
+                    let button = if left { PointerEventButton::Left } else { PointerEventButton::Right };
+                    self.send(WindowEvent::PointerReleased { position, button });
+                }
+            }
+            WM_CAPTURECHANGED => {
+                if self.let_go() {
+                    self.send(WindowEvent::PointerExited);
+                }
+            }
+            WM_MOUSEWHEEL => {
+                let mut at = POINT { x: l as i16 as i32, y: (l >> 16) as i16 as i32 };
+                unsafe { ScreenToClient(self.hwnd, &mut at) };
+                let s = self.scale.get();
+                self.send(WindowEvent::PointerScrolled {
+                    position: LogicalPosition::new(at.x as f32 / s, at.y as f32 / s),
+                    delta_x: 0.0,
+                    delta_y: (w >> 16) as i16 as f32 / 120.0 * 60.0,
+                });
+            }
+            WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
+                let shape = if self.ui.get_on_text() { IDC_IBEAM } else { IDC_ARROW };
+                unsafe { SetCursor(LoadCursorW(null_mut(), shape)) };
+                return Some(1);
+            }
+            // While she rests, touching her never takes the keyboard from the app in use.
+            WM_MOUSEACTIVATE => {
+                return Some(if self.in_use.get() { MA_ACTIVATE } else { MA_NOACTIVATE } as LRESULT);
+            }
+            WM_ACTIVATE => {
+                let active = w as u16 as u32 != WA_INACTIVE;
+                self.send(WindowEvent::WindowActiveChanged(active));
+                if !active {
+                    self.app_before.set(null_mut()); // the user already picked another app
+                    self.ui.invoke_fold();
+                }
+            }
+
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                let again = l & (1 << 30) != 0;
+                match w as u16 {
+                    VK_ESCAPE => self.ui.invoke_fold(),
+                    VK_F4 if message == WM_SYSKEYDOWN => self.ui.invoke_fold(),
+                    code => match key(code) {
+                        Some(key) => self.press(key, again),
+                        // Shortcuts like Ctrl + C.
+                        None if held(VK_CONTROL)
+                            && !held(VK_MENU)
+                            && (b'A' as u16..=b'Z' as u16).contains(&code) =>
+                        {
+                            self.press((code as u8 as char).to_ascii_lowercase(), again);
+                        }
+                        None => return None,
+                    },
+                }
+            }
+            WM_KEYUP | WM_SYSKEYUP => match key(w as u16) {
+                Some(key) => self.release(key),
+                None if held(VK_CONTROL) && (b'A' as usize..=b'Z' as usize).contains(&w) => {
+                    self.release((w as u8 as char).to_ascii_lowercase());
+                }
+                None => return None,
+            },
+            WM_CHAR => self.typed(w as u16, l & (1 << 30) != 0),
+            // Alt on its own would open a menu that doesn't exist.
+            WM_SYSCOMMAND if w & 0xFFF0 == SC_KEYMENU as usize => {}
+
+            WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                self.look_around();
+                return None;
+            }
+            FULL_SCREEN if w as u32 == ABN_FULLSCREENAPP => unsafe {
+                if l != 0 {
+                    ShowWindow(self.hwnd, SW_HIDE);
+                } else {
+                    ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                    SetWindowPos(
+                        self.hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            },
+            WM_CLOSE => unsafe {
+                DestroyWindow(self.hwnd);
+            },
+            WM_DESTROY => {
+                self.watch_full_screen(ABM_REMOVE);
+                unsafe { PostQuitMessage(0) };
+            }
+            other if other == self.wake => self.ui.invoke_open(),
+            // The taskbar restarted, and forgot that we asked about full screen.
+            other if other == self.taskbar_back => self.watch_full_screen(ABM_NEW),
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    /// One typed letter. Letters outside the basic set (like emoji) arrive in two halves.
+    fn typed(&self, half: u16, again: bool) {
+        let halves = match (self.first_half.take(), half) {
+            (None, 0xD800..=0xDBFF) => return self.first_half.set(Some(half)),
+            (Some(first), 0xDC00..=0xDFFF) => vec![first, half],
+            _ => vec![half],
+        };
+        let Some(Ok(letter)) = char::decode_utf16(halves).next() else { return };
+        if letter.is_control() {
+            return;
+        }
+        // Some keyboards type letters with Ctrl + Alt. Those are letters, not shortcuts.
+        let both = held(VK_CONTROL) && held(VK_MENU);
+        if both {
+            self.release(Key::Control);
+            self.release(Key::Alt);
+        }
+        self.press(letter, again);
+        self.release(letter);
+        if both {
+            self.press(Key::Control, false);
+            self.press(Key::Alt, false);
+        }
+    }
+}
+
+unsafe extern "system" fn on_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let notch = NOTCH.with(|n| n.get().cloned());
+    match notch.and_then(|n| n.handle(message, w, l)) {
+        Some(answer) => answer,
+        None => unsafe { DefWindowProcW(hwnd, message, w, l) },
+    }
+}
+
+fn message_named(name: &str) -> u32 {
+    unsafe { RegisterWindowMessageW(wide(name).as_ptr()) }
+}
+
+fn our_window() -> HWND {
+    NOTCH.with(|n| n.get().map_or(null_mut(), |n| n.hwnd))
+}
+
+fn mouse() -> POINT {
+    let mut at = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut at) };
+    at
+}
+
+fn held(code: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(code as i32) < 0 }
+}
+
+/// Keys that are not letters.
+fn key(code: VIRTUAL_KEY) -> Option<Key> {
+    Some(match code {
+        VK_BACK => Key::Backspace,
+        VK_TAB => Key::Tab,
+        VK_RETURN => Key::Return,
+        VK_DELETE => Key::Delete,
+        VK_LEFT => Key::LeftArrow,
+        VK_RIGHT => Key::RightArrow,
+        VK_UP => Key::UpArrow,
+        VK_DOWN => Key::DownArrow,
+        VK_HOME => Key::Home,
+        VK_END => Key::End,
+        VK_PRIOR => Key::PageUp,
+        VK_NEXT => Key::PageDown,
+        VK_SHIFT => Key::Shift,
+        VK_CONTROL => Key::Control,
+        VK_MENU => Key::Alt,
+        _ => return None,
+    })
+}

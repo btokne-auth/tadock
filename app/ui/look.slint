@@ -1,0 +1,35 @@
+// Colours and motion from DESIGN.md. Every other file reads them from here.
+export global Look {
+    in-out property <bool> dark: false;
+    // True when animations are turned off in Windows.
+    in-out property <bool> calm: false;
+
+    out property <color> panel: dark ? #2b2d30 : #f5f6f7;
+    out property <color> panel-edge: dark ? #ffffff1a : #ffffff8c;
+    out property <color> text: dark ? #f1f3f4 : #1b1c1e;
+    out property <color> muted: dark ? #a7adb4 : #55585e;
+    out property <color> accent: dark ? #108264 : #0b7a5b;
+    out property <color> accent-text: dark ? #55cfa6 : #0b7a5b;
+    out property <color> button: dark ? #ffffff1a : #1b1c1e12;
+    out property <color> line: dark ? #ffffff21 : #1b1c1e1f;
+    out property <color> field: dark ? #ffffff12 : #ffffffb8;
+    out property <color> field-line: dark ? #ffffff29 : #1b1c1e24;
+    out property <color> placeholder: dark ? #9aa0a7 : #65686e;
+    out property <color> focus: dark ? #55cfa657 : #0b7a5b47;
+    out property <color> selection: dark ? #55cfa64d : #0b7a5b3d;
+    out property <color> popover: dark ? #383b3f : #ffffff;
+    out property <color> on-accent: #ffffff; // text on a green button
+    out property <color> hover: dark ? #ffffff0d : #0000000a;
+    out property <color> pressed: #00000014;
+    out property <color> outline: #00000024; // the hairline around panels and menus
+    out property <color> shadow: #000000;
+    // Looks see-through, but still feels the mouse.
+    out property <color> glass: #00000001;
+
+    out property <color> cat: #1a1b1d;
+    out property <color> cat-edge: #ffffff99;
+    out property <color> eyes: #ffd65c;
+
+    out property <duration> grow: calm ? 0ms : 300ms;
+    out property <duration> quick: calm ? 0ms : 130ms;
+}

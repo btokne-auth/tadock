@@ -1,0 +1,73 @@
+# Builds TaDock for Windows, so nobody needs Rust on their laptop.
+# GitHub runs this by itself when code reaches main, and for every pull request.
+name: Build TaDock
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+  pull_request:
+    paths: ["app/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+  workflow_dispatch: # adds a "Run workflow" button on the Actions page
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # Keeps the finished libraries, so only the first build is slow.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Save TaDock.exe
+        uses: actions/upload-artifact@v7
+        with:
+          path: target/release/TaDock.exe
+          archive: false # the app itself, not a zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Start it once, to be sure it runs
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath target/release/TaDock.exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($app.HasExited) { throw "TaDock closed by itself (code $($app.ExitCode))" }
+          $app.Refresh()
+          $memory = [math]::Round($app.PrivateMemorySize64 / 1MB, 1)
+          $size = [math]::Round((Get-Item target/release/TaDock.exe).Length / 1MB, 1)
+          "TaDock starts. Memory: $memory MB. Size of the app: $size MB." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+          # A picture of the screen, to see how she looks on real Windows. Fine if it doesn't work.
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+            $paper = [System.Drawing.Graphics]::FromImage($picture)
+            $paper.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+            $picture.Save((Join-Path $pwd "screen.png"))
+          } catch {
+            "No picture this time: $_"
+          }
+          Stop-Process -InputObject $app
+
+      - name: Save the picture
+        uses: actions/upload-artifact@v7
+        with:
+          path: screen.png
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
