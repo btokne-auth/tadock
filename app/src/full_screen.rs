@@ -160,7 +160,7 @@ fn shape(app: HWND) -> (u32, u32, RECT) {
 }
 
 /// What kind of window it is, like "Chrome_WidgetWin_1".
-fn class(app: HWND) -> String {
+pub fn class(app: HWND) -> String {
     let mut name = [0u16; 128];
     let length = unsafe { GetClassNameW(app, name.as_mut_ptr(), name.len() as i32) };
     String::from_utf16_lossy(&name[..length.max(0) as usize])

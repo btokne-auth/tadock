@@ -2,14 +2,16 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
+use crate::convert::{Converter, News, Zone, name};
 use crate::drawer::Drawer;
 use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Snap, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
+use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
 use tadock_core::{Day, Heard, Moment, Repeat, read, reading, say};
@@ -30,6 +32,18 @@ pub trait Computer {
     fn idle(&self) -> Duration;
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
+
+    /// Lets the user pick a file. The answer comes later, with `Desk::file_chosen`.
+    fn choose(&self);
+    /// Is the program there that this needs?
+    fn has(&self, way: Way) -> bool;
+    /// Starts to convert a file. How it goes comes later, with `Desk::converted` and this number.
+    fn convert(&self, number: u32, file: &Path, to: Kind);
+    fn stop_converting(&self);
+    /// Opens a file or a folder with the program that Windows uses for it.
+    fn open(&self, path: &Path);
+    /// Never on top of another file. If it doesn't work, this says why, for the user.
+    fn rename(&self, old: &Path, new: &Path) -> Result<(), &'static str>;
 }
 
 /// Later than this, a reminder was missed, not just due.
@@ -60,6 +74,8 @@ enum Undo {
     Due(How),
     /// Added from a snap, so its card comes back.
     Snap(i64),
+    /// Added for a dropped file.
+    File(i64),
     /// A picture was unpinned.
     Pin,
 }
@@ -87,6 +103,8 @@ struct Pick {
     snoozing: bool,
     /// From a snap: goes back to that card.
     snapped: bool,
+    /// From a file that was dropped on her. There is no card to go back to.
+    dropped: bool,
     old_name: String,
     at: Moment,
     repeat: Repeat,
@@ -107,6 +125,7 @@ pub struct Desk {
     computer: Rc<dyn Computer>,
     /// Snippets and letter case.
     drawer: Rc<Drawer>,
+    converter: Rc<Converter>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -171,7 +190,8 @@ impl Desk {
             ui: ui.as_weak(),
             store: store.clone(),
             computer: computer.clone(),
-            drawer: Drawer::new(ui, store, computer),
+            drawer: Drawer::new(ui, store, computer.clone()),
+            converter: Converter::new(ui, computer),
             items: Rc::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -217,6 +237,7 @@ impl Desk {
             on_escaped => |desk| desk.escape();
             on_look_again => |desk| desk.look_again();
             on_card_over => |desk| desk.card_ignored();
+            on_next_card => |desk| desk.show_cards();
         );
         on!(self, ui.global::<Reminders>(),
             on_hear => |desk, _text| desk.hear();
@@ -814,9 +835,9 @@ impl Desk {
                 self.saved(self.store.snooze(id, pick.at));
                 self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
             }
-            _ if pick.snapped => {
+            _ if pick.snapped || pick.dropped => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
-                self.add_snap(&draft, now);
+                self.add_snap(&draft, now, if pick.dropped { Undo::File } else { Undo::Snap });
             }
             id => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
@@ -849,6 +870,7 @@ impl Desk {
         match self.pick.take() {
             Some(pick) if pick.snoozing => self.show_due(),
             Some(pick) if pick.snapped => self.show_snap(),
+            Some(pick) if pick.dropped => self.ui().invoke_fold(),
             _ => self.ui().invoke_open_list(),
         }
     }
@@ -859,7 +881,7 @@ impl Desk {
         match self.ui().get_mode() {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
-            _ if self.drawer.escape() => {}
+            _ if self.drawer.escape() || self.converter.escape() => {}
             _ => self.ui().invoke_fold(),
         }
     }
@@ -867,6 +889,7 @@ impl Desk {
     /// The panel or a card was closed.
     fn folded(&self) {
         self.drawer.folded();
+        self.converter.closed();
         self.leaving.take();
         self.refresh();
         // Closed without picking a time: the card comes back.
@@ -908,7 +931,8 @@ impl Desk {
             Mode::Nap | Mode::Rest if !self.due.borrow().is_empty() => self.show_due(),
             // She was left open to get text for a snippet. It's still there the next time, and the
             // card comes up as soon as this is closed.
-            Mode::Snippet if ui.get_aside() && !self.nothing_waits() => ui.invoke_fold(),
+            Mode::Snippet | Mode::Convert if ui.get_aside() && !self.nothing_waits() => ui.invoke_fold(),
+            Mode::Nap | Mode::Rest => self.converter.show_card(),
             _ => {}
         }
     }
@@ -957,6 +981,7 @@ impl Desk {
                 self.undo.take();
                 self.snapped.take();
             }
+            Mode::Made | Mode::Problem => self.converter.closed(),
             Mode::Missed => {
                 self.missed.take();
             }
@@ -1028,6 +1053,10 @@ impl Desk {
                 self.refresh();
                 return self.show_snap();
             }
+            Some(Undo::File(id)) => {
+                self.saved(self.store.remove(id));
+                return self.card_over();
+            }
             Some(Undo::Pin) => {
                 self.computer.pin_again();
                 return self.card_over();
@@ -1097,14 +1126,14 @@ impl Desk {
             Some(Draft { name, note, due, repeat: heard.repeat, date: heard.date })
         });
         match draft {
-            Some(draft) => self.add_snap(&draft, now),
+            Some(draft) => self.add_snap(&draft, now, Undo::Snap),
             None => self.edit_snap(),
         }
     }
 
-    fn add_snap(&self, draft: &Draft, now: Moment) {
+    fn add_snap(&self, draft: &Draft, now: Moment, undo: fn(i64) -> Undo) {
         if let Some(id) = self.saved(self.store.add(draft)) {
-            self.say(&draft.name, &soon(draft.due, now), Undo::Snap(id));
+            self.say(&draft.name, &soon(draft.due, now), undo(id));
         }
     }
 
@@ -1142,6 +1171,52 @@ impl Desk {
     }
 }
 
+/// Files: converting them, and dropping them on her.
+impl Desk {
+    /// The user picked a file. None if they changed their mind.
+    pub fn file_chosen(&self, file: Option<&Path>) {
+        self.converter.picked(file);
+    }
+
+    /// How a conversion is going.
+    pub fn converted(&self, number: u32, news: News) {
+        self.converter.news(number, news);
+    }
+
+    /// Files are dragged over her. False if she can't take them right now.
+    pub fn files_over(&self, files: &[PathBuf]) -> bool {
+        self.converter.over(files)
+    }
+
+    /// Where they are now, counted from the panel's top left corner. False if nothing would happen here.
+    pub fn files_move(&self, x: f32, y: f32) -> bool {
+        self.converter.move_over(x, y).is_some()
+    }
+
+    pub fn files_left(&self) {
+        self.converter.left();
+    }
+
+    pub fn files_dropped(&self, files: &[PathBuf], x: f32, y: f32) {
+        let zone = self.converter.move_over(x, y);
+        let (Some(zone), Some(first)) = (zone, files.first()) else { return self.files_left() };
+        self.converter.let_go();
+        match zone {
+            Zone::Convert => self.converter.chosen(first),
+            Zone::Remind => {
+                let name = match files.len() {
+                    1 => name(first),
+                    many => format!("{} and {} more", name(first), many - 1),
+                };
+                let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
+                let pick = Pick { dropped: true, ..Pick::new(None, &name, tomorrow, Repeat::Once, None) };
+                self.start_pick(pick, "", false);
+            }
+            Zone::Keep => {}
+        }
+    }
+}
+
 /// A note for the due card, which has room for four lines. Many short ones, like a chat, become one
 /// text, so more of it fits. The first space never breaks, so no line starts with a dot.
 fn in_short(note: &str) -> String {
@@ -1161,6 +1236,7 @@ impl Pick {
             id,
             snoozing: false,
             snapped: false,
+            dropped: false,
             old_name: name.into(),
             at,
             repeat,

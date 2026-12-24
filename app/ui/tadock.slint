@@ -5,20 +5,22 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
-import { Card, DayCell, Heard, Item, LetterCase, Picker, Reminders, Settings, Snap, Snippet, Snippets } from "data.slint";
+import { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Picker, Reminders, Settings, Snap, Snippet, Snippets } from "data.slint";
 import { ListScreen } from "list.slint";
 import { EditScreen } from "edit.slint";
 import { CaseScreen, SnippetScreen, SnippetsScreen } from "drawer.slint";
+import { ConvertScreen, DropCard, MadeCard, MakingCard, ProblemCard } from "convert.slint";
 import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
 import { Pinned } from "pin.slint";
 
-export { Card, DayCell, Heard, Item, LetterCase, Look, Picker, Pinned, Reminders, Settings, Snap, Snippet, Snippets }
+export { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Look, Picker, Pinned, Reminders, Settings, Snap, Snippet, Snippets }
 
-// nap: only the cat. rest: the pill. open, edit, settings, snippets, snippet (adding or changing one)
-// and case take the keyboard.
+// nap: only the cat. rest: the pill. open, edit, settings, snippets, snippet (adding or changing one),
+// case and convert take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
-export enum Mode { nap, rest, open, edit, settings, snippets, snippet, case, due, missed, said, aim, snapped }
+// dropped: a file is over her. making, made and problem: a new file is on its way, is there, or isn't.
+export enum Mode { nap, rest, open, edit, settings, snippets, snippet, case, convert, due, missed, said, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -56,24 +58,29 @@ export component TaDock inherits Window {
     in-out property <Mode> mode: Mode.nap;
     in-out property <bool> menu;
     // The panel is open, but another window has the keyboard: for a moment after something was copied,
-    // or while the text for a new snippet is copied from there.
+    // while the text for a new snippet is copied from there, or while a file is dragged from there.
     in-out property <bool> aside;
     out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.edit || mode == Mode.settings
-        || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case);
-    property <bool> with-tools: mode == Mode.open || mode == Mode.snippets || mode == Mode.case;
+        || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert
+        || (mode == Mode.made && Convert.renaming));
+    // These stay open next to other windows.
+    out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert;
+    property <bool> with-tools: mode == Mode.open || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     out property <bool> on-cat: cat-area.has-hover;
     out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.edit && edit.on-text)
         || (mode == Mode.snippets && snippets.on-text) || (mode == Mode.snippet && snippet.on-text)
-        || (mode == Mode.case && case.on-text);
+        || (mode == Mode.case && case.on-text) || (mode == Mode.made && made.on-text);
     out property <bool> on-link: aim.on-link;
     out property <length> goal-w: goal.w;
+    out property <length> goal-top: goal.top;
     callback check-mouse();
     callback opening();
     callback folded();
     callback escaped();
     callback look-again(); // once in a while, but only while someone is looking
     callback card-over(); // nobody touched the card for a while
+    callback next-card(); // she is free again, if something else is waiting
     callback hide-for-an-hour();
     callback quit();
 
@@ -83,7 +90,7 @@ export component TaDock inherits Window {
         mode = screen;
     }
     public function open() {
-        if (mode == Mode.snippet) {
+        if (root.stays-open) {
             aside = false; // it was still open
         } else if (Snippets.unfinished) {
             Snippets.unfinished = false;
@@ -105,12 +112,16 @@ export component TaDock inherits Window {
         root.go(Mode.snippet);
         snippet.start(with-name);
     }
+    public function open-convert() { root.go(Mode.convert); }
     // The buttons along the bottom. The one that is open goes back to the list.
     function use(tool: int) {
         if (tool == 0) {
             Snap.start();
-        } else if ((tool == 2 && mode == Mode.snippets) || (tool == 3 && mode == Mode.case)) {
+        } else if ((tool == 1 && mode == Mode.convert) || (tool == 2 && mode == Mode.snippets) || (tool == 3 && mode == Mode.case)) {
             root.open-list();
+        } else if (tool == 1) {
+            Convert.begin();
+            root.open-convert();
         } else if (tool == 2) {
             Snippets.begin();
             root.open-snippets();
@@ -145,6 +156,11 @@ export component TaDock inherits Window {
         : mode == Mode.snippets ? { w: 424px, h: snippets.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.snippet ? { w: 424px, h: snippet.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.case ? { w: 424px, h: case.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.convert ? { w: 424px, h: 172px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.dropped ? { w: 384px, h: 124px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
+        : mode == Mode.making ? { w: 324px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.made ? { w: 364px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.problem ? { w: 372px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.05 }
         : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
@@ -154,7 +170,9 @@ export component TaDock inherits Window {
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
     property <bool> stays: near || menu || sliding || Reminders.peek;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
-    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || copied ? Mood.happy
+    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || copied ? Mood.happy
+        : mode == Mode.dropped || (mode == Mode.convert && Convert.over) ? Mood.curious
+        : mode == Mode.problem ? Mood.worried
         : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
 
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
@@ -177,9 +195,16 @@ export component TaDock inherits Window {
         triggered => { look-again(); }
     }
     Timer {
-        interval: mode == Mode.said ? 5s : 60s;
-        running: (mode == Mode.said || mode == Mode.due || mode == Mode.snapped) && !panel-area.has-hover && !hidden;
+        interval: mode == Mode.said ? 5s : mode == Mode.made ? 20s : 60s;
+        running: (mode == Mode.said || mode == Mode.due || mode == Mode.snapped || mode == Mode.made || mode == Mode.problem)
+            && !Convert.renaming && !panel-area.has-hover && !hidden;
         triggered => { card-over(); }
+    }
+    // Left open next to another window, but nobody came back to it.
+    Timer {
+        interval: 60s;
+        running: mode == Mode.convert && aside && !panel-area.has-hover;
+        triggered => { root.fold(); }
     }
 
     // Everything grows and shrinks together.
@@ -200,7 +225,7 @@ export component TaDock inherits Window {
     property <length> left: (root.width - w) / 2 + move;
 
     // A click on the soft shadow counts as a click outside.
-    TouchArea { enabled: takes-keys && mode != Mode.snippet; clicked => { root.fold(); } }
+    TouchArea { enabled: takes-keys && !stays-open; clicked => { root.fold(); } }
 
     // Shadows. At rest there is only a small one, so it never blocks clicks on the app behind.
     if lift > 0: Rectangle {
@@ -302,12 +327,17 @@ export component TaDock inherits Window {
                 x: 0px; y: 0px; width: 424px; height: case.full-h;
                 case := CaseScreen { room: screen-h - 48px - 12px; }
             }
+            Screen {
+                on: mode == Mode.convert;
+                x: 0px; y: 0px; width: 424px; height: 172px;
+                ConvertScreen { }
+            }
             // They stay at the bottom edge while the panel grows and shrinks.
             Screen {
                 on: with-tools;
                 x: 0px; y: h - 67px; width: 424px; height: 67px;
                 Tools {
-                    on: mode == Mode.snippets ? 2 : mode == Mode.case ? 3 : -1;
+                    on: mode == Mode.convert ? 1 : mode == Mode.snippets ? 2 : mode == Mode.case ? 3 : -1;
                     pick(tool) => { root.use(tool); }
                 }
             }
@@ -335,6 +365,26 @@ export component TaDock inherits Window {
                 on: mode == Mode.snapped;
                 x: 0px; y: 0px; width: 392px; height: 122px;
                 SnappedCard { }
+            }
+            Screen {
+                on: mode == Mode.dropped;
+                x: 0px; y: 0px; width: 384px; height: 124px;
+                DropCard { }
+            }
+            Screen {
+                on: mode == Mode.making;
+                x: 0px; y: 0px; width: 324px; height: 62px;
+                MakingCard { near: panel-area.has-hover; }
+            }
+            Screen {
+                on: mode == Mode.made;
+                x: 0px; y: 0px; width: 364px; height: 62px;
+                made := MadeCard { }
+            }
+            Screen {
+                on: mode == Mode.problem;
+                x: 0px; y: 0px; width: 372px; height: 122px;
+                ProblemCard { }
             }
         }
     }

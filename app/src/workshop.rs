@@ -1,0 +1,462 @@
+//! Where files are converted: in a second copy of TaDock, like the text reader. The memory it needs is
+//! given back when it's done, a damaged file can't stop the cat, and a Word that hangs can be stopped.
+//!
+//! The second copy says how it goes, one line at a time. When its input is closed, it stops.
+
+use crate::computer::{folder, say_sorry, wide};
+use crate::convert::{News, Why};
+use crate::office;
+use crate::pages::Pages;
+use crate::window::{CHOSEN, NEWS, our_window};
+use std::cell::RefCell;
+use std::fs;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write, stdin};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio, exit};
+use std::ptr::{null, null_mut};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+use tadock_core::convert::{Fonts, Kind, Paper, Trouble, Way, check, read, to_docx, to_md, to_pdf, to_txt};
+use tadock_core::files;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND, RECT};
+use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IPAPERSIZE, LOCALE_RETURN_NUMBER};
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
+    OFN_NOCHANGEDIR, OPENFILENAMEW,
+};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows_sys::Win32::UI::Shell::{
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, GetForegroundWindow, PostMessageW, SPI_GETWORKAREA,
+    SW_SHOWNORMAL, SetForegroundWindow, SystemParametersInfoW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+
+/// What the second copy is started with.
+pub const CONVERT: &str = "--convert";
+pub const CHOOSE: &str = "--choose";
+pub const OPEN: &str = "--open";
+/// Nothing should take longer than this, except a question from Word that nobody answers.
+const LONGEST: Duration = Duration::from_secs(600);
+/// Files that are larger than this don't fit in the memory of an office laptop.
+const LARGEST: u64 = 300 << 20;
+/// These come with Windows. They have the letters that TaDock's own font doesn't have.
+const MORE_FONTS: [&str; 6] =
+    ["segoeui.ttf", "seguisym.ttf", "seguiemj.ttf", "msyh.ttc", "malgun.ttf", "YuGothM.ttc"];
+
+thread_local! {
+    /// Closing this tells the second copy to stop.
+    static WORKING: RefCell<Option<ChildStdin>> = const { RefCell::new(None) };
+}
+/// The second copy that shows the window to pick a file. 0 is none.
+static CHOOSING: AtomicU32 = AtomicU32::new(0);
+
+// In TaDock itself
+
+fn second_copy(what: &str) -> std::io::Result<Command> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg(what).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+    Ok(command)
+}
+
+/// Sends something to TaDock's window, which gets it like a message from Windows.
+fn send<T>(window: usize, message: u32, number: u32, what: T) {
+    let what = Box::into_raw(Box::new(what));
+    unsafe {
+        if PostMessageW(window as HWND, message, number as usize, what as isize) == 0 {
+            drop(Box::from_raw(what)); // TaDock is closing
+        }
+    }
+}
+
+/// Starts converting. How it goes comes as `NEWS` with this number.
+pub fn start(number: u32, file: &Path, to: Kind) {
+    let window = our_window() as usize;
+    let started = second_copy(CONVERT).and_then(|mut command| {
+        let mut helper: Child = command.arg(file).arg(to.ending()).stdin(Stdio::piped()).spawn()?;
+        // So a message from Word can come to the front.
+        unsafe { AllowSetForegroundWindow(helper.id()) };
+        WORKING.set(helper.stdin.take());
+        Ok(helper)
+    });
+    let Ok(mut helper) = started else { return send(window, NEWS, number, News::Failed(Why::Other)) };
+    std::thread::spawn(move || {
+        let (mut ended, mut office) = (false, 0);
+        let lines = helper.stdout.take().map(BufReader::new).into_iter().flat_map(BufRead::lines);
+        for line in lines.map_while(Result::ok) {
+            if let Some(process) = line.strip_prefix("office ") {
+                office = process.parse().unwrap_or(0);
+            }
+            if let Some(news) = from_line(&line) {
+                ended = matches!(news, News::Made { .. } | News::Failed(_));
+                send(window, NEWS, number, news);
+            }
+        }
+        let _ = helper.wait();
+        if !ended {
+            // It closed without a word, so the file was too much for it. Its Word may still be there.
+            office::stop_this(office);
+            send(window, NEWS, number, News::Failed(Why::Damaged));
+        }
+    });
+}
+
+pub fn stop() {
+    WORKING.take();
+}
+
+/// Opens the window of Windows to pick a file. The answer comes as `CHOSEN`.
+pub fn choose() {
+    let open = CHOOSING.load(Ordering::Relaxed);
+    if open != 0 {
+        // One is enough. It comes back to the front.
+        let window = office::shown(open).first().copied().unwrap_or(null_mut());
+        unsafe { SetForegroundWindow(window) };
+        return;
+    }
+    let window = our_window() as usize;
+    let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.spawn()) else {
+        return say_sorry("Windows didn't let TaDock open the window to choose a file.");
+    };
+    CHOOSING.store(helper.id(), Ordering::Relaxed);
+    unsafe { AllowSetForegroundWindow(helper.id()) };
+    std::thread::spawn(move || {
+        let answer = helper.wait_with_output().map(|out| out.stdout).unwrap_or_default();
+        CHOOSING.store(0, Ordering::Relaxed);
+        let path = String::from_utf8(answer).ok().filter(|path| !path.is_empty()).map(PathBuf::from);
+        send(window, CHOSEN, 0, path);
+    });
+}
+
+/// Opens a file with the program that the user has for it. In a second copy, because Windows loads a lot
+/// for this and keeps it.
+pub fn open(path: &Path) {
+    if let Ok(helper) = second_copy(OPEN).and_then(|mut command| command.arg(path).spawn()) {
+        unsafe { AllowSetForegroundWindow(helper.id()) };
+    }
+}
+
+fn from_line(line: &str) -> Option<News> {
+    let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
+    Some(match what {
+        "part" => News::Part(rest.parse().ok()?),
+        "asks" => News::Asks,
+        "failed" => News::Failed(Why::from_code(rest)),
+        "made" => {
+            let mut parts = rest.splitn(3, ' ');
+            let (count, beside) = (parts.next()?.parse().ok()?, parts.next()? == "beside");
+            News::Made { path: parts.next()?.into(), count, beside }
+        }
+        _ => return None,
+    })
+}
+
+// In the second copy
+
+/// So two lines never mix.
+static OUT: Mutex<()> = Mutex::new(());
+
+fn tell(line: &str) {
+    let _one = OUT.lock();
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+}
+
+fn step(part: f32) {
+    tell(&format!("part {part:.3}"));
+}
+
+/// Where Word and Excel leave the new file until it's finished.
+fn bench() -> PathBuf {
+    std::env::temp_dir().join(format!("TaDock-{}", std::process::id()))
+}
+
+/// Cleans up and closes.
+fn leave(code: i32) -> ! {
+    office::stop();
+    let _ = fs::remove_dir_all(bench());
+    exit(code)
+}
+
+/// `TaDock.exe --convert C:\Report.docx pdf`
+pub fn serve() {
+    let mut names = std::env::args_os().skip(2);
+    let (Some(from), Some(to)) = (names.next(), names.next()) else { exit(2) };
+    std::thread::spawn(|| {
+        // TaDock closed this, or it isn't there anymore.
+        let _ = stdin().read_to_end(&mut Vec::new());
+        leave(1);
+    });
+    std::thread::spawn(|| {
+        let (mut waited, mut asked) = (Duration::ZERO, false);
+        loop {
+            const WAIT: Duration = Duration::from_millis(500);
+            std::thread::sleep(WAIT);
+            if office::asks() {
+                if !asked {
+                    tell("asks");
+                }
+                asked = true;
+                continue; // whoever answers it can take their time
+            }
+            waited += WAIT;
+            if waited > LONGEST {
+                tell(&format!("failed {}", Why::TookTooLong.code()));
+                leave(1);
+            }
+        }
+    });
+    let to = to.to_string_lossy();
+    let kinds = [Kind::Docx, Kind::Pdf, Kind::Png, Kind::Txt, Kind::Md];
+    let made = match kinds.into_iter().find(|kind| kind.ending() == to) {
+        Some(to) => convert(Path::new(&from), to),
+        None => Err((Why::Other, "no such kind".into())),
+    };
+    match made {
+        Ok((path, count, beside)) => {
+            let place = if beside { "beside" } else { "away" };
+            tell(&format!("made {count} {place} {}", path.display()));
+        }
+        Err((why, more)) => {
+            write_down(Path::new(&from), &to, why, &more);
+            tell(&format!("failed {}", why.code()));
+        }
+    }
+    leave(0);
+}
+
+type Failed = (Why, String);
+
+/// Keeps the last problems in `converting.txt`, without the names of the files. It never leaves the laptop.
+fn write_down(from: &Path, to: &str, why: Why, more: &str) {
+    let Some(path) = folder().map(|folder| folder.join("converting.txt")) else { return };
+    let old = fs::read_to_string(&path).unwrap_or_default();
+    let kind = from.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let more = more.replace(['\r', '\n'], " ");
+    let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let more = more.replace(&*from.to_string_lossy(), "(the file)").replace(&name, "(the file)");
+    let new = format!("{kind} to {to}: {}. {}", why.code(), more.trim());
+    let mut lines: Vec<&str> = old.lines().rev().take(39).collect();
+    lines.reverse();
+    lines.push(&new);
+    let _ = fs::write(path, lines.join("\r\n") + "\r\n");
+}
+
+fn io(why: std::io::Error, saving: bool) -> Failed {
+    let kind = match why.kind() {
+        ErrorKind::NotFound if !saving => Why::Gone,
+        ErrorKind::StorageFull => Why::Full,
+        ErrorKind::OutOfMemory | ErrorKind::FileTooLarge => Why::TooBig,
+        _ if saving => Why::NoSaving,
+        _ => Why::NoReading,
+    };
+    (kind, why.to_string())
+}
+
+fn trouble(why: Trouble) -> Failed {
+    (why.into(), String::new())
+}
+
+/// Makes the new file. Gives back where it is, how many pictures there are, and if it's beside the original.
+fn convert(file: &Path, to: Kind) -> Result<(PathBuf, usize, bool), Failed> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let from = Kind::of(&name).ok_or((Why::Damaged, String::new()))?;
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if fs::metadata(file).map_err(|why| io(why, false))?.len() > LARGEST {
+        return Err((Why::TooBig, String::new()));
+    }
+    let bytes = fs::read(file).map_err(|why| io(why, false))?;
+    let way = from.way(to);
+    match way {
+        Way::Here => {
+            step(0.2);
+            let mut pages: Option<Pages> = None;
+            // Pages that were scanned have no words, only a picture of them.
+            let mut eyes = |page: usize| {
+                if pages.is_none() {
+                    pages = Pages::open(&bytes).ok();
+                }
+                let pages = pages.as_ref()?;
+                let words = pages.words(page).ok();
+                let count = pages.count().unwrap_or(1).max(1);
+                step(0.2 + 0.6 * (page + 1) as f32 / count as f32);
+                words
+            };
+            let blocks = read(from, &bytes, &mut eyes).map_err(trouble)?;
+            step(0.8);
+            let new = match to {
+                Kind::Docx => to_docx(&blocks, &stem, paper()),
+                Kind::Pdf => make_pdf(&blocks, &stem),
+                Kind::Md => to_md(&blocks),
+                _ => to_txt(&blocks),
+            };
+            save(file, &stem, to, &new).map(|(path, beside)| (path, 1, beside))
+        }
+        Way::Word | Way::Excel => {
+            // A file with a password would only make Word ask for it.
+            check(from, &bytes).map_err(trouble)?;
+            drop(bytes);
+            step(0.1);
+            fs::create_dir_all(bench()).map_err(|why| io(why, true))?;
+            let new = bench().join(format!("{stem}.{}", to.ending()));
+            let whole = std::path::absolute(file).unwrap_or(file.into());
+            let started = |process| tell(&format!("office {process}"));
+            office::convert(way, (&whole, &new), to, &started, &step)?;
+            let bytes = fs::read(&new).map_err(|why| (Why::Other, why.to_string()))?;
+            save(file, &stem, to, &bytes).map(|(path, beside)| (path, 1, beside))
+        }
+        Way::Pages => {
+            let pages = Pages::open(&bytes)?;
+            let broken = |why: windows::core::Error| (Why::Damaged, why.message());
+            let count = pages.count().map_err(broken)?;
+            if count == 1 {
+                let picture = pages.png(0).map_err(broken)?;
+                return save(file, &stem, to, &picture).map(|(path, beside)| (path, 1, beside));
+            }
+            // Many pictures go in a folder of their own.
+            let (folder, beside) =
+                place(file, |folder| files::make_folder(folder, &format!("{stem} pages")))?;
+            for page in 0..count {
+                let saved = pages.png(page).map_err(broken).and_then(|picture| {
+                    let name = format!("{stem} {}", page + 1);
+                    files::save(&folder, &name, "png", &picture).map_err(|why| io(why, true))
+                });
+                if let Err(why) = saved {
+                    let _ = fs::remove_dir_all(&folder); // it's new, so everything in it is ours
+                    return Err(why);
+                }
+                step((page + 1) as f32 / count as f32);
+            }
+            Ok((folder, count, beside))
+        }
+    }
+}
+
+fn save(file: &Path, name: &str, to: Kind, bytes: &[u8]) -> Result<(PathBuf, bool), Failed> {
+    place(file, |folder| files::save(folder, name, to.ending(), bytes))
+}
+
+/// Next to the original. If Windows doesn't allow that, or it's in a folder that gets emptied, like a
+/// file inside a zip, then in the user's Downloads.
+fn place<T>(file: &Path, make: impl Fn(&Path) -> std::io::Result<T>) -> Result<(T, bool), Failed> {
+    let beside = file.parent().unwrap_or(Path::new("."));
+    let mut why = None;
+    if !beside.starts_with(std::env::temp_dir()) {
+        match make(beside) {
+            Ok(made) => return Ok((made, true)),
+            Err(problem) if problem.kind() == ErrorKind::StorageFull => return Err(io(problem, true)),
+            Err(problem) => why = Some(problem),
+        }
+    }
+    let downloads = std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Downloads"));
+    match downloads.filter(|folder| folder.is_dir()).map(|folder| make(&folder)) {
+        Some(Ok(made)) => Ok((made, false)),
+        Some(Err(problem)) => Err(io(why.unwrap_or(problem), true)),
+        None => match why {
+            Some(problem) => Err(io(problem, true)),
+            None => make(beside).map(|made| (made, true)).map_err(|problem| io(problem, true)),
+        },
+    }
+}
+
+fn make_pdf(blocks: &[tadock_core::convert::Block], title: &str) -> Vec<u8> {
+    let windows = std::env::var_os("WINDIR").map_or(PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let font = |name: &str| fs::read(windows.join("Fonts").join(name)).ok();
+    let fonts = Fonts {
+        normal: include_bytes!("../fonts/Geist-Regular.ttf"),
+        bold: include_bytes!("../fonts/Geist-SemiBold.ttf"),
+        code: font("consola.ttf"),
+        // A font that isn't there has no letters, so the next one is asked.
+        more: &|i| MORE_FONTS.get(i).map(|name| font(name).unwrap_or_default()),
+    };
+    to_pdf(blocks, title, paper(), fonts)
+}
+
+/// The paper that people use where the laptop is set to.
+fn paper() -> Paper {
+    let mut size = 0u32;
+    let letters = (size_of::<u32>() / size_of::<u16>()) as i32;
+    let what = LOCALE_IPAPERSIZE | LOCALE_RETURN_NUMBER;
+    let known = unsafe { GetLocaleInfoEx(null(), what, (&raw mut size).cast(), letters) } != 0;
+    if known && size == 1 { Paper::Letter } else { Paper::A4 }
+}
+
+/// `TaDock.exe --choose`: shows the window to pick a file, and prints the answer.
+pub fn serve_choose() {
+    let kinds = "Files TaDock can convert\0*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt\0All files\0*.*\0";
+    let (kinds, title) = (wide(kinds), wide("Choose a file to convert"));
+    let mut name = vec![0u16; 32_768];
+    let picked = unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let before = GetForegroundWindow();
+        // The window to pick a file goes above the one it belongs to, and on the same place. So this one,
+        // which nobody sees, is on top and in the middle of the screen.
+        let mut screen = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
+        let (w, h) = (screen.right - screen.left, screen.bottom - screen.top);
+        let class = wide("STATIC");
+        let owner = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            screen.left + w / 5,
+            screen.top + h / 5,
+            w * 3 / 5,
+            h * 3 / 5,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        SetForegroundWindow(owner);
+        let mut how: OPENFILENAMEW = std::mem::zeroed();
+        how.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        how.hwndOwner = owner;
+        how.lpstrFilter = kinds.as_ptr();
+        how.lpstrFile = name.as_mut_ptr();
+        how.nMaxFile = name.len() as u32;
+        how.lpstrTitle = title.as_ptr();
+        how.Flags =
+            OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
+        let picked = GetOpenFileNameW(&mut how) != 0;
+        // Back to the app that was in use. If a file was picked, TaDock can take the keyboard after that.
+        SetForegroundWindow(before);
+        AllowSetForegroundWindow(ASFW_ANY);
+        picked
+    };
+    if picked {
+        let long = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+        print!("{}", String::from_utf16_lossy(&name[..long]));
+    }
+}
+
+/// `TaDock.exe --open C:\Report.pdf`
+pub fn serve_open() {
+    let Some(path) = std::env::args_os().nth(2) else { return };
+    let (path, open_with) = (wide(&path.to_string_lossy()), wide("openas"));
+    let open = |verb, quiet| unsafe {
+        let mut how: SHELLEXECUTEINFOW = std::mem::zeroed();
+        how.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        how.fMask = SEE_MASK_NOASYNC | quiet; // this copy closes right after
+        how.lpVerb = verb;
+        how.lpFile = path.as_ptr();
+        how.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut how) != 0 { 0 } else { GetLastError() }
+    };
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    match open(null(), SEE_MASK_FLAG_NO_UI) {
+        0 | ERROR_CANCELLED => {}
+        // Nothing opens this kind of file yet, so Windows asks which app to use.
+        ERROR_NO_ASSOCIATION => _ = open(open_with.as_ptr(), 0),
+        // Let Windows say what's wrong.
+        _ => _ = open(null(), 0),
+    }
+}

@@ -7,6 +7,8 @@
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{TooLong, copy, paste};
 use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, wide};
+use crate::convert::News;
+use crate::drop;
 use crate::full_screen::FullScreen;
 use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
@@ -55,6 +57,9 @@ const PIN: u32 = WM_APP + 6;
 pub const PIN_AGAIN: u32 = WM_APP + 7;
 /// The user closed a message from TaDock.
 pub const MESSAGE_CLOSED: u32 = WM_APP + 8;
+/// How a conversion is going, and the file that was picked. Both come from another thread.
+pub const NEWS: u32 = WM_APP + 9;
+pub const CHOSEN: u32 = WM_APP + 10;
 /// Windows sends this when the mouse leaves the window.
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
@@ -227,6 +232,7 @@ pub fn run() {
     notch.look_around();
     notch.ui.show().expect("the notch could not be shown");
     notch.watch_full_screen(ABM_NEW);
+    drop::listen(notch.hwnd);
     unsafe {
         // Windows calls this each time another window comes to the front. Nothing runs in between.
         let how = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
@@ -530,7 +536,9 @@ impl Notch {
         // A picture takes room, so it goes as soon as nothing can ask for it again.
         match self.ui.get_mode() {
             Mode::Aim | Mode::Snapped | Mode::Edit | Mode::Said => {}
-            _ => drop(self.shot.take()),
+            _ => {
+                self.shot.take();
+            }
         }
         if self.ui.get_mode() != Mode::Said {
             self.unpinned.take();
@@ -553,6 +561,10 @@ impl Notch {
                     SetForegroundWindow(self.hwnd);
                 }
                 SetFocus(self.hwnd);
+                // Windows doesn't always give the keyboard away, for example after a file was dropped.
+                if self.ui.get_stays_open() && GetForegroundWindow() != self.hwnd {
+                    self.ui.set_aside(true);
+                }
             } else {
                 let before = self.app_before.replace(null_mut());
                 if GetForegroundWindow() == self.hwnd && !before.is_null() {
@@ -797,7 +809,7 @@ impl Notch {
                     return Some(0);
                 }
                 if left {
-                    if self.ui.get_mode() == Mode::Snippet {
+                    if self.ui.get_stays_open() {
                         self.ui.set_aside(false); // back from the other window
                     }
                     unsafe { SetCapture(self.hwnd) };
@@ -863,8 +875,8 @@ impl Notch {
                 // A message from TaDock itself never closes what someone is typing in.
                 if !active && !message_open() {
                     self.app_before.set(null_mut()); // the user already picked another app
-                    if self.ui.get_mode() == Mode::Snippet {
-                        self.ui.set_aside(true); // the text for it may come from there
+                    if self.ui.get_stays_open() {
+                        self.ui.set_aside(true); // the text or the file for it may come from there
                     } else if self.ui.get_takes_keys() || self.ui.get_menu() {
                         self.ui.invoke_fold();
                     }
@@ -922,6 +934,14 @@ impl Notch {
             MESSAGE_CLOSED if self.in_use.get() => unsafe {
                 SetForegroundWindow(self.hwnd);
             },
+            NEWS => {
+                let news = unsafe { Box::from_raw(l as *mut News) };
+                self.desk.converted(w as u32, *news);
+            }
+            CHOSEN => {
+                let file = unsafe { Box::from_raw(l as *mut Option<PathBuf>) };
+                self.desk.file_chosen(file.as_deref());
+            }
             PIN_AGAIN => {
                 self.unpinned.take().into_iter().for_each(pin::put_back);
             }
@@ -1015,6 +1035,42 @@ unsafe extern "system" fn on_message(hwnd: HWND, message: u32, w: WPARAM, l: LPA
         Some(answer) => answer,
         None => unsafe { DefWindowProcW(hwnd, message, w, l) },
     }
+}
+
+/// A place on the screen, counted from the top left corner of the panel.
+fn on_panel(notch: &Notch, x: i32, y: i32) -> (f32, f32) {
+    let (screen, scale) = (notch.screen.get(), notch.scale.get());
+    let middle = (screen.left + screen.right) / 2 + notch.place.get();
+    let left = notch.ui.get_shift() - notch.ui.get_goal_w() / 2.0;
+    ((x - middle) as f32 / scale - left, (y - screen.top) as f32 / scale - notch.ui.get_goal_top())
+}
+
+fn with_notch<T: Default>(act: impl FnOnce(&Notch) -> T) -> T {
+    NOTCH.with(|n| n.get().cloned()).map(|notch| act(&notch)).unwrap_or_default()
+}
+
+/// Files are dragged over TaDock. False if she can't take them.
+pub fn files_over(files: &[PathBuf]) -> bool {
+    with_notch(|notch| notch.desk.files_over(files))
+}
+
+/// The mouse is here now. False if nothing would happen with the files.
+pub fn files_move(x: i32, y: i32) -> bool {
+    with_notch(|notch| {
+        let (x, y) = on_panel(notch, x, y);
+        notch.desk.files_move(x, y)
+    })
+}
+
+pub fn files_left() {
+    with_notch(|notch| notch.desk.files_left());
+}
+
+pub fn files_dropped(files: &[PathBuf], x: i32, y: i32) {
+    with_notch(|notch| {
+        let (x, y) = on_panel(notch, x, y);
+        notch.desk.files_dropped(files, x, y);
+    });
 }
 
 fn message_named(name: &str) -> u32 {

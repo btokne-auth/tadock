@@ -11,9 +11,17 @@ mod clipboard;
 #[cfg(windows)]
 mod computer;
 #[cfg(windows)]
+mod convert;
+#[cfg(windows)]
 mod drawer;
 #[cfg(windows)]
+mod drop;
+#[cfg(windows)]
 mod full_screen;
+#[cfg(windows)]
+mod office;
+#[cfg(windows)]
+mod pages;
 #[cfg(windows)]
 mod picture;
 #[cfg(windows)]
@@ -24,13 +32,18 @@ mod reader;
 mod reminders;
 #[cfg(windows)]
 mod window;
+#[cfg(windows)]
+mod workshop;
 
 #[cfg(windows)]
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some(reader::READ) {
-        reader::serve();
-    } else {
-        window::run();
+    // The work that needs a lot of memory is done by a second copy, which closes right after.
+    match std::env::args_os().nth(1).unwrap_or_default().to_string_lossy().as_ref() {
+        reader::READ => reader::serve(),
+        workshop::CONVERT => workshop::serve(),
+        workshop::CHOOSE => workshop::serve_choose(),
+        workshop::OPEN => workshop::serve_open(),
+        _ => window::run(),
     }
 }
 

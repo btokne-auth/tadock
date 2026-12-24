@@ -28,6 +28,9 @@ export global Drawings {
     out property <string> note: "M5 7H19M5 12H19M5 17H13";
     out property <string> clear: "M7 7L17 17M17 7L7 17";
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
+    out property <string> clock: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M12 7.5V12L15 14";
+    out property <string> convert: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19";
+    out property <string> shelf: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
 }
@@ -453,10 +456,10 @@ export component Tools inherits Rectangle {
         x: 10px; y: 7px; width: parent.width - 20px; height: 52px;
         for tool[i] in [
             { text: "Snap", built: true, icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
-            { text: "Convert", built: false, icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
+            { text: "Convert", built: true, icon: Drawings.convert },
             { text: "Snippets", built: true, icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
             { text: "Case", built: true, icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
-            { text: "Shelf", built: false, icon: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20" },
+            { text: "Shelf", built: false, icon: Drawings.shelf },
         ]: Tool {
             x: i * (parent.width + 2px) / 5;
             width: (parent.width - 8px) / 5;

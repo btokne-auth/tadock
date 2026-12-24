@@ -75,6 +75,11 @@ jobs:
         continue-on-error: true
         run: cargo run --release --locked -p tadock --example reading
 
+      # The same for turning PDF pages into pictures, and for a page that was scanned.
+      - name: Let TaDock convert a few files
+        continue-on-error: true
+        run: cargo run --release --locked -p tadock --example converting
+
       - name: Save the picture
         uses: actions/upload-artifact@v7
         with:

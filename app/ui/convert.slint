@@ -1,0 +1,197 @@
+// Convert: choosing a file and a type, the card for a file that is dropped on her, and the cards
+// while a new file is being made and after.
+import { Look } from "look.slint";
+import { Box, Button, Drawings, Icon, Typing } from "parts.slint";
+import { Convert, Dropped } from "data.slint";
+
+component Part inherits Path {
+    in property <length> size;
+    width: size * 0.8;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 30;
+    stroke-width: size / 30;
+    stroke: Look.sheet-line;
+}
+
+// A sheet of paper with a folded corner.
+export component Sheet inherits Rectangle {
+    in property <length> size: 34px; // its height
+    width: size * 0.8;
+    height: size;
+    Part { size: root.size; fill: Look.sheet; commands: "M3 .5H15.5L23.5 8.5V27A2.5 2.5 0 0 1 21 29.5H3A2.5 2.5 0 0 1 .5 27V3A2.5 2.5 0 0 1 3 .5Z"; }
+    Part { size: root.size; fill: Look.sheet-fold; commands: "M15.5 .5V6.5A2 2 0 0 0 17.5 8.5H23.5"; }
+    Part { size: root.size; stroke: Look.sheet-text; stroke-width: root.size / 20; stroke-line-cap: round; commands: "M5.5 14H18.5M5.5 18H18.5M5.5 22H13"; }
+}
+
+// The place to drop a file on. Its line is dashed, or green when a file is over it.
+component Place inherits Rectangle {
+    in property <bool> on;
+    property <length> w: self.width;
+    property <length> h: self.height;
+    if on: Rectangle { border-radius: 14px; background: Look.chip; border-width: 1.5px; border-color: Look.accent; }
+    if !on: Rectangle {
+        // Short lines along the sides, and the four corners.
+        property <int> across: floor((w - 28px) / 8px);
+        property <int> down: floor((h - 28px) / 8px);
+        for i in across: Rectangle { x: 14px + (w - 28px - across * 8px + 3px) / 2 + i * 8px; y: 0px; width: 5px; height: 1.5px; background: Look.dashes; }
+        for i in across: Rectangle { x: 14px + (w - 28px - across * 8px + 3px) / 2 + i * 8px; y: h - 1.5px; width: 5px; height: 1.5px; background: Look.dashes; }
+        for i in down: Rectangle { x: 0px; y: 14px + (h - 28px - down * 8px + 3px) / 2 + i * 8px; width: 1.5px; height: 5px; background: Look.dashes; }
+        for i in down: Rectangle { x: w - 1.5px; y: 14px + (h - 28px - down * 8px + 3px) / 2 + i * 8px; width: 1.5px; height: 5px; background: Look.dashes; }
+        for i in 4: Rectangle {
+            x: mod(i, 2) == 0 ? 0px : w - 11px;
+            y: i < 2 ? 0px : h - 11px;
+            width: 11px;
+            height: 11px;
+            clip: true;
+            Rectangle {
+                x: mod(i, 2) == 0 ? 0px : -17px;
+                y: i < 2 ? 0px : -17px;
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                border-width: 1.5px;
+                border-color: Look.dashes;
+            }
+        }
+    }
+    @children
+}
+
+export component ConvertScreen inherits Rectangle {
+    property <bool> chosen: Convert.name != "";
+    // First the place for a file.
+    if !chosen: Place {
+        x: 12px; y: 12px; width: parent.width - 24px; height: 82px;
+        on: Convert.over;
+        Sheet { x: 16px; y: 24px; }
+        Text { x: 57px; y: 21px; height: 20px; text: Convert.over ? "Drop it here" : "Drop a file here"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+        Text { x: 57px; y: 42px; height: 18px; width: pick.x - self.x - 8px; text: Convert.kinds-line; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+        pick := Button { x: parent.width - self.width - 14px; y: 23px; width: self.min-width; text: "Choose file"; clicked => { Convert.choose(); } }
+    }
+    // Then what it should become.
+    if chosen: Rectangle {
+        if Convert.over: Place { x: 12px; y: 8px; width: parent.width - 24px; height: 46px; on: true; }
+        Sheet { x: 18px; y: 17px; size: 28px; }
+        before := Text { x: 50px; y: 14px; height: 34px; text: "Convert "; color: Look.text; font-size: 16px; font-weight: 600; letter-spacing: -0.16px; vertical-alignment: center; }
+        name := Text {
+            x: 50px + before.width; y: 14px; height: 34px;
+            width: min(self.preferred-width, change.x - self.x - 24px);
+            text: Convert.name; color: Look.text; font-size: 16px; font-weight: 600; letter-spacing: -0.16px; vertical-alignment: center; overflow: elide;
+        }
+        Text { x: name.x + name.width - 1px; y: 14px; height: 34px; text: " to"; color: Look.text; font-size: 16px; font-weight: 600; letter-spacing: -0.16px; vertical-alignment: center; }
+        change := Button { x: parent.width - self.width - 10px; y: 15px; width: 68px; height: 32px; radius: 8px; pad: 8px; link: true; text: "Change"; clicked => { Convert.choose(); } }
+        for kind[i] in Convert.kinds: Button {
+            property <length> each: (parent.width - 24px + 8px) / Convert.kinds.length;
+            x: 12px + i * each; y: 58px; width: each - 8px;
+            text: kind;
+            main: i == Convert.best;
+            off: Convert.busy;
+            clicked => { Convert.pick(i); }
+        }
+    }
+}
+
+// A file is over her. Three places to let go of it.
+export component DropCard inherits Rectangle {
+    for zone[i] in [
+        { text: "Convert", icon: Drawings.convert, off: !Dropped.can-convert },
+        { text: "Remind me", icon: Drawings.clock, off: false },
+        { text: "Keep", icon: Drawings.shelf, off: !Dropped.can-keep },
+    ]: Rectangle {
+        property <bool> on: Dropped.zone == i && !zone.off;
+        x: 10px + i * ((parent.width - 32px) / 3 + 6px);
+        y: 10px;
+        width: (parent.width - 32px) / 3;
+        height: 104px;
+        border-radius: 16px;
+        background: on ? Look.accent : Look.button;
+        opacity: zone.off ? 0.45 : 1;
+        animate background { duration: Look.quick; }
+        Icon { x: (parent.width - self.width) / 2; y: 24px; size: 28px; commands: zone.icon; tint: on ? Look.on-accent : Look.text; }
+        Text { y: 60px; height: 20px; width: parent.width; text: zone.text; color: on ? Look.on-accent : Look.text; font-size: 15px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+// "Making Report.pdf", and how far it is.
+export component MakingCard inherits Rectangle {
+    in property <bool> near; // the mouse is on the card
+    Sheet { x: 16px; y: 14px; }
+    Text {
+        x: 57px; y: 14px; height: 20px; width: parent.width - self.x - (near ? 66px : 20px);
+        text: Convert.making; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide;
+    }
+    if near: Button {
+        x: parent.width - 62px; y: 10px; width: 52px; height: 28px;
+        radius: 7px;
+        pad: 6px;
+        link: true;
+        text: "Stop";
+        clicked => { Convert.stop(); }
+    }
+    Rectangle {
+        x: 57px; y: 42px; width: parent.width - self.x - 20px; height: 4px;
+        border-radius: 2px;
+        background: Look.line;
+        Rectangle {
+            x: 0px;
+            width: max(4px, parent.width * Convert.part);
+            border-radius: 2px;
+            background: Look.accent;
+            animate width { duration: Look.calm ? 0ms : 500ms; easing: ease-out; }
+        }
+    }
+}
+
+// The new file is there. A click on its name changes it.
+export component MadeCard inherits Rectangle {
+    out property <bool> on-text: Convert.renaming && input.has-hover;
+    public function start-rename() {
+        Convert.new-name = Convert.made;
+        Convert.renaming = true;
+        input.select-all();
+    }
+    Sheet { x: 16px; y: 14px; }
+    if !Convert.renaming: Rectangle {
+        x: 51px; y: 9px; width: open.x - self.x - 10px; height: 44px;
+        Rectangle {
+            x: 0px; y: 0px; height: 26px;
+            width: min(parent.width, name.preferred-width + 34px);
+            border-radius: 7px;
+            background: area.has-hover ? Look.button : transparent;
+        }
+        name := Text {
+            x: 6px; y: 0px; height: 26px; width: min(self.preferred-width, parent.width - 34px);
+            text: Convert.made + Convert.made-ending; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; overflow: elide;
+        }
+        Icon { x: name.x + name.width + 6px; y: 5px; size: 15px; commands: Drawings.pen; tint: Look.muted; opacity: area.has-hover ? 1 : 0; }
+        Text { x: 6px; y: 26px; height: 18px; width: parent.width - 6px; text: Convert.where; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+        area := TouchArea { x: 0px; y: 0px; height: 26px; width: min(parent.width, name.preferred-width + 34px); clicked => { root.start-rename(); } }
+    }
+    Box {
+        x: 53px; y: 14px; width: open.x - self.x - 12px; height: 34px;
+        visible: Convert.renaming;
+        radius: 9px;
+        active: input.active;
+        input := Typing {
+            x: 7px; width: parent.width - self.x - ending.width - 14px;
+            label: "New name";
+            size: 15px;
+            weight: 500;
+            text <=> Convert.new-name;
+            accepted => { Convert.rename(); }
+            left => { Convert.rename(); }
+        }
+        ending := Text { x: parent.width - self.width - 10px; text: Convert.made-ending; color: Look.muted; font-size: 15px; vertical-alignment: center; }
+    }
+    open := Button { x: parent.width - self.width - 13px; y: 13px; width: self.min-width; main: true; text: "Open"; clicked => { Convert.open(); } }
+}
+
+// "Can't make the PDF", why, and what works instead.
+export component ProblemCard inherits Rectangle {
+    Text { x: 18px; y: 16px; height: 22px; width: parent.width - 80px; text: Convert.problem; color: Look.text; font-size: 17px; font-weight: 600; letter-spacing: -0.17px; vertical-alignment: center; overflow: elide; }
+    Text { x: 18px; y: 38px; height: 18px; width: parent.width - 80px; text: Convert.why; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    Sheet { x: parent.width - self.width - 18px; y: 19px; }
+    Button { x: 12px; y: parent.height - 48px; width: Convert.instead == "" ? parent.width - 24px : (parent.width - 32px) / 2; text: "Close"; clicked => { Convert.close(); } }
+    if Convert.instead != "": Button { x: parent.width / 2 + 4px; y: parent.height - 48px; width: (parent.width - 32px) / 2; main: true; text: Convert.instead; clicked => { Convert.use-instead(); } }
+}

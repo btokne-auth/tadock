@@ -3,13 +3,20 @@
 use crate::clipboard::{copy, is_secret, paste};
 use crate::reminders::Computer;
 use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, our_window};
-use std::path::PathBuf;
+use crate::{office, workshop};
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+use tadock_core::convert::{Kind, Way};
 use tadock_core::{Day, Moment};
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE, HWND, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
+    ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND,
+    SYSTEMTIME,
+};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
+use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
     RegSetKeyValueW,
@@ -107,6 +114,40 @@ impl Computer for Laptop {
 
     fn pin_again(&self) {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
+    }
+
+    fn choose(&self) {
+        workshop::choose();
+    }
+
+    fn has(&self, way: Way) -> bool {
+        office::has(way)
+    }
+
+    fn convert(&self, number: u32, file: &Path, to: Kind) {
+        workshop::start(number, file, to);
+    }
+
+    fn stop_converting(&self) {
+        workshop::stop();
+    }
+
+    fn open(&self, path: &Path) {
+        workshop::open(path);
+    }
+
+    fn rename(&self, old: &Path, new: &Path) -> Result<(), &'static str> {
+        let (old, new) = (wide(&old.to_string_lossy()), wide(&new.to_string_lossy()));
+        // Without any wishes, Windows never puts it on top of another file.
+        if unsafe { MoveFileExW(old.as_ptr(), new.as_ptr(), 0) } != 0 {
+            return Ok(());
+        }
+        Err(match unsafe { GetLastError() } {
+            ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS => "There’s already a file with that name.",
+            ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION => "Close it in the other app first.",
+            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => "The file isn’t there anymore.",
+            _ => "Windows doesn’t allow that.",
+        })
     }
 }
 

@@ -54,7 +54,8 @@ Sizes are in px at 100% zoom, width x height.
 | Open list, Convert, Snippets, Case, Shelf | 424 wide, height fits | 22 | 48 |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
-| Cards: due, missed, snap, dropped file | 372 to 392 wide | 24 | 52 to 58 |
+| Cards: due, missed, snap, dropped file, can't convert | 372 to 392 wide | 24 | 52 to 58 |
+| Making a file, and the new file | 324 x 62, 364 x 62 | 22 | 48 |
 | One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
 | Pinned picture | the picture, plus 8 around it and 36 below | 18 | sits where the snap was |
 
@@ -70,6 +71,10 @@ Sizes are in px at 100% zoom, width x height.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right. A field that keeps its text for later has a small x there to clear it, and a Paste button once it's empty.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
+- **A place for a file:** a thin dashed line with the button inside it. While a file is over it, the line is green and it says "Drop it here".
+- **A file over her:** three big places to let go, side by side: Convert, Remind me and Keep. The one under the mouse is green, and what can't be done with that file is greyed out. The whole card counts, so nobody has to aim well.
+- **Making a file:** its name and a thin bar that never goes back. Stop shows when the mouse is on the card. Then the new name, where it is, and Open. The name lights up under the mouse, because a click on it changes it.
+- **When it can't:** what couldn't be made, why, and one button with what works instead.
 - **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders. Tools that aren't built yet are greyed out.
 - **Note:** grows with its text, up to ten lines, and fewer on a small screen. Then it scrolls. The due card shows four lines, and joins short ones with a dot.
 - **Never half a line or half a row.** When there's more, a thin bar on the right shows it, and it scrolls by whole lines (changed after Pau's test, Dec 24). Long text always opens at its first line.

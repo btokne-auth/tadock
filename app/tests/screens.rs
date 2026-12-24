@@ -3,19 +3,25 @@
 
 slint::include_modules!();
 
+#[path = "../src/convert.rs"]
+#[allow(dead_code)]
+mod convert;
 #[path = "../src/drawer.rs"]
 mod drawer;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
 
+use convert::{News, Why};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::Moment;
+use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
 use tadock_core::store::Store;
 
@@ -40,6 +46,8 @@ struct Pretend {
     copied: Rc<RefCell<String>>,
     idle: Rc<Cell<u64>>,
     pins: Rc<Cell<u32>>,
+    asked: Rc<RefCell<Vec<String>>>,
+    has_word: Rc<Cell<bool>>,
 }
 impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
@@ -68,6 +76,28 @@ impl reminders::Computer for Pretend {
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
     }
+    fn choose(&self) {
+        self.asked.borrow_mut().push("choose".into());
+    }
+    fn has(&self, way: Way) -> bool {
+        way != Way::Word || self.has_word.get()
+    }
+    fn convert(&self, number: u32, file: &Path, to: Kind) {
+        self.asked.borrow_mut().push(format!("{number}: {} to {}", file.display(), to.ending()));
+    }
+    fn stop_converting(&self) {
+        self.asked.borrow_mut().push("stop".into());
+    }
+    fn open(&self, path: &Path) {
+        self.asked.borrow_mut().push(format!("open {}", path.display()));
+    }
+    fn rename(&self, old: &Path, new: &Path) -> Result<(), &'static str> {
+        if new.ends_with("taken.pdf") {
+            return Err("There’s already a file with that name.");
+        }
+        self.asked.borrow_mut().push(format!("{} is now {}", old.display(), new.display()));
+        Ok(())
+    }
 }
 
 /// TaDock on a pretend laptop.
@@ -82,6 +112,9 @@ struct Laptop {
     idle: Rc<Cell<u64>>,
     /// How many pictures are pinned.
     pins: Rc<Cell<u32>>,
+    /// What TaDock asked the computer to do with files.
+    asked: Rc<RefCell<Vec<String>>>,
+    has_word: Rc<Cell<bool>>,
 }
 
 impl Laptop {
@@ -94,16 +127,19 @@ impl Laptop {
         let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
         let sounds = Rc::new(Cell::new(0));
         let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
+        let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
             copied: Rc::clone(&copied),
             idle: Rc::clone(&idle),
             pins: pins.clone(),
+            asked: asked.clone(),
+            has_word: has_word.clone(),
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins };
+        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins, asked, has_word };
         laptop.wait(100);
         laptop
     }
@@ -129,7 +165,8 @@ impl Laptop {
     fn point(&self, x: f32, y: f32) -> LogicalPosition {
         let top = match self.ui.get_mode() {
             Mode::Said | Mode::Aim => 34.0,
-            Mode::Due | Mode::Missed | Mode::Snapped => 52.0,
+            Mode::Due | Mode::Missed | Mode::Snapped | Mode::Problem => 52.0,
+            Mode::Dropped => 58.0,
             Mode::Rest => 30.0,
             Mode::Nap => 28.0,
             _ => 48.0,
@@ -225,6 +262,269 @@ impl Laptop {
         };
         self.ui.global::<Snippets>().get_rows().iter().map(mark).collect()
     }
+}
+
+/// The last thing that TaDock asked the computer to do with a file.
+fn asked(l: &Laptop) -> String {
+    l.asked.borrow().last().cloned().unwrap_or_default()
+}
+
+fn made(path: &str) -> News {
+    News::Made { path: path.into(), count: 1, beside: true }
+}
+
+#[test]
+fn converting_a_file() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(1);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, ""));
+    l.click(350.0, 53.0);
+    assert_eq!(asked(&l), "choose");
+    // The panel is out of the way while they look for it. Changing their mind changes nothing.
+    assert!(l.ui.get_small());
+    l.desk.file_chosen(None);
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    l.desk.file_chosen(Some(Path::new("/home/ana/Notes.md")));
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
+    // Change, and then not after all: that file is still there.
+    l.click(380.0, 31.0);
+    assert!(l.ui.get_small());
+    l.desk.file_chosen(None);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
+    l.click(380.0, 31.0);
+    l.desk.file_chosen(Some(Path::new("/home/ana/Report 1.2.docx")));
+    l.wait(400);
+    let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
+    assert_eq!(
+        (c.get_name().as_str(), kinds.join(" "), c.get_best()),
+        ("Report 1.2.docx", "PDF TXT MD".into(), 0)
+    );
+    assert_eq!(asked(&l), "choose", "nothing starts before a type is picked");
+
+    // Another window comes to the front, to look something up. The file is still there after.
+    l.ui.set_aside(true);
+    l.away();
+    l.wait(59_000);
+    assert_eq!(l.ui.get_mode(), Mode::Convert);
+    l.wait(2_000);
+    assert!(l.ui.get_small());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(1);
+    assert_eq!(c.get_name(), "Report 1.2.docx");
+
+    l.click(80.0, 76.0);
+    assert_eq!((l.ui.get_mode(), c.get_making().as_str()), (Mode::Making, "Making Report 1.2.pdf"));
+    assert_eq!(asked(&l), "1: /home/ana/Report 1.2.docx to pdf");
+    l.desk.converted(1, News::Part(0.5));
+    l.desk.converted(1, News::Part(0.2)); // never goes back
+    l.desk.converted(7, made("/other.pdf")); // about something else
+    assert_eq!(c.get_part(), 0.5);
+    l.desk.converted(1, News::Asks);
+    assert_eq!(c.get_making(), "Word has a question for you");
+    l.desk.converted(1, made("/home/ana/Report 1.2.pdf"));
+    l.wait(1100);
+    assert_eq!((l.ui.get_mode(), l.ui.get_takes_keys()), (Mode::Made, false));
+    assert_eq!(format!("{}{}", c.get_made(), c.get_made_ending()), "Report 1.2.pdf");
+    assert_eq!(c.get_where(), "Next to the original");
+
+    // A click on the name, a new name, Enter.
+    l.click(100.0, 22.0);
+    assert!(c.get_renaming() && l.ui.get_takes_keys());
+    l.write("taken");
+    l.press(Key::Return.into());
+    assert_eq!(
+        (c.get_made().as_str(), c.get_where().as_str()),
+        ("Report 1.2", "There’s already a file with that name.")
+    );
+    l.wait(4100);
+    assert_eq!(c.get_where(), "Next to the original");
+    l.click(100.0, 22.0);
+    l.write("nope");
+    l.ui.invoke_escaped();
+    l.wait(100);
+    assert_eq!((c.get_renaming(), c.get_made().as_str(), l.ui.get_mode()), (false, "Report 1.2", Mode::Made));
+    l.click(100.0, 22.0);
+    l.write("Final: Ana?");
+    l.click(330.0, 31.0); // Open, while the name is still being typed
+    assert_eq!(
+        l.asked.borrow()[l.asked.borrow().len() - 2..],
+        ["/home/ana/Report 1.2.pdf is now /home/ana/Final Ana.pdf", "open /home/ana/Final Ana.pdf"]
+    );
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    // That one is done, so the screen starts empty.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(1);
+    assert_eq!(c.get_name(), "");
+}
+
+#[test]
+fn converting_without_word() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    l.has_word.set(false);
+    l.desk.file_chosen(Some(Path::new("/home/ana/Report.docx")));
+    l.wait(400);
+    assert_eq!(c.get_best(), 1, "the green button is one that works");
+    l.click(80.0, 76.0);
+    l.wait(1100);
+    assert_eq!(l.ui.get_mode(), Mode::Problem);
+    assert_eq!(
+        (c.get_problem().as_str(), c.get_why().as_str(), c.get_instead().as_str()),
+        ("Can’t make the PDF", "Word isn’t on this laptop.", "Save as TXT")
+    );
+    assert!(l.asked.borrow().is_empty());
+    l.click(280.0, 92.0);
+    assert_eq!((l.ui.get_mode(), asked(&l).as_str()), (Mode::Making, "2: /home/ana/Report.docx to txt"));
+    // Something is due while it's being made. That goes first, and then the new file shows.
+    l.ui.invoke_fold();
+    l.ui.invoke_open();
+    l.add("call ana 2:20pm");
+    l.ui.invoke_fold();
+    l.wait(1000);
+    l.clock("2026-12-24 14:20");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.desk.converted(2, News::Failed(Why::Locked));
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.ui.global::<Card>().invoke_done();
+    l.away();
+    l.wait(5500);
+    assert_eq!((l.ui.get_mode(), c.get_why().as_str()), (Mode::Problem, "This file is protected."));
+    assert_eq!(c.get_instead(), "", "there is no way around that");
+    l.click(180.0, 92.0);
+    l.wait(1000);
+    assert!(l.ui.get_small());
+}
+
+#[test]
+fn stopping_a_conversion() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    l.desk.file_chosen(Some(Path::new("/home/ana/Scan.pdf")));
+    l.wait(400);
+    let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
+    assert_eq!(kinds.join(" "), "DOCX PNG TXT MD");
+    l.click(160.0, 76.0);
+    assert_eq!(c.get_making(), "Making pictures");
+    l.point(200.0, 30.0); // Stop shows up under the mouse
+    l.click(288.0, 24.0);
+    assert_eq!(
+        (l.ui.get_mode(), asked(&l).as_str(), c.get_name().as_str()),
+        (Mode::Convert, "stop", "Scan.pdf")
+    );
+    l.desk.converted(1, made("/home/ana/late.png"));
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), c.get_busy()), (Mode::Convert, false));
+    // Many pages become a folder.
+    l.click(160.0, 76.0);
+    l.desk.converted(2, News::Made { path: "/home/ana/Scan pages".into(), count: 12, beside: true });
+    l.wait(1100);
+    assert_eq!((c.get_made().as_str(), c.get_made_ending().as_str()), ("Scan pages", ""));
+    assert_eq!(c.get_where(), "12 pictures, next to the original");
+}
+
+#[test]
+fn dropping_a_file_on_her() {
+    let l = Laptop::new();
+    let zones = l.ui.global::<Dropped>();
+    let files =
+        |names: &[&str]| names.iter().map(|name| Path::new("/home/ana").join(name)).collect::<Vec<_>>();
+    let one = files(&["Report.docx"]);
+    // It only passes by.
+    assert!(l.desk.files_over(&one));
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.ui.get_takes_keys()), (Mode::Dropped, false));
+    assert!(l.desk.files_move(60.0, 50.0) && zones.get_zone() == 0);
+    assert!(l.desk.files_move(190.0, -20.0) && zones.get_zone() == 1);
+    assert!(!l.desk.files_move(320.0, 50.0) && zones.get_zone() == -1, "Keep comes with the shelf");
+    l.desk.files_left();
+    l.wait(1000);
+    assert!(l.ui.get_small());
+
+    // Let go on Convert.
+    assert!(l.desk.files_over(&one));
+    l.desk.files_dropped(&one, 60.0, 50.0);
+    l.wait(400);
+    let c = l.ui.global::<Convert>();
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Report.docx"));
+    // With that screen open, the whole panel is the place to drop another one.
+    let other = files(&["Budget.xlsx"]);
+    assert!(l.desk.files_over(&other) && c.get_over() && l.desk.files_move(300.0, 150.0));
+    l.desk.files_dropped(&other, 300.0, 150.0);
+    assert_eq!((c.get_name().as_str(), c.get_over()), ("Budget.xlsx", false));
+    l.ui.invoke_fold();
+    l.wait(1000);
+
+    // Let go on Remind me: tomorrow at 9, or any other time.
+    assert!(l.desk.files_over(&one));
+    l.desk.files_dropped(&one, 190.0, 50.0);
+    l.wait(400);
+    let p = l.ui.global::<Picker>();
+    assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Report.docx"));
+    assert_eq!(p.get_when(), "Tomorrow, 9:00 AM");
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Report.docx | Tomorrow, 9 AM"));
+    l.ui.global::<Card>().invoke_undo();
+    l.wait(400);
+    assert!(l.names().is_empty() && l.ui.get_small());
+
+    // More than one, a folder, or something that TaDock doesn't know: no Convert.
+    for odd in [files(&["a.docx", "b.docx"]), files(&["song.mp3"]), vec![std::env::temp_dir()]] {
+        assert!(l.desk.files_over(&odd));
+        assert!(!l.desk.files_move(60.0, 50.0) && !zones.get_can_convert());
+        l.desk.files_dropped(&odd, 60.0, 50.0);
+        l.wait(1000);
+        assert!(l.ui.get_small());
+    }
+    assert!(!l.desk.files_over(&[]));
+    // A picked file that TaDock doesn't know says so.
+    l.desk.file_chosen(Some(Path::new("/home/ana/song.mp3")));
+    assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "Can’t convert this one"));
+}
+
+#[test]
+fn picking_a_file_while_something_is_due() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    l.ui.invoke_open();
+    l.add("call ana 2:20pm");
+    l.ui.invoke_fold();
+    l.wait(1000);
+    l.clock("2026-12-24 14:20");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.desk.file_chosen(Some(Path::new("/home/ana/Report.docx")));
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Due, "that goes first");
+    l.ui.global::<Card>().invoke_done();
+    l.away();
+    l.wait(5500);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Report.docx"));
+
+    // Two that end while something else is open: one after the other.
+    l.click(80.0, 76.0);
+    l.desk.file_chosen(Some(Path::new("/home/ana/Notes.md")));
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str(), c.get_busy()), (Mode::Convert, "Notes.md", true));
+    l.desk.converted(1, made("/home/ana/Report.pdf"));
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), c.get_busy()), (Mode::Convert, false), "nobody closes this screen for them");
+    l.click(80.0, 76.0);
+    l.desk.converted(2, made("/home/ana/Notes.pdf"));
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), c.get_made().as_str()), (Mode::Made, "Report"));
+    l.away();
+    l.wait(21_000);
+    assert_eq!((l.ui.get_mode(), c.get_made().as_str()), (Mode::Made, "Notes"));
 }
 
 #[test]

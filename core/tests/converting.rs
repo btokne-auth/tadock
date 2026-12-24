@@ -3,12 +3,13 @@
 
 use std::fs::read as file;
 use tadock_core::convert::{Fonts, Kind, Paper, read, to_docx, to_md, to_pdf, to_txt};
+use tadock_core::snap::Piece;
 
 fn path(name: &str) -> String {
     format!("{}/tests/files/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
-fn blind(_page: usize) -> Option<Vec<Vec<tadock_core::snap::Piece>>> {
+fn blind(_page: usize) -> Option<Vec<Vec<Piece>>> {
     None
 }
 
@@ -55,6 +56,27 @@ fn there_and_back() {
     }
     assert_eq!(back.matches("Row ").count(), 149);
     assert_eq!(back.matches("No.").count(), 1, "the names of the columns are only there once");
+}
+
+/// A page that is only a picture has no words, so Windows reads them from the picture.
+#[test]
+fn a_scanned_page() {
+    let pdf = file(path("scanned.pdf")).unwrap();
+    assert!(read(Kind::Pdf, &pdf, &mut blind).is_err(), "there is no text without reading it");
+    let word =
+        |text: &str, x: f32, y: f32| Piece { text: text.into(), x, y, w: 8.0 * text.len() as f32, h: 13.0 };
+    let mut pages = Vec::new();
+    let mut eyes = |page: usize| {
+        pages.push(page);
+        Some(vec![
+            vec![word("Barangay", 34.0, 38.0), word("Clearance", 102.0, 38.0)],
+            vec![word("Fee:", 34.0, 90.0), word("PHP", 70.0, 90.0), word("50.00", 98.0, 90.0)],
+        ])
+    };
+    let blocks = read(Kind::Pdf, &pdf, &mut eyes).unwrap();
+    let text = String::from_utf8(to_txt(&blocks)).unwrap();
+    assert_eq!(text, "Barangay Clearance\r\n\r\nFee: PHP 50.00\r\n");
+    assert_eq!(pages, [0]);
 }
 
 #[test]

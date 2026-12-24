@@ -138,6 +138,18 @@ pub fn read(
     if blocks.is_empty() { Err(Trouble::Empty) } else { Ok(blocks) }
 }
 
+/// A quick look before Word or Excel gets it. Only finds what they would ask about.
+pub fn check(from: Kind, bytes: &[u8]) -> Result<(), Trouble> {
+    match from {
+        Kind::Docx | Kind::Xlsx => pack::Zip::open(bytes).map(|_| ()),
+        Kind::Pdf => match pdf_file::Pdf::open(bytes) {
+            Err(Trouble::Locked) => Err(Trouble::Locked),
+            _ => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
 /// Plain text, the way Notepad saves it.
 pub fn to_txt(blocks: &[Block]) -> Vec<u8> {
     doc::to_text(blocks).replace('\n', "\r\n").into_bytes()

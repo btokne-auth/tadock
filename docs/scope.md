@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) are built.
+Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) work there too. Converting documents (D8) is built.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -67,6 +67,19 @@ GitHub builds the app, so Pau does not need to install Rust or the C++ Build Too
 - Pairs that don't make sense (like GIF to XLSX) are not shown.
 - Choosing or dropping a file never converts it by itself. The user picks the type, and can still change the file.
 
+As built in D8:
+- **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time. A file that wasn't converted yet is still there the next time.
+- **Where the new one goes:** next to the original. If that name is taken, it becomes "Report (2).pdf". If Windows doesn't allow saving there, or the file was opened from inside a zip, it goes to Downloads and the card says so.
+- **PDF to PNG:** 200 dots per inch. One page is one picture. More pages go in a folder, "Report pages".
+- **Word and Excel** work in the background, with one of their own: nothing shows, macros are off, and the original is only read. What is already open in them isn't touched. If the user opens a document while they work and Windows hands it to that one, TaDock leaves it open.
+- **PDF to DOCX:** Word may first ask about converting the PDF. TaDock brings that message to the front and says "Word has a question for you". It doesn't change a setting in Word to hide it.
+- **Protected files** aren't opened. That includes a PDF that can be read but not copied from; only its pages can become pictures.
+- **What the simple layout keeps:** headings, bold, italic, lists, tables, links and code. Pictures, page headers and text boxes are left out. Excel to text gives every sheet that isn't hidden, with the last results of the formulas.
+- **Stop** works at any moment, also while Word is busy. Files over 300 MB are refused, and after 10 minutes TaDock gives up.
+- **If something fails:** the card says why. `converting.txt` in her folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
+- **Memory:** converting happens in a second copy of TaDock that closes right after. A PDF of 1,600 pages took 2 seconds and 350 MB there, and TaDock itself stayed the same.
+- **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** comes with the shelf (D9).
+
 ## Not in v1
 Accounts, sync, cloud AI, mobile, and audio or video conversion.
 
@@ -122,8 +135,8 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
-- **Drag and drop:** our own window can ask Windows for dropped files directly. Build and test it in D8. Dragging files out is moved to later.
-- **Office conversions:** they depend on the Word or Excel version on the laptop.
+- **Drag and drop:** works on a stand-in for Windows (D8). Still to check on Pau's laptop, from Explorer. Dragging files out is moved to later.
+- **Office conversions:** they depend on the Word or Excel version on the laptop. Tested so far with a pretend Word and Excel that behave like the real ones, not with the real ones.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
 
 ## Stages and tasks

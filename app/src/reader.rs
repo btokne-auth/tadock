@@ -103,7 +103,7 @@ fn from_text(text: &str) -> Vec<Vec<Piece>> {
         .collect()
 }
 
-fn read(shot: &Shot) -> Result<Vec<Vec<Piece>>> {
+pub fn read(shot: &Shot) -> Result<Vec<Vec<Piece>>> {
     let page = Page::new(shot);
     let engine = engine()?;
     let largest = OcrEngine::MaxImageDimension()? as f32 - 2.0 * MARGIN as f32;

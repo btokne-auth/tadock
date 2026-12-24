@@ -183,6 +183,44 @@ export global LetterCase {
     callback copy();
 }
 
+// Turns a file into another kind. Nothing starts before the user picks the kind.
+export global Convert {
+    in property <string> name; // "Report.docx". Empty: no file yet
+    in property <[string]> kinds; // what it can become
+    in property <int> best; // the green one
+    in property <bool> busy; // another file is still being made
+    in property <bool> over; // a file is over this screen
+    in property <string> kinds-line; // "Word, Excel, PDF, text"
+    callback begin();
+    callback choose(); // the Windows file picker
+    callback pick(int);
+
+    in property <string> making; // "Making Report.pdf"
+    in property <float> part; // how far it is, from 0 to 1
+    callback stop();
+
+    in property <string> made; // "Report"
+    in property <string> made-ending; // ".pdf"
+    in property <string> where; // "Next to the original"
+    in-out property <bool> renaming;
+    in-out property <string> new-name;
+    callback open();
+    callback rename();
+
+    in property <string> problem; // "Can't make the PDF"
+    in property <string> why; // "Word isn't on this laptop."
+    in property <string> instead; // "Save as TXT", or empty
+    callback use-instead();
+    callback close();
+}
+
+// A file is being dragged over her.
+export global Dropped {
+    in property <int> zone: -1; // 0: Convert, 1: Remind me, 2: Keep
+    in property <bool> can-convert;
+    in property <bool> can-keep;
+}
+
 export global Settings {
     in property <bool> start: true;
     in property <bool> sound: true;

@@ -4,6 +4,9 @@
 
 slint::include_modules!();
 
+#[path = "../src/convert.rs"]
+#[allow(dead_code)]
+mod convert;
 #[path = "../src/drawer.rs"]
 mod drawer;
 #[path = "../src/reminders.rs"]
@@ -13,7 +16,9 @@ mod reminders;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{Image, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
+use std::path::{Path, PathBuf};
 use std::{cell::Cell, rc::Rc, time::Duration};
+use tadock_core::convert::{Kind, Way};
 use tadock_core::resize::resize;
 use tadock_core::snap::Piece;
 use tadock_core::store::{Draft, Store};
@@ -63,6 +68,16 @@ impl reminders::Computer for Pretend {
         Duration::ZERO
     }
     fn pin_again(&self) {}
+    fn choose(&self) {}
+    fn has(&self, _way: Way) -> bool {
+        true
+    }
+    fn convert(&self, _number: u32, _file: &Path, _to: Kind) {}
+    fn stop_converting(&self) {}
+    fn open(&self, _path: &Path) {}
+    fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
+        Ok(())
+    }
 }
 
 fn pass(ms: u64) {
@@ -361,6 +376,72 @@ fn main() {
     snap("add a snippet, dark");
     ui.global::<Look>().set_dark(false);
     ui.invoke_fold();
+
+    // Converting files.
+    pass(6000);
+    let file = |name: &str| vec![PathBuf::from(name)];
+    ui.invoke_open();
+    pass(700);
+    tool(1.0);
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("convert, no file yet");
+    desk.files_over(&file("Report.docx"));
+    snap("convert, a file over it");
+    desk.files_dropped(&file("Report.docx"), 200.0, 60.0);
+    snap("convert, choose a type");
+    desk.file_chosen(Some(Path::new("Minutes of the meeting with the sales team, final version.pdf")));
+    snap("convert, a long name");
+    desk.file_chosen(Some(Path::new("Report.docx")));
+    ui.global::<Convert>().invoke_pick(0);
+    desk.converted(1, convert::News::Part(0.62));
+    snap("converting");
+    let made = |name: &str, count| convert::News::Made { path: name.into(), count, beside: true };
+    desk.converted(1, made("Report.pdf", 1));
+    pass(800);
+    snap("converted");
+    point(90.0, 48.0 + 22.0);
+    snap("converted, mouse on the name");
+    click(90.0, 48.0 + 22.0);
+    write("Report final");
+    snap("converted, a new name");
+    press(Key::Return.into());
+    view.dispatch_event(WindowEvent::PointerExited);
+    ui.invoke_fold();
+    for (number, dark) in [(2, false), (3, true)] {
+        ui.global::<Look>().set_dark(dark);
+        desk.file_chosen(Some(Path::new("Report.docx")));
+        if dark {
+            snap("convert, choose a type, dark");
+        }
+        ui.global::<Convert>().invoke_pick(0);
+        desk.converted(number, convert::News::Failed(convert::Why::NoWord));
+        pass(800);
+        snap(if dark { "not converted, dark" } else { "not converted" });
+        ui.global::<Convert>().invoke_close();
+        pass(1000);
+        desk.files_over(&file("Report.docx"));
+        desk.files_move(60.0, 40.0);
+        snap(if dark { "a file over her, dark" } else { "a file over her" });
+        desk.files_left();
+        pass(1000);
+    }
+    ui.global::<Convert>().invoke_begin();
+    ui.invoke_open_convert();
+    desk.file_chosen(Some(Path::new("Scan.pdf")));
+    ui.global::<Convert>().invoke_pick(1);
+    desk.converted(4, convert::News::Part(0.3));
+    point(280.0, 48.0 + 24.0);
+    snap("converting, mouse on it, dark");
+    view.dispatch_event(WindowEvent::PointerExited);
+    desk.converted(4, made("Scan pages", 12));
+    pass(800);
+    snap("converted, a folder, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.invoke_fold();
+    desk.files_over(&file("song.mp3"));
+    desk.files_move(190.0, 40.0);
+    snap("an unknown file over her");
+    desk.files_left();
 
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     for (name, size, dark) in

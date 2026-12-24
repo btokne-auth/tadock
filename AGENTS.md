@@ -25,14 +25,17 @@ cargo run --example pictures
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
 
-# on any computer: tests the dates, snaps, letter case, reminders and saving (GitHub runs this before every build)
+# on any computer: tests the dates, snaps, letter case, converting, reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
 
 # on any computer: clicks and types in every screen. Run it before sending a change
 cargo test -p tadock
 
-# only on Windows, after a build: draws a few chats and lets Windows read them (GitHub runs this too)
+# only on Windows, after a build: draws a few chats and lets Windows read them (GitHub runs these two too)
 cargo run --release --example reading
+
+# only on Windows, after a build: converts a few files with TaDock
+cargo run --release --example converting
 ```
 
 ## Structure
@@ -41,10 +44,15 @@ cargo run --release --example reading
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case.
+  - `convert.slint`: converting a file, and the card for a file that is dropped on her.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case.
+- `app/src/convert.rs`: the same for converting and dropping files.
+- `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, and opening one, also run there.
+- `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows.
+- `app/src/drop.rs`: hears it when files are dragged over her.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
@@ -53,7 +61,7 @@ cargo run --release --example reading
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste.
-- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`: the check with Windows' own text reader.
+- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs` and `converting.rs`: the checks that need a real Windows.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
@@ -62,6 +70,12 @@ cargo run --release --example reading
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
 - `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
+- `core/src/convert/`: reads and writes documents. Everything becomes the same simple blocks first (`doc.rs`: headings, text, lists, tables, code), and those are written as another kind.
+  - `docx_in.rs`, `docx_out.rs`: Word. `xlsx_in.rs`: Excel. `md_in.rs`: Markdown and plain text. `pdf_out.rs`: writes a PDF, with `font.rs`.
+  - `pdf_in.rs`: finds the lines, columns, lists and tables on a PDF page, from the letters that `pdf_file.rs`, `pdf_fonts.rs` and `pdf_ink.rs` read.
+  - `pack.rs` and `xml.rs`: opening and packing the files inside a DOCX or XLSX.
+- `core/src/files.rs`: names for new files. Never on top of another one.
+- `core/tests/files/`: documents to test with, and next to each one what should come out.
 - `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
 ## People
@@ -73,8 +87,9 @@ cargo run --release --example reading
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
 - **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
 - **In progress:** changes after Pau's tests on Dec 24: a pin can be resized from every side and corner, the text in letter case stays until it's cleared, and only Copy copies it. Built, still to check on Pau's laptop
+- **In progress:** D8, converting documents and dropping files on her. Built, still to check on Pau's laptop, above all everything that needs the real Word and Excel
 - **To check:** Unpin must not take the keyboard from the app in use. VS Code looked inactive in one of Pau's screenshots. It didn't happen in the test here, but `pin.rs` now gives the keyboard back if it does
-- **Pending:** D8 to D10 (see `docs/scope.md`)
+- **Pending:** D9 and D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
