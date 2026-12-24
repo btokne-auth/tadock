@@ -5,6 +5,7 @@ use crate::reminders::Computer;
 use crate::window::our_window;
 use std::path::PathBuf;
 use std::ptr::null_mut;
+use std::time::Duration;
 use tadock_core::{Day, Moment};
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
@@ -12,9 +13,10 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
     RegSetKeyValueW,
 };
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
 use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_TOPMOST, MessageBoxW};
 
 /// The apps in this list open when the user signs in to Windows. No admin rights needed.
@@ -85,6 +87,13 @@ impl Computer for Laptop {
 
     fn trouble(&self, why: &str) {
         say_sorry(&format!("TaDock couldn't save that.\n\n{why}"));
+    }
+
+    fn idle(&self) -> Duration {
+        let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        let known = unsafe { GetLastInputInfo(&mut last) } != 0;
+        let idle = unsafe { GetTickCount() }.wrapping_sub(last.dwTime);
+        Duration::from_millis(if known { idle as u64 } else { 0 })
     }
 }
 

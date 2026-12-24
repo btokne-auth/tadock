@@ -49,6 +49,9 @@ impl reminders::Computer for Pretend {
     fn trouble(&self, why: &str) {
         panic!("{why}");
     }
+    fn idle(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 fn pass(ms: u64) {
@@ -86,6 +89,7 @@ fn main() {
     let desk = reminders::Desk::new(&ui, store, Box::new(Pretend(time.clone())));
     desk.check("While your laptop was off");
 
+    let count = Cell::new(1);
     let snap = |name: &str| {
         pass(700);
         let (w, h) = ((ui.get_canvas_w() * scale) as u32, (ui.get_canvas_h() * scale) as u32);
@@ -96,7 +100,7 @@ fn main() {
             r.render(&mut page, w as usize);
         });
         let back = if ui.global::<Look>().get_dark() { [29, 42, 49] } else { [201, 214, 218] };
-        save(name, &page, w, h, back);
+        save(&format!("{:02} {name}", count.replace(count.get() + 1)), &page, w, h, back);
     };
     let point = |x: f32, y: f32| view.dispatch_event(WindowEvent::PointerMoved { position: at(&ui, x, y) });
     let click = |x: f32, y: f32| {
@@ -112,22 +116,22 @@ fn main() {
     };
     let write = |text: &str| text.chars().for_each(|c| press(c.into()));
 
-    snap("01 nap");
+    snap("nap");
     point(30.0, 20.0);
-    snap("02 nothing left");
+    snap("nothing left");
     click(100.0, 48.0);
-    snap("03 open, empty");
+    snap("open, empty");
     write("pasa report bukas 3pm");
-    snap("04 typing");
+    snap("typing");
     press(Key::Return.into());
-    snap("05 added");
+    snap("added");
     write("buy groceries");
-    snap("06 no time typed");
+    snap("no time typed");
     press(Key::Return.into());
-    snap("07 enter without a time");
+    snap("enter without a time");
     click(345.0, 80.0); // the second guess
     write("call Leo 9am today");
-    snap("08 time has passed");
+    snap("time has passed");
     for _ in 0..18 {
         press(Key::Backspace.into());
     }
@@ -144,75 +148,80 @@ fn main() {
         press(Key::Return.into());
         let _ = note;
     }
-    snap("09 six reminders");
+    snap("six reminders");
     click(30.0, 48.0 + 62.0 + 28.0);
-    snap("10 ticked");
+    snap("ticked");
     click(30.0, 48.0 + 62.0 + 28.0);
     click(120.0, 48.0 + 62.0 + 28.0);
-    snap("11 edit, name");
+    snap("edit, name");
     press(Key::Tab.into());
     write("Attach the signed page. Ana needs it before the 3 PM meeting, so send it early.");
-    snap("12 edit, long note");
+    snap("edit, long note");
     click(250.0, 48.0 + 300.0);
-    snap("13 edit, a time that is gone");
+    snap("edit, a time that is gone");
     click(90.0, 48.0 + 192.0);
-    snap("14 whole month");
+    snap("whole month");
     click(90.0, 48.0 + 192.0);
     ui.global::<Look>().set_dark(true);
-    snap("15 edit, dark");
+    snap("edit, dark");
     ui.global::<Look>().set_dark(false);
     click(120.0, 48.0 + 425.0 - 20.0); // Delete
-    snap("16 deleted");
+    snap("deleted");
     click(390.0, 48.0 + 62.0 + 28.0); // Undo
     ui.invoke_fold();
+    view.dispatch_event(WindowEvent::PointerExited);
     pass(600);
+    time.set("2026-12-24 14:50".parse().unwrap());
+    desk.check("While your laptop was off");
+    snap("due soon");
     time.set("2026-12-24 15:00".parse().unwrap());
     desk.check("While your laptop was off");
-    snap("17 due");
+    snap("due");
     ui.global::<Look>().set_dark(true);
-    snap("18 due, dark");
+    snap("due, dark");
     ui.global::<Look>().set_dark(false);
     click(300.0, 52.0 + 162.0 - 30.0);
-    snap("19 done");
+    snap("done");
     view.dispatch_event(WindowEvent::PointerExited);
     pass(6000);
-    snap("20 pill");
+    snap("back to sleep");
     time.set("2026-12-25 19:00".parse().unwrap());
     desk.check("While your laptop was off");
-    snap("21 missed");
+    snap("missed");
     ui.global::<Card>().invoke_later();
-    snap("22 late pill");
+    pass(1000);
+    snap("missed, small");
     ui.set_menu(true);
-    snap("23 late pill, menu");
+    snap("missed, menu");
     ui.set_menu(false);
     ui.set_mode(Mode::Settings);
-    snap("24 settings");
+    snap("settings");
     ui.global::<Look>().set_dark(true);
     ui.invoke_open();
-    snap("25 late, dark");
+    snap("late, dark");
 
     ui.global::<Look>().set_dark(false);
     ui.invoke_fold();
     ui.set_mode(Mode::Aim);
-    snap("26 snap");
+    snap("snap");
     ui.global::<Snap>().set_reading(true);
-    snap("27 snap, reading");
+    snap("snap, reading");
     desk.snap(&words(&["Team lunch bukas 12nn", "sa Ayala ha"]));
-    snap("28 snap with a time");
+    snap("snap with a time");
     ui.global::<Snap>().invoke_copy();
-    snap("29 snap, copied");
+    snap("snap, copied");
     ui.global::<Snap>().invoke_edit();
-    snap("30 snap, edit");
+    snap("snap, edit");
     ui.global::<Picker>().invoke_back();
     ui.global::<Snap>().invoke_remind();
-    snap("31 snap, saved");
+    snap("snap, saved");
     desk.snap(&words(&["Pa-send naman ng updated file, salamat!"]));
-    snap("32 snap without a time");
+    snap("snap without a time");
     ui.global::<Look>().set_dark(true);
-    snap("33 snap, dark");
+    snap("snap, dark");
     ui.global::<Look>().set_dark(false);
     desk.snap(&[]);
-    snap("34 snap without text");
+    snap("snap without text");
 }
 
 /// Lines the way they are read from a screenshot.

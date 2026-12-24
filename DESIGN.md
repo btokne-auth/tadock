@@ -62,7 +62,7 @@ Sizes are in px at 100% zoom, width x height.
 - A wide panel always moves back inside the screen, 8 px from the side.
 
 ## Components
-- **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open), happy (saved, done, copied), curious (a file is over her), worried (a problem).
+- **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open, something is coming up, or something was missed), happy (saved, done, copied), curious (a file is over her), worried (a problem).
 - **Tail:** only when open. Three quick wags when something is saved or done.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right.
@@ -78,6 +78,7 @@ Sizes are in px at 100% zoom, width x height.
 - A small bounce only for "reminder due" and "file ready", because those should catch the eye.
 - Everything follows "Animation effects" in Windows. When that is off, changes are instant.
 - Nothing moves while she naps, so TaDock uses no processor.
+- She always goes back to her nap by herself, half a second after the mouse leaves. Nothing stays out for longer than it has something to say.
 
 ## Don'ts
 - No coloured strip on the side of a card, no gradients, no icons in coloured squares, no colour-coding.

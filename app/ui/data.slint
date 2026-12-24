@@ -22,7 +22,8 @@ export global Reminders {
     in property <string> finished; // "3 done today"
     in property <string> pill-name: "Nothing left to do";
     in property <string> pill-time;
-    in property <bool> pill-stays; // something is late, or due within the hour
+    in property <bool> late; // something was missed, so she keeps her eyes open
+    in property <bool> peek; // something is coming up, so the pill comes out for a few seconds
 
     in-out property <string> typed;
     in property <Heard> heard;

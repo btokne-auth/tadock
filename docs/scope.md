@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. Reminders (D4) and Snap (D5) are built and wait for her test.
+Status: building. Look F is locked, and the empty notch (D2) and reminders (D4) work on Pau's laptop. Snap (D5) is built and waits for her test.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -186,9 +186,11 @@ A small notch at the top edge of the screen instead of a normal window. It grows
 
 Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
 
-- Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The pill with the next reminder shows when that reminder is within the hour, or when the mouse is on the cat
+- Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. She always goes back to that by herself, however soon the next reminder is (changed after Pau's test, Dec 24). The pill with the next reminder shows while the mouse is on the cat. Ten minutes before something is due it also comes out for 8 seconds, without a sound
 - Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
-- Full screen: TaDock hides while an app uses the whole screen, like a video, a game or a slideshow. A window that is only maximized doesn't count, so she always stays on top of it. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
+- Full screen: TaDock hides while an app really uses the whole screen, like a video, a game or a slideshow, for more than half a second. A window that is only maximized doesn't count, and neither do Alt + Tab, the Start menu, the desktop or the screenshot tool. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
+- On top: she moves above every window that opens or comes to the front. Only Windows' own screens, like Alt + Tab and the Start menu, can still cover her for a moment. No app can go above those
+- If she hides when she shouldn't: `hidden.txt` in her folder on the laptop (`%LOCALAPPDATA%\TaDock`) lists the last 40 times she hid, with the time, the program and the size of its window. It has no window titles, and it never leaves the laptop
 - Right-click the cat: Hide for 1 hour, Settings, Quit. While hidden, reminders wait quietly and show when it's back (proposed)
 - Colours: light and dark. The panel is solid, and the cat has a thin light edge so she still shows on dark windows
 - Keyboard: opening TaDock takes the keyboard, and closing it gives the keyboard back to the app that had it. Pointing at the cat never takes it
@@ -208,7 +210,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Ignored while the laptop was on:** it waits at the top as "Missed 3:00 PM" until it is ticked, snoozed or changed. A reminder never disappears by itself.
 - **Several due at the same time:** show the first and say how many more. (Rule only, not in the demo.)
 - **Ringing while someone is typing in TaDock:** the sound plays, and the card waits until the panel is closed.
-- **Nobody touches the card for a minute:** it shrinks to the pill, which stays out and says "Missed 3:00 PM".
+- **Nobody touches the card for a minute:** she goes back to being small, but keeps her eyes open until it is ticked, snoozed or changed. Pointing at her says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
 - A month without that date uses its last day, then goes back to the original date the month after. Save the original date, or a reminder on the 31st slowly turns into the 28th.

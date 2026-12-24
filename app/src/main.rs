@@ -11,6 +11,8 @@ mod clipboard;
 #[cfg(windows)]
 mod computer;
 #[cfg(windows)]
+mod full_screen;
+#[cfg(windows)]
 mod picture;
 #[cfg(windows)]
 mod reader;

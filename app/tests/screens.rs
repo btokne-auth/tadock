@@ -36,6 +36,7 @@ struct Pretend {
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
     copied: Rc<RefCell<String>>,
+    idle: Rc<Cell<u64>>,
 }
 impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
@@ -54,6 +55,9 @@ impl reminders::Computer for Pretend {
     fn trouble(&self, why: &str) {
         panic!("{why}");
     }
+    fn idle(&self) -> Duration {
+        Duration::from_secs(self.idle.get())
+    }
 }
 
 /// TaDock on a pretend laptop.
@@ -64,6 +68,8 @@ struct Laptop {
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
     copied: Rc<RefCell<String>>,
+    /// For how many seconds nobody touched it.
+    idle: Rc<Cell<u64>>,
 }
 
 impl Laptop {
@@ -75,11 +81,16 @@ impl Laptop {
         view.dispatch_event(WindowEvent::WindowActiveChanged(true));
         let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
         let sounds = Rc::new(Cell::new(0));
-        let copied = Rc::default();
-        let computer = Pretend { now: now.clone(), sounds: sounds.clone(), copied: Rc::clone(&copied) };
+        let (copied, idle) = (Rc::default(), Rc::default());
+        let computer = Pretend {
+            now: now.clone(),
+            sounds: sounds.clone(),
+            copied: Rc::clone(&copied),
+            idle: Rc::clone(&idle),
+        };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Box::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds, copied };
+        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle };
         laptop.wait(100);
         laptop
     }
@@ -102,7 +113,7 @@ impl Laptop {
     }
 
     /// Counted from the panel's top left corner.
-    fn click(&self, x: f32, y: f32) {
+    fn point(&self, x: f32, y: f32) -> LogicalPosition {
         let top = match self.ui.get_mode() {
             Mode::Said | Mode::Aim => 34.0,
             Mode::Due | Mode::Missed | Mode::Snapped => 52.0,
@@ -110,11 +121,16 @@ impl Laptop {
             Mode::Nap => 28.0,
             _ => 48.0,
         };
-        let position =
-            LogicalPosition::new((self.ui.get_canvas_w() - self.ui.get_goal_w()) / 2.0 + x, top + y);
-        let button = PointerEventButton::Left;
+        let left = (self.ui.get_canvas_w() - self.ui.get_goal_w()) / 2.0;
+        let position = LogicalPosition::new(left + x, top + y);
         self.view.dispatch_event(WindowEvent::PointerMoved { position });
         self.wait(32);
+        position
+    }
+
+    fn click(&self, x: f32, y: f32) {
+        let position = self.point(x, y);
+        let button = PointerEventButton::Left;
         self.view.dispatch_event(WindowEvent::PointerPressed { position, button });
         self.view.dispatch_event(WindowEvent::PointerReleased { position, button });
         self.wait(400);
@@ -329,9 +345,15 @@ fn due_snoozed_and_ignored() {
     l.ui.invoke_fold();
     l.away();
     l.wait(1000);
-    // Within the hour the pill stays out.
-    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Submit form | 3:00 PM"));
-    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 15:00"));
+    // Ten minutes before, the pill peeks out for a few seconds, without a sound. Then she sleeps again.
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "Submit form | 3:00 PM"));
+    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 14:50"));
+    l.clock("2026-12-24 14:50");
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Submit form | in 10 min"));
+    l.wait(4000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "Submit form | 3:00 PM"));
+    assert_eq!(l.sounds.get(), 0);
     l.clock("2026-12-24 15:00");
     assert_eq!((l.ui.get_mode(), card.get_line().as_str(), l.sounds.get()), (Mode::Due, "Due now", 1));
     card.invoke_snooze(10);
@@ -346,13 +368,21 @@ fn due_snoozed_and_ignored() {
     );
     l.ui.invoke_fold();
     assert_eq!(l.ui.get_mode(), Mode::Due);
-    // Ignored for a minute: it waits on the pill, and doesn't ring again.
-    l.wait(61_000);
-    l.clock("2026-12-24 15:01");
+    // Nobody is at the laptop, so the card waits for them, and then for one more minute.
+    l.idle.set(200);
+    l.wait(190_000);
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.idle.set(3);
+    l.wait(60_000);
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Reminders>().get_late()), (Mode::Due, true));
+    // Then it was ignored. She goes back to sleep with her eyes open, and doesn't ring again.
+    l.wait(60_000);
+    l.clock("2026-12-24 15:06");
     assert_eq!(
         (l.ui.get_mode(), l.pill().as_str(), l.sounds.get()),
-        (Mode::Rest, "Submit form | Missed 3:00 PM", 1)
+        (Mode::Nap, "Submit form | Missed 3:00 PM", 1)
     );
+    assert!(l.ui.global::<Reminders>().get_late());
     // Snoozed from the list, it rings again.
     l.ui.global::<Reminders>().invoke_change(1, false);
     assert_eq!(l.ui.global::<Picker>().get_when(), "Today, 4:00 PM");
@@ -386,7 +416,10 @@ fn missed_while_the_laptop_was_off() {
     l.click(100.0, 146.0 - 30.0);
     l.away();
     l.wait(2000);
-    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "3 missed | See them"));
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "3 missed | See them"));
+    l.point(32.0, 10.0);
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Rest); // the mouse is on her
     l.click(100.0, 18.0);
     assert_eq!(l.ui.get_mode(), Mode::Open);
     let items = l.ui.global::<Reminders>().get_items();
@@ -514,13 +547,14 @@ fn settings_and_waking_up() {
     assert_eq!(l.desk.next_wake(), None); // nothing changed since
     l.ui.invoke_open();
     l.add("dentist 5pm");
-    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 16:00"));
+    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 16:50"));
     l.ui.invoke_fold();
     l.away();
     l.wait(1000);
     assert_eq!(l.ui.get_mode(), Mode::Nap);
-    l.clock("2026-12-24 16:00");
-    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Dentist | 5:00 PM"));
+    // The laptop slept through the ten minutes, and woke up a little later.
+    l.clock("2026-12-24 16:52");
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Dentist | in 8 min"));
     l.clock("2026-12-24 17:00");
     assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 0)); // the sound is off
 }

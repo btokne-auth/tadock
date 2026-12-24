@@ -7,6 +7,7 @@
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{copy, paste};
 use crate::computer::{Alarm, Laptop, folder, say_sorry, wide};
+use crate::full_screen::FullScreen;
 use crate::picture::Picture;
 use crate::reader::{Words, ask};
 use crate::reminders::{Computer as _, Desk};
@@ -30,6 +31,7 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlus
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
@@ -40,8 +42,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const NAME: &str = "TaDock";
 /// Windows sends this when another app goes full screen, or leaves it.
 const FULL_SCREEN: u32 = WM_APP + 1;
-/// While an app may be full screen, look again this often. At any other time this timer is off.
-const LOOK_AGAIN: u32 = 1000;
+/// Runs while an app may be full screen, and once after another window comes to the front.
 const LOOK_AGAIN_TIMER: usize = 1;
 /// Someone clicked Snap.
 const START_SNAP: u32 = WM_APP + 3;
@@ -119,10 +120,10 @@ struct Notch {
     dragging: Cell<bool>,
     /// The words in the last snap, once they are read.
     words: RefCell<Option<Receiver<Words>>>,
-    /// A snap was asked for, so she shows even over a full screen app.
+    /// She was asked for with a shortcut, so she shows even over a full screen app.
     asked: Cell<bool>,
-    /// Out of the way of a full screen app.
-    hidden: Cell<bool>,
+    /// Knows when to stay out of the way.
+    full_screen: FullScreen,
     /// "Hide for 1 hour": until when.
     away: Cell<Option<Moment>>,
     /// The app that was in use before TaDock opened, to go back to it after.
@@ -184,7 +185,7 @@ pub fn run() {
         dragging: Cell::new(false),
         words: RefCell::new(None),
         asked: Cell::new(false),
-        hidden: Cell::new(false),
+        full_screen: FullScreen::default(),
         away: Cell::new(None),
         app_before: Cell::new(null_mut()),
         first_half: Cell::new(None),
@@ -197,6 +198,10 @@ pub fn run() {
     notch.ui.show().expect("the notch could not be shown");
     notch.watch_full_screen(ABM_NEW);
     unsafe {
+        // Windows calls this each time another window comes to the front. Nothing runs in between.
+        let how = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        let event = EVENT_SYSTEM_FOREGROUND;
+        SetWinEventHook(event, event, null_mut(), Some(another_window), 0, 0, how);
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
         let keys = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
         let settings = notch.ui.global::<Settings>();
@@ -509,8 +514,8 @@ impl Notch {
     /// Opening takes the keyboard. Closing gives it back to the app that had it.
     fn follow_mode(&self) {
         if self.asked.get() && self.ui.get_small() {
-            self.asked.set(false); // the snap is over
-            if self.hidden.get() {
+            self.asked.set(false); // done with her
+            if self.full_screen.hides_her() {
                 self.show_or_hide();
             }
         }
@@ -546,53 +551,52 @@ impl Notch {
         }
     }
 
-    /// True if the app in front really uses the whole main screen, like a video, a game or a slideshow.
-    ///
-    /// Windows' word alone isn't enough. If the taskbar hides by itself, a browser that is only
-    /// maximized also counts as full screen for a moment. But a maximized window still has its frame.
-    fn covered(&self) -> bool {
+    /// Another window came to the front. Some only move up a moment later, so look twice.
+    fn another_window(&self) {
+        self.check_full_screen();
+        self.stay_on_top();
+        unsafe { SetTimer(self.hwnd, LOOK_AGAIN_TIMER, 200, None) };
+    }
+
+    /// Windows spoke up, another window came to the front, or it's time to look again.
+    fn check_full_screen(&self) {
+        let frozen = self.aim.borrow().as_ref().map(|aim| aim.window());
+        let changed = self.full_screen.look(self.hwnd, frozen);
         unsafe {
-            let front = GetForegroundWindow();
-            if front.is_null() {
-                return self.hidden.get(); // in between two apps, so nothing changes
+            match self.full_screen.look_again() {
+                Some(wait) => SetTimer(self.hwnd, LOOK_AGAIN_TIMER, wait, None),
+                None => KillTimer(self.hwnd, LOOK_AGAIN_TIMER) as usize,
+            };
+        }
+        if changed {
+            if self.full_screen.hides_her() {
+                self.full_screen.write_down(&self.folder, &Laptop.now().to_string());
             }
-            if self.aim.borrow().as_ref().is_some_and(|aim| aim.window() == front) {
-                return self.hidden.get(); // that's only the frozen screen
-            }
-            let main = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-            if front == self.hwnd || MonitorFromWindow(front, MONITOR_DEFAULTTONULL) != main {
-                return false;
-            }
-            let style = GetWindowLongW(front, GWL_STYLE) as u32;
-            let framed = style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0;
-            if framed && IsZoomed(front) != 0 {
-                return false;
-            }
-            let mut screen: MONITORINFO = zeroed();
-            screen.cbSize = size_of::<MONITORINFO>() as u32;
-            GetMonitorInfoW(main, &mut screen);
-            let (all, mut app) = (screen.rcMonitor, zeroed::<RECT>());
-            GetWindowRect(front, &mut app);
-            app.left <= all.left && app.top <= all.top && app.right >= all.right && app.bottom >= all.bottom
+            self.show_or_hide();
         }
     }
 
     /// Hides for a full screen app, or for an hour. Comes back on top after it.
     fn show_or_hide(&self) {
-        let hide =
-            (self.hidden.get() && !self.asked.get()) || self.away.get().is_some() || self.dragging.get();
+        let hide = self.has_to_hide();
         self.ui.set_hidden(hide);
         if !hide {
             self.desk.show_cards();
         }
-        unsafe {
-            if hide {
-                ShowWindow(self.hwnd, SW_HIDE);
-            } else {
-                ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-                let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, same);
-            }
+        unsafe { ShowWindow(self.hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE }) };
+        self.stay_on_top();
+    }
+
+    fn has_to_hide(&self) -> bool {
+        let behind = self.full_screen.hides_her() && !self.asked.get();
+        behind || self.away.get().is_some() || self.dragging.get()
+    }
+
+    /// Above every other window, also the ones that opened after her.
+    fn stay_on_top(&self) {
+        if !self.has_to_hide() {
+            let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+            unsafe { SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, same) };
         }
     }
 
@@ -864,6 +868,8 @@ impl Notch {
                 } else {
                     self.come_back();
                     self.ui.invoke_open();
+                    self.asked.set(true);
+                    self.show_or_hide();
                 }
             }
             WM_HOTKEY if w == SNAP_SHORTCUT as usize => self.start_snap(),
@@ -884,24 +890,14 @@ impl Notch {
             WM_POWERBROADCAST if w as u32 == PBT_APMRESUMEAUTOMATIC => self.time_to_look(),
 
             FULL_SCREEN if w as u32 == ABN_FULLSCREENAPP => {
-                let maybe = l != 0;
-                unsafe {
-                    if maybe {
-                        SetTimer(self.hwnd, LOOK_AGAIN_TIMER, LOOK_AGAIN, None);
-                    } else {
-                        KillTimer(self.hwnd, LOOK_AGAIN_TIMER);
-                    }
-                }
-                self.hidden.set(maybe && self.covered());
-                self.show_or_hide();
+                self.full_screen.windows_says(l != 0);
+                self.check_full_screen();
             }
             // Windows only speaks up once. This catches a maximized app that goes full screen after
             // that, or leaves it.
             WM_TIMER if w == LOOK_AGAIN_TIMER => {
-                let covered = self.covered();
-                if covered != self.hidden.replace(covered) {
-                    self.show_or_hide();
-                }
+                self.check_full_screen();
+                self.stay_on_top();
             }
             WM_CLOSE => unsafe {
                 DestroyWindow(self.hwnd);
@@ -944,6 +940,20 @@ impl Notch {
             self.press(Key::Control, false);
             self.press(Key::Alt, false);
         }
+    }
+}
+
+unsafe extern "system" fn another_window(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    _window: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if let Some(notch) = NOTCH.with(|n| n.get().cloned()) {
+        notch.another_window();
     }
 }
 

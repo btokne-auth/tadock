@@ -100,9 +100,9 @@ export component TaDock inherits Window {
         : { w: 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
-    property <bool> stays: near || menu || sliding || Reminders.pill-stays;
+    property <bool> stays: near || menu || sliding || Reminders.peek;
     property <Mood> mood: mode == Mode.said || mode == Mode.snapped ? Mood.happy
-        : mode == Mode.nap || (mode == Mode.rest && !Reminders.pill-stays) ? Mood.asleep : Mood.awake;
+        : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
 
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
 
@@ -171,7 +171,7 @@ export component TaDock inherits Window {
     // out from under the mouse as the pill grows. The strip is almost see-through (1 of 255),
     // because Windows never sends the mouse to a pixel that is fully see-through.
     above-area := TouchArea {
-        visible: mode == Mode.rest && !Reminders.pill-stays;
+        visible: mode == Mode.rest && (near || !Reminders.peek);
         x: left; y: 0px; width: w; height: top;
         clicked => { root.open(); }
         pointer-event(e) => {

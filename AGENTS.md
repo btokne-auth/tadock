@@ -42,7 +42,8 @@ cargo run --release --example reading
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
-- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding and full screen.
+- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
+- `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
@@ -64,7 +65,8 @@ cargo run --release --example reading
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **In progress:** D4, reminders, and D5, snap. Both are built and wait for Pau's test on her laptop. Left for later in D4: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **In progress:** D4, reminders: works on Pau's laptop. Still to check there: starting with Windows, and the sound. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **In progress:** D5, snap: built, waits for Pau's test on her laptop
 - **Pending:** D6 to D10 (see `docs/scope.md`)
 
 ## Project rules

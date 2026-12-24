@@ -22,10 +22,17 @@ pub trait Computer {
     /// True when the user picked dark for their apps.
     fn dark(&self) -> bool;
     fn trouble(&self, why: &str);
+    /// How long nobody touched the mouse or the keyboard.
+    fn idle(&self) -> Duration;
 }
 
 /// Later than this, a reminder was missed, not just due.
 const ON_TIME: i64 = 2;
+/// The pill peeks out this many minutes before something is due, for this long.
+const HEADS_UP: i64 = 10;
+const PEEK: Duration = Duration::from_secs(8);
+/// Nobody touched the laptop for this long, so nobody saw the card.
+const AWAY: Duration = Duration::from_secs(55);
 /// How long something just ticked or deleted stays in the list, so it can be taken back.
 const UNDO: Duration = Duration::from_secs(5);
 const FRESH: Duration = Duration::from_millis(1200);
@@ -98,6 +105,8 @@ pub struct Desk {
     pick: RefCell<Option<Pick>>,
     /// The reminder on the due card.
     on_card: Cell<Option<i64>>,
+    /// The card came up while nobody was at the laptop.
+    unseen: Cell<bool>,
     /// Due or missed, but not shown on a card yet.
     due: RefCell<Vec<i64>>,
     missed: RefCell<Vec<i64>>,
@@ -142,6 +151,7 @@ impl Desk {
             heard: RefCell::default(),
             pick: RefCell::default(),
             on_card: Cell::new(None),
+            unseen: Cell::new(false),
             due: RefCell::default(),
             missed: RefCell::default(),
             undo: RefCell::default(),
@@ -192,7 +202,7 @@ impl Desk {
             on_folded => |desk| desk.folded();
             on_escaped => |desk| desk.escape();
             on_look_again => |desk| desk.look_again();
-            on_card_over => |desk| desk.card_over();
+            on_card_over => |desk| desk.card_ignored();
         );
         on!(ui.global::<Reminders>(),
             on_hear => |desk, _text| desk.hear();
@@ -310,6 +320,21 @@ impl Desk {
         }
         self.refresh();
         self.show_cards();
+        self.peek(now);
+    }
+
+    /// Ten minutes before something is due, the pill comes out for a few seconds and goes back.
+    fn peek(&self, now: Moment) {
+        let waiting = self.store.waiting().unwrap_or_default();
+        // A little later is fine too, in case the laptop was asleep.
+        let soon = waiting.iter().any(|r| (HEADS_UP - 2..=HEADS_UP).contains(&now.until(r.when())));
+        if soon && matches!(self.ui().get_mode(), Mode::Nap | Mode::Rest) {
+            Reminders::get(&self.ui()).set_peek(true);
+            self.refresh();
+            self.later(PEEK, |desk| Reminders::get(&desk.ui()).set_peek(false));
+            // A second later the pill is gone, so nobody sees "in 10 min" turn back into the time.
+            self.later(PEEK + Duration::from_secs(1), |desk| desk.refresh());
+        }
     }
 
     /// Keeps a copy of everything, once a day. If it doesn't work today, it tries again next time.
@@ -317,7 +342,7 @@ impl Desk {
         let _ = self.store.back_up(folder, self.computer.now().day());
     }
 
-    /// When to look again: the next reminder, an hour before it (the pill comes out), or midnight.
+    /// When to look again: the next reminder, ten minutes before one (the pill peeks out), or midnight.
     /// None if nothing changed since the last time this was asked.
     pub fn next_wake(&self) -> Option<Moment> {
         if !self.changed.replace(false) {
@@ -325,9 +350,10 @@ impl Desk {
         }
         let now = self.computer.now();
         let midnight = Moment::new(now.day().plus(1), 0);
-        let next = self.store.waiting().unwrap_or_default().iter().map(Reminder::when).find(|at| *at > now);
-        let hour_before = next.map(|at| at.plus(-60)).filter(|at| *at > now);
-        [hour_before, next, Some(midnight)].into_iter().flatten().min()
+        let waiting = self.store.waiting().unwrap_or_default();
+        let next = waiting.iter().map(Reminder::when).find(|at| *at > now);
+        let before = waiting.iter().map(|r| r.when().plus(-HEADS_UP)).find(|at| *at > now);
+        [before, next, Some(midnight)].into_iter().flatten().min()
     }
 
     // The list and the pill
@@ -389,7 +415,9 @@ impl Desk {
         }
 
         let late = waiting.iter().take_while(|r| r.when() <= now).count();
+        let next = waiting.get(late).filter(|_| screen.get_peek());
         let (name, time) = match (waiting.first(), late) {
+            _ if let Some(next) = next => (next.name.clone(), say::row(next.when(), now)),
             (Some(first), 0) => {
                 let at = first.when();
                 let today = at.day() == now.day();
@@ -408,8 +436,7 @@ impl Desk {
         };
         screen.set_pill_name(name.into());
         screen.set_pill_time(time.into());
-        let soon = waiting.get(late).is_some_and(|r| now.until(r.when()) <= 60);
-        screen.set_pill_stays(late > 0 || soon);
+        screen.set_late(late > 0);
     }
 
     /// While a screen is open: keeps "in 45 min" and the picker true.
@@ -880,12 +907,24 @@ impl Desk {
         card.set_line(if more == 0 { line.into() } else { format!("{line}, and {more} more").into() });
         card.set_time(time.into());
         card.set_half(half.into());
-        self.on_card.set(Some(reminder.id));
+        if self.on_card.replace(Some(reminder.id)) != Some(reminder.id) {
+            self.unseen.set(false);
+        }
         ui.set_menu(false);
         ui.set_mode(Mode::Due);
     }
 
-    /// Nobody touched the card for a while, or "Later". Whatever is still due waits in the list.
+    /// A card was up for a while and nobody touched it. If nobody was at the laptop, it waits for
+    /// them to come back, and then for one more minute.
+    fn card_ignored(&self) {
+        let away = self.computer.idle() >= AWAY;
+        if self.ui().get_mode() == Mode::Due && (self.unseen.replace(away) || away) {
+            return;
+        }
+        self.card_over();
+    }
+
+    /// The card is closed. Whatever is still due waits in the list, and she keeps her eyes open.
     pub fn card_over(&self) {
         let ui = self.ui();
         match ui.get_mode() {
