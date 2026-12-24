@@ -46,6 +46,8 @@ This list is also the test. Each row is typed into TaDock, and the build fails i
 | prepare slides for tomorrow 8:30am | Prepare slides | Fri, Dec 25, 8:30 AM | |
 | Meeting, bukas, 2pm | Meeting | Fri, Dec 25, 2 PM | |
 | lunch @ 12:30pm tomorrow | Lunch | Fri, Dec 25, 12:30 PM | |
+| meeting, dec 28, 3pm, room 5 | Meeting, room 5 | Mon, Dec 28, 3 PM | |
+| reunion sa dec 30, 11am sa bahay ni lola | Reunion sa bahay ni lola | Wed, Dec 30, 11 AM | |
 
 ## Times
 

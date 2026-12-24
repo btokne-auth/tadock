@@ -7,7 +7,7 @@ A very light Windows desktop widget that turns screenshots into reminders, conve
 - Language: Rust
 - UI: Slint, drawn without the graphics card, inside our own see-through window
 - Database: SQLite, on the laptop
-- OCR: Windows' built-in OCR, Tesseract as backup (starts in D5)
+- OCR: the text reader that comes with Windows, through Microsoft's own `windows` library. It reads Taglish with its English. Tesseract is the backup if it turns out too weak
 - Hosting: none, the app works offline
 - Builds: GitHub builds the Windows app (`.github/workflows/build.yml`)
 
@@ -25,31 +25,37 @@ cargo run --example pictures
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
 
-# on any computer: tests the dates, the reminders and saving (GitHub runs this before every build)
+# on any computer: tests the dates, snaps, reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
 
 # on any computer: clicks and types in every screen. Run it before sending a change
 cargo test -p tadock
+
+# only on Windows, after a build: draws a few chats and lets Windows read them (GitHub runs this too)
+cargo run --release --example reading
 ```
 
 ## Structure
 - `app/ui/`: the screens, in Slint.
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
-  - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, and settings.
+  - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `data.slint`: everything the screens show and ask for.
-- `app/src/reminders.rs`: connects the screens to the saved reminders. No Windows code, so it can be tested anywhere.
+- `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding and full screen.
+- `app/src/aim.rs`: the frozen screen that a box is dragged on.
+- `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
 - `app/src/picture.rs`: the picture in memory that Slint draws into.
 - `app/src/clipboard.rs`: copy and paste.
-- `app/tests/screens.rs`: the click and type tests.
+- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`: the check with Windows' own text reader.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
 - `core/src/store.rs`: saves reminders, the history and settings, with a daily backup.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
-- `core/tests/phrases.md`: every phrase TaDock understands. It's also the test, so add a row to teach it something new.
+- `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
+- `core/tests/phrases.md` and `core/tests/snaps.md`: every phrase and every kind of screenshot TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
 ## People
 | Person | Owns |
@@ -57,9 +63,9 @@ cargo test -p tadock
 | Pau | Everything: planning, testing and final decisions |
 
 ## Status
-- **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (3.2 MB of memory, 0.0% CPU asleep); D3, look F locked and `DESIGN.md` written
-- **In progress:** D4, reminders. Built, waiting for Pau's test on her laptop. Left for later in D4: the history screen ("3 done today" is only a number for now) and changing the shortcut
-- **Pending:** D5 to D10 (see `docs/scope.md`)
+- **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
+- **In progress:** D4, reminders, and D5, snap. Both are built and wait for Pau's test on her laptop. Left for later in D4: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **Pending:** D6 to D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

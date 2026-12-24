@@ -12,6 +12,7 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize, PlatformError};
 use std::{cell::Cell, rc::Rc, time::Duration};
+use tadock_core::snap::Piece;
 use tadock_core::store::{Draft, Store};
 use tadock_core::{Moment, read};
 
@@ -37,6 +38,9 @@ impl reminders::Computer for Pretend {
     }
     fn sound(&self) {
         println!("(sound)");
+    }
+    fn copy(&self, text: &str) {
+        println!("(copied) {text}");
     }
     fn start_with_windows(&self, _on: bool) {}
     fn dark(&self) -> bool {
@@ -186,6 +190,38 @@ fn main() {
     ui.global::<Look>().set_dark(true);
     ui.invoke_open();
     snap("25 late, dark");
+
+    ui.global::<Look>().set_dark(false);
+    ui.invoke_fold();
+    ui.set_mode(Mode::Aim);
+    snap("26 snap");
+    ui.global::<Snap>().set_reading(true);
+    snap("27 snap, reading");
+    desk.snap(&words(&["Team lunch bukas 12nn", "sa Ayala ha"]));
+    snap("28 snap with a time");
+    ui.global::<Snap>().invoke_copy();
+    snap("29 snap, copied");
+    ui.global::<Snap>().invoke_edit();
+    snap("30 snap, edit");
+    ui.global::<Picker>().invoke_back();
+    ui.global::<Snap>().invoke_remind();
+    snap("31 snap, saved");
+    desk.snap(&words(&["Pa-send naman ng updated file, salamat!"]));
+    snap("32 snap without a time");
+    ui.global::<Look>().set_dark(true);
+    snap("33 snap, dark");
+    ui.global::<Look>().set_dark(false);
+    desk.snap(&[]);
+    snap("34 snap without text");
+}
+
+/// Lines the way they are read from a screenshot.
+fn words(lines: &[&str]) -> Vec<Vec<Piece>> {
+    let place = |(i, line): (usize, &&str)| {
+        let (y, w) = (i as f32 * 20.0, line.len() as f32 * 8.0);
+        vec![Piece { text: line.to_string(), x: 0.0, y, w, h: 16.0 }]
+    };
+    lines.iter().enumerate().map(place).collect()
 }
 
 /// A spot counted from the top left of the panel's column.

@@ -1518,7 +1518,14 @@ impl<'a> Reader<'a> {
                 i += 1;
             }
             let last = &self.pieces[i - 1];
-            let part = &self.text[from..last.start + last.text.len()];
+            let mut part = &self.text[from..last.start + last.text.len()];
+            // "Meeting, dec 28, 3pm, room 5" keeps one comma, and "dec 30, 11am sa bahay" none.
+            if part.trim() == "," && i < self.pieces.len() {
+                continue;
+            }
+            if name.is_empty() || name.ends_with(',') {
+                part = part.trim_start_matches([',', ' ']);
+            }
             if !name.is_empty() && !part.starts_with([',', '.', '!', '?', ')', ';', ':']) {
                 name.push(' ');
             }

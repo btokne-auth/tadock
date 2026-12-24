@@ -4,6 +4,7 @@ pub mod clock;
 pub mod reading;
 pub mod repeat;
 pub mod say;
+pub mod snap;
 pub mod store;
 
 pub use clock::{Day, Moment};

@@ -5,16 +5,17 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
 import { Spot } from "parts.slint";
-import { Card, DayCell, Heard, Item, Picker, Reminders, Settings } from "data.slint";
+import { Card, DayCell, Heard, Item, Picker, Reminders, Settings, Snap } from "data.slint";
 import { ListScreen } from "list.slint";
 import { EditScreen } from "edit.slint";
-import { DueCard, MissedCard, SaidCard, SettingsScreen } from "cards.slint";
+import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
 
-export { Card, DayCell, Heard, Item, Look, Picker, Reminders, Settings }
+export { Card, DayCell, Heard, Item, Look, Picker, Reminders, Settings, Snap }
 
 // nap: only the cat. rest: the pill. open, edit and settings take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
-export enum Mode { nap, rest, open, edit, settings, due, missed, said }
+// aim: a box is being dragged on the screen. snapped: what was found in it.
+export enum Mode { nap, rest, open, edit, settings, due, missed, said, aim, snapped }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -54,6 +55,7 @@ export component TaDock inherits Window {
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     out property <bool> on-cat: cat-area.has-hover;
     out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.edit && edit.on-text);
+    out property <bool> on-link: aim.on-link;
     out property <length> goal-w: goal.w;
     callback check-mouse();
     callback opening();
@@ -93,12 +95,13 @@ export component TaDock inherits Window {
         : mode == Mode.edit ? { w: 480px, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
+        : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : { w: 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
     property <bool> stays: near || menu || sliding || Reminders.pill-stays;
-    property <Mood> mood: mode == Mode.said ? Mood.happy
+    property <Mood> mood: mode == Mode.said || mode == Mode.snapped ? Mood.happy
         : mode == Mode.nap || (mode == Mode.rest && !Reminders.pill-stays) ? Mood.asleep : Mood.awake;
 
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
@@ -122,7 +125,7 @@ export component TaDock inherits Window {
     }
     Timer {
         interval: mode == Mode.said ? 5s : 60s;
-        running: (mode == Mode.said || mode == Mode.due) && !panel-area.has-hover && !hidden;
+        running: (mode == Mode.said || mode == Mode.due || mode == Mode.snapped) && !panel-area.has-hover && !hidden;
         triggered => { card-over(); }
     }
 
@@ -245,6 +248,16 @@ export component TaDock inherits Window {
                 on: mode == Mode.said;
                 x: 0px; y: 0px; width: 384px; height: 44px;
                 SaidCard { }
+            }
+            Screen {
+                on: mode == Mode.aim;
+                x: 0px; y: 0px; width: 384px; height: 44px;
+                aim := AimCard { }
+            }
+            Screen {
+                on: mode == Mode.snapped;
+                x: 0px; y: 0px; width: 392px; height: 122px;
+                SnappedCard { }
             }
         }
     }

@@ -22,8 +22,16 @@ slint-build = "1.19.1"
 # Puts the icon, name and version into TaDock.exe.
 winresource = "0.1.34"
 
-# Microsoft's own list of Windows functions. Only the groups we use.
 [target.'cfg(windows)'.dependencies]
+# The text reader that comes with Windows. Made by Microsoft, and Slint already uses it too.
+windows = { version = "0.62.2", features = [
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+] }
+# Microsoft's own list of Windows functions. Only the groups we use.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

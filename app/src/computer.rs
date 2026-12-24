@@ -1,6 +1,8 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
+use crate::clipboard::copy;
 use crate::reminders::Computer;
+use crate::window::our_window;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use tadock_core::{Day, Moment};
@@ -35,6 +37,10 @@ impl Computer for Laptop {
         let name = wide("Notification.Reminder");
         let how = SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM;
         unsafe { PlaySoundW(name.as_ptr(), null_mut(), how) };
+    }
+
+    fn copy(&self, text: &str) {
+        copy(our_window(), text);
     }
 
     fn start_with_windows(&self, on: bool) {

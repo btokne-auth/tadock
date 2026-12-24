@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. The reminder screens (D4) are built and wait for her test.
+Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. Reminders (D4) and Snap (D5) are built and wait for her test.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -95,8 +95,8 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 
 | | Target | Measured |
 |---|---|---|
-| Memory while resting | under 30 MB | 1.7 MB, on GitHub's Windows computer |
-| Memory with the window open | under 100 MB | 3.2 MB |
+| Memory while resting | under 30 MB | 1.4 MB |
+| Memory with the window open | under 100 MB | 2.6 to 3.2 MB |
 | Installer | under 20 MB | no installer yet, the app is 6.3 MB |
 | CPU when idle | about 0% | 0.0% |
 
@@ -107,7 +107,7 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | UI | Slint, a notch at the top of the screen, drawn without the graphics card | Decided |
 | Window | Our own see-through window that Slint draws into, with no extra window library | Works on Pau's laptop |
 | Storage | SQLite, on the laptop | Decided, built in D4 |
-| Text reading (OCR) | Windows' built-in OCR, Tesseract as backup | Tested in D5 |
+| Text reading (OCR) | Windows' built-in OCR, Tesseract as backup | Built in D5. GitHub's build page shows how well it reads |
 | Date reading | Our own English and Taglish rules (`core/tests/phrases.md`) | Decided, built in D4 |
 
 The app's logic goes in its own Rust core, separate from the UI, so the UI can be swapped and Android can reuse it.
@@ -117,7 +117,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 **Credit:** Slint's free licence asks for a visible credit, so Settings says "Made with Slint". Check the exact wording before any public release.
 
 ## Risks to test first
-- **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer). Filipino support is unconfirmed.
+- **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer), but Microsoft's own PowerToys uses it without one. Filipino isn't one of its languages, so Taglish is read with English. Both are still to confirm on Pau's laptop.
 - **Memory:** fine so far, but that is the empty notch. Check again after each stage.
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
@@ -225,7 +225,14 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Text with a time:** suggests the reminder, ready to confirm or edit.
 - **Text with no time:** suggests the name, and Remind me asks for the time.
 - **Only a picture:** no text to copy, but it can still be pinned, kept or used for a reminder.
-- **Keep** puts the picture on the shelf. **Pin** floats it on top of other windows.
+- **Keep** puts the picture on the shelf (D9). **Pin** floats it on top of other windows (D6).
+
+As built in D5:
+- Ctrl + Alt + W or the Snap button freezes and dims the screen, on every monitor. Drag a box, or press Esc, right-click, Cancel or the shortcut again to stop. TaDock steps aside while the box is drawn.
+- It also works over a full screen app, like a slideshow. TaDock shows until the snap is done, then hides again.
+- The card never takes the keyboard, and closes by itself after a minute. Remind me can be undone, and then the card comes back.
+- In a chat, the newest message with a time wins. "3pm pala" or "sa Monday na lang" changes the plan above it. A time like 2:07 PM with nothing beside it is when the message was sent, so it's skipped.
+- What it understands is listed in `core/tests/snaps.md`.
 
 ## How many snippets and shelf items (as designed in look F)
 - **No limit on either.** Both lists show about four rows, then scroll, and both can be searched.
@@ -256,7 +263,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 | Shelf clears after | 7 days; or 1 day, or Never |
 | History | Clear, with Undo |
 
-- Built so far: Start with Windows, Sound, Look, and the shortcut to open (it can't be changed yet). The other rows come with their features.
+- Built so far: Start with Windows, Sound, Look, and both shortcuts (they can't be changed yet). The other rows come with their features.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.

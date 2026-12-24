@@ -54,6 +54,7 @@ Sizes are in px at 100% zoom, width x height.
 | Open list, Convert, Snippets, Case, Shelf | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
 | Cards: due, missed, snap, dropped file | 372 to 392 wide | 24 | 52 to 58 |
+| One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
 
 - Things sit 10 px from the panel's edge. Cards use 12, with text at 18.
 - Heights: field 44, button 36, small button 32, first reminder 56, other rows 40, tools 52.
@@ -68,6 +69,7 @@ Sizes are in px at 100% zoom, width x height.
 - **Lists:** about four rows, then scroll. Actions for a row show when the mouse is on it.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo for 5 seconds. No "are you sure?".
+- **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
 - **Shadow:** soft and wide when open. Small at rest, so it never blocks clicks on the app behind.
 
 ## Motion

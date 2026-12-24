@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::Moment;
+use tadock_core::snap::Piece;
 use tadock_core::store::Store;
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
@@ -34,6 +35,7 @@ impl Platform for Screen {
 struct Pretend {
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
+    copied: Rc<RefCell<String>>,
 }
 impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
@@ -41,6 +43,9 @@ impl reminders::Computer for Pretend {
     }
     fn sound(&self) {
         self.sounds.set(self.sounds.get() + 1);
+    }
+    fn copy(&self, text: &str) {
+        *self.copied.borrow_mut() = text.into();
     }
     fn start_with_windows(&self, _on: bool) {}
     fn dark(&self) -> bool {
@@ -58,6 +63,7 @@ struct Laptop {
     view: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
+    copied: Rc<RefCell<String>>,
 }
 
 impl Laptop {
@@ -69,10 +75,11 @@ impl Laptop {
         view.dispatch_event(WindowEvent::WindowActiveChanged(true));
         let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
         let sounds = Rc::new(Cell::new(0));
-        let computer = Pretend { now: now.clone(), sounds: sounds.clone() };
+        let copied = Rc::default();
+        let computer = Pretend { now: now.clone(), sounds: sounds.clone(), copied: Rc::clone(&copied) };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Box::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds };
+        let laptop = Laptop { ui, desk, view, now, sounds, copied };
         laptop.wait(100);
         laptop
     }
@@ -97,8 +104,8 @@ impl Laptop {
     /// Counted from the panel's top left corner.
     fn click(&self, x: f32, y: f32) {
         let top = match self.ui.get_mode() {
-            Mode::Said => 34.0,
-            Mode::Due | Mode::Missed => 52.0,
+            Mode::Said | Mode::Aim => 34.0,
+            Mode::Due | Mode::Missed | Mode::Snapped => 52.0,
             Mode::Rest => 30.0,
             Mode::Nap => 28.0,
             _ => 48.0,
@@ -147,6 +154,24 @@ impl Laptop {
     fn said(&self) -> String {
         let card = self.ui.global::<Card>();
         format!("{} | {}", card.get_said_name(), card.get_said())
+    }
+
+    /// A box was dragged around these lines.
+    fn snap(&self, lines: &str) {
+        self.ui.set_mode(Mode::Aim);
+        self.wait(400);
+        let place = |(i, line): (usize, &str)| {
+            let (y, w) = (i as f32 * 20.0, line.len() as f32 * 8.0);
+            vec![Piece { text: line.into(), x: 0.0, y, w, h: 16.0 }]
+        };
+        self.desk.snap(&lines.lines().enumerate().map(place).collect::<Vec<_>>());
+        self.wait(400);
+        assert_eq!(self.ui.get_mode(), Mode::Snapped);
+    }
+
+    fn found(&self) -> String {
+        let snap = self.ui.global::<Snap>();
+        format!("{} | {}", snap.get_name(), snap.get_line())
     }
 }
 
@@ -375,6 +400,106 @@ fn missed_while_the_laptop_was_off() {
         (left.name.as_str(), left.when.as_str(), items.row_count()),
         ("Vitamins", "Today · Every day", 1)
     );
+}
+
+#[test]
+fn a_snap_becomes_a_reminder() {
+    let l = Laptop::new();
+    let (snap, picker) = (l.ui.global::<Snap>(), l.ui.global::<Picker>());
+    l.snap("Team lunch bukas 12nn\nsa Ayala ha");
+    assert_eq!(l.found(), "Team lunch sa Ayala | Tomorrow, 12:00 PM");
+    assert!(snap.get_has_time() && snap.get_has_text());
+    l.click(100.0, 122.0 - 30.0); // Copy text
+    assert!(snap.get_copied() && *l.copied.borrow() == "Team lunch bukas 12nn sa Ayala ha");
+    l.click(300.0, 122.0 - 30.0); // Remind me
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch sa Ayala | Tomorrow, 12 PM"));
+    // Undo removes it and brings the card back.
+    l.click(350.0, 22.0);
+    assert_eq!((l.ui.get_mode(), l.names().len(), snap.get_copied()), (Mode::Snapped, 0, false));
+    // Edit first, then save.
+    l.click(360.0, 36.0);
+    assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Tomorrow, 12:00 PM"));
+    assert_eq!(picker.get_note(), "Team lunch bukas 12nn sa Ayala ha");
+    l.write("fri 11:30am");
+    l.press(Key::Return.into());
+    assert_eq!(
+        (l.ui.get_mode(), l.said().as_str()),
+        (Mode::Said, "Team lunch sa Ayala | Tomorrow, 11:30 AM")
+    );
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Nap, vec!["Team lunch sa Ayala".to_string()]));
+    let item = l.ui.global::<Reminders>().get_items().row_data(0).unwrap();
+    assert_eq!(item.when, "Tomorrow · Team lunch bukas 12nn sa Ayala ha");
+}
+
+#[test]
+fn a_snap_without_a_time_asks_for_one() {
+    let l = Laptop::new();
+    let (snap, picker) = (l.ui.global::<Snap>(), l.ui.global::<Picker>());
+    l.snap("Pa-send naman ng updated file, salamat!");
+    assert_eq!(l.found(), "Pa-send naman ng updated file | No time in this one");
+    assert!(!snap.get_has_time());
+    l.click(300.0, 122.0 - 30.0);
+    assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Today, 3:00 PM"));
+    // Back, or closing it, returns to the card.
+    l.ui.invoke_escaped();
+    assert_eq!(l.ui.get_mode(), Mode::Snapped);
+    snap.invoke_remind();
+    l.ui.invoke_fold();
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Snapped, 0));
+    // Closing the card itself forgets it.
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+
+    // Only a day, and a time that already passed.
+    l.snap("Please return the books on Dec 29");
+    assert_eq!(l.found(), "Return the books | Tue, Dec 29, no time yet");
+    snap.invoke_remind();
+    assert_eq!(picker.get_when(), "Tue, Dec 29, 9:00 AM");
+    l.snap("Team lunch\nToday, 1:00 PM");
+    assert_eq!(l.found(), "Team lunch | 1 PM has passed");
+    snap.invoke_remind();
+    assert_eq!(picker.get_when(), "Today, 6:00 PM");
+    // The time passes while the card is still there.
+    l.snap("call the supplier 2:20pm");
+    assert_eq!(l.found(), "Call the supplier | Today, 2:20 PM");
+    l.now.set("2026-12-24 14:21".parse().unwrap());
+    snap.invoke_remind();
+    assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Today, 6:00 PM"));
+
+    // Only a picture.
+    l.snap("");
+    assert_eq!(l.found(), "Screenshot | No text in this one");
+    assert!(!snap.get_has_text());
+    l.click(100.0, 122.0 - 30.0); // the button is as wide as the card
+    assert_eq!((l.ui.get_mode(), picker.get_name().as_str()), (Mode::Edit, "Screenshot"));
+}
+
+#[test]
+fn something_is_due_during_a_snap() {
+    let l = Laptop::new();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.ui.invoke_fold();
+    l.ui.set_mode(Mode::Aim);
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Aim, 1));
+    l.snap("Quiz every friday 10am");
+    assert_eq!(l.found(), "Quiz | Every Fri, 10:00 AM");
+    l.ui.global::<Snap>().invoke_remind();
+    assert_eq!(l.said(), "Quiz | Tomorrow, 10 AM");
+    l.away();
+    l.wait(5200);
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Card>().get_name().as_str()), (Mode::Due, "Submit form"));
+    // Nobody touches the card of a snap for a minute.
+    l.ui.global::<Card>().invoke_done();
+    l.snap("Total: P1,250.00");
+    l.away();
+    l.wait(61_000);
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Nap, 1));
 }
 
 #[test]

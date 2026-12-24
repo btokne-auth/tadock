@@ -104,8 +104,22 @@ export global Card {
 
     in property <string> said-name;
     in property <string> said; // "Tomorrow, 9 AM"
-    in property <bool> can-undo;
     callback undo();
+}
+
+// A box dragged on the screen, and the reminder found in it.
+export global Snap {
+    in property <bool> reading; // the box is done, and Windows is reading what's in it
+    in property <string> name;
+    in property <string> line; // "Tomorrow, 12:00 PM" or "No time in this one"
+    in property <bool> has-time;
+    in property <bool> has-text;
+    in property <bool> copied;
+    callback start();
+    callback cancel();
+    callback remind();
+    callback edit();
+    callback copy();
 }
 
 export global Settings {
@@ -113,6 +127,7 @@ export global Settings {
     in property <bool> sound: true;
     in property <int> look; // 0: like Windows, 1: light, 2: dark
     in property <string> shortcut: "Ctrl + Alt + Q";
+    in property <string> snap-shortcut: "Ctrl + Alt + W";
     in property <string> version;
     callback set-start(bool);
     callback set-sound(bool);

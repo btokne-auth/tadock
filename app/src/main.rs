@@ -5,11 +5,15 @@
 slint::include_modules!();
 
 #[cfg(windows)]
+mod aim;
+#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
 mod computer;
 #[cfg(windows)]
 mod picture;
+#[cfg(windows)]
+mod reader;
 #[cfg(windows)]
 mod reminders;
 #[cfg(windows)]
@@ -17,7 +21,11 @@ mod window;
 
 #[cfg(windows)]
 fn main() {
-    window::run();
+    if std::env::args().nth(1).as_deref() == Some(reader::READ) {
+        reader::serve();
+    } else {
+        window::run();
+    }
 }
 
 #[cfg(not(windows))]

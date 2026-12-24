@@ -1,6 +1,7 @@
 //! Types random lines at odd moments. Nothing may crash, and no reminder may land in the past.
 
 use tadock_core::reading::{bare_time, past_day};
+use tadock_core::snap::{Piece, find};
 use tadock_core::{Moment, read};
 
 /// A tiny dice, so every run tries the same lines.
@@ -55,6 +56,48 @@ fn random_lines() {
         assert!(a > now && b > now && a != b, "bad guesses {a} and {b} for {line:?} at {now}");
         past_day(&line, now.day()).inspect(|day| assert!(*day <= now.day(), "{line:?} is not in the past"));
         bare_time(&line, 900);
+    }
+}
+
+#[test]
+fn random_pictures() {
+    const MORE: &str = "What: Date: Time: Venue: Due due: pala mali lang seen Sent ago last | • · 1. 2) l2nn 3:OO \
+        5prn (2:07 Ana Cruz İam ǅ Dec 2S ... () https://x.com/a HELLO WORLD Hi, thanks po";
+    let words: Vec<&str> = WORDS.split_whitespace().chain(MORE.split_whitespace()).collect();
+    let mut dice = Dice(0x5AA9);
+    for n in 0..20_000 {
+        let now: Moment =
+            ["2026-12-24 14:15", "2027-01-01 00:00", "2028-02-29 23:59"][n % 3].parse().unwrap();
+        let mut y = 0.0;
+        let mut line = || {
+            y += [0.0, 14.0, 20.0, 20.0, 20.0, 45.0][dice.roll(6)];
+            let mut x = dice.roll(3) as f32 * 40.0;
+            let mut word = || {
+                let text = words[dice.roll(words.len())];
+                let place = Piece {
+                    text: text.into(),
+                    x,
+                    y,
+                    w: text.len() as f32 * 8.0,
+                    h: 12.0 + dice.roll(9) as f32,
+                };
+                x += place.w + [6.0, 8.0, 8.0, 60.0][dice.roll(4)];
+                place
+            };
+            (0..n % 7).map(|_| word()).collect::<Vec<_>>()
+        };
+        let picture: Vec<Vec<Piece>> = (0..n % 9).map(|_| line()).collect();
+        let found = find(&picture, now);
+        assert!(!found.name.trim().is_empty() && found.name.chars().count() < 75, "{:?}", found.name);
+        if let Some(heard) = &found.time {
+            let fine = match (heard.when(), heard.day, heard.passed) {
+                (Some(at), _, None) => at > now,
+                (None, Some(day), None) => day >= now.day(),
+                (None, _, Some(passed)) => passed <= now,
+                _ => false,
+            };
+            assert!(fine, "{heard:?} at {now} from {:?}", found.text);
+        }
     }
 }
 

@@ -15,6 +15,18 @@ pub struct Pixel {
     a: u8,
 }
 
+impl Pixel {
+    /// `keep` is how much of the light stays, out of 256.
+    pub fn darken(&mut self, keep: u32) {
+        let less = |c: u8| ((c as u32 * keep) >> 8) as u8;
+        (self.b, self.g, self.r) = (less(self.b), less(self.g), less(self.r));
+    }
+
+    pub fn bytes(self) -> [u8; 4] {
+        [self.b, self.g, self.r, self.a]
+    }
+}
+
 impl TargetPixel for Pixel {
     fn blend(&mut self, top: PremultipliedRgbaColor) {
         let keep = 255 - top.alpha as u32;

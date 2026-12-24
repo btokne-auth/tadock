@@ -1,7 +1,7 @@
 // The cards that come up by themselves, and the settings.
 import { Look } from "look.slint";
 import { Button, Choices, Drawings, IconButton, Ring, Switch } from "parts.slint";
-import { Card, Settings } from "data.slint";
+import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
 
 component Title inherits Text {
@@ -63,20 +63,62 @@ export component SaidCard inherits Rectangle {
     Ring { x: 12px; y: 12px; on: true; }
     Text { x: 42px; width: said.x - 52px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
     said := Text {
-        x: parent.width - self.width - (Card.can-undo ? 76px : 16px);
+        x: parent.width - self.width - 76px;
         text: Card.said;
         color: Look.muted;
         font-size: 14px;
         vertical-alignment: center;
     }
-    if Card.can-undo: Rectangle { x: parent.width - 65px; y: 13px; width: 1px; height: 18px; background: Look.line; }
-    if Card.can-undo: Button {
+    Rectangle { x: parent.width - 65px; y: 13px; width: 1px; height: 18px; background: Look.line; }
+    Button {
         x: parent.width - 60px; y: 6px; width: 54px; height: 32px;
         radius: 8px;
         pad: 8px;
         link: true;
         text: "Undo";
         clicked => { Card.undo(); }
+    }
+}
+
+// "Drag a box around anything", and after that "Reading the text".
+export component AimCard inherits Rectangle {
+    out property <bool> on-link: cancel.has-hover;
+    Text { x: 18px; text: Snap.reading ? "Reading the text" : "Drag a box around anything"; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+    cancel := Button {
+        x: parent.width - 72px; y: 6px; width: 66px; height: 32px;
+        visible: !Snap.reading;
+        radius: 8px;
+        pad: 8px;
+        link: true;
+        text: "Cancel";
+        clicked => { Snap.cancel(); }
+    }
+}
+
+// What was found in the box. Nothing is saved until "Remind me".
+export component SnappedCard inherits Rectangle {
+    Title { text: Snap.name; width: parent.width - 36px - (Snap.has-time ? 46px : 0px); }
+    Under { text: Snap.line; width: parent.width - 36px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
+    if Snap.has-time: Button {
+        x: parent.width - 56px; y: 20px; width: 46px; height: 32px;
+        radius: 8px;
+        pad: 8px;
+        link: true;
+        text: "Edit";
+        clicked => { Snap.edit(); }
+    }
+    if Snap.has-text: Button {
+        x: 12px; y: parent.height - 48px; width: (parent.width - 32px) / 2;
+        text: Snap.copied ? "Copied" : "Copy text";
+        good: Snap.copied;
+        clicked => { Snap.copy(); }
+    }
+    Button {
+        x: Snap.has-text ? parent.width / 2 + 4px : 12px; y: parent.height - 48px;
+        width: Snap.has-text ? (parent.width - 32px) / 2 : parent.width - 24px;
+        main: true;
+        text: "Remind me";
+        clicked => { Snap.remind(); }
     }
 }
 
@@ -90,12 +132,12 @@ component Line inherits Rectangle {
 }
 
 export component SettingsScreen inherits Rectangle {
-    out property <length> full-h: 52px + 160px + 40px;
+    out property <length> full-h: 52px + 200px + 40px;
     callback back();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
     Rectangle {
-        x: 12px; y: 52px; width: parent.width - 24px; height: 160px;
+        x: 12px; y: 52px; width: parent.width - 24px; height: 200px;
         border-radius: 14px;
         background: Look.field;
         border-width: 1px;
@@ -122,6 +164,10 @@ export component SettingsScreen inherits Rectangle {
         Line {
             y: 120px; name: "Shortcut to open";
             Text { x: parent.width - self.width - 14px; text: Settings.shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+        }
+        Line {
+            y: 160px; name: "Shortcut to snap";
+            Text { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
         }
     }
     Text { y: full-h - 28px; height: 16px; width: parent.width; text: "TaDock " + Settings.version + ". Made with Slint."; color: Look.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }

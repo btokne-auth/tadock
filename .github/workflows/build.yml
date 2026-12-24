@@ -69,6 +69,12 @@ jobs:
           }
           Stop-Process -InputObject $app
 
+      # Only a real Windows has the text reader that a snap uses, so this is the place to try it.
+      # What it read shows on the page of the build. It never stops the build.
+      - name: Let Windows read a few chats
+        continue-on-error: true
+        run: cargo run --release --locked -p tadock --example reading
+
       - name: Save the picture
         uses: actions/upload-artifact@v7
         with:

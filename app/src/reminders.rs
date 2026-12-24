@@ -1,14 +1,15 @@
-//! Connects the screens to the saved reminders: the list, quick add, the date picker and the cards.
+//! Connects the screens to the saved reminders: the list, quick add, the date picker, snaps and the cards.
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
-use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, TaDock};
+use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Snap, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
+use tadock_core::snap::{Found, Piece, find};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
 use tadock_core::{Day, Heard, Moment, Repeat, read, reading, say};
 
@@ -16,6 +17,7 @@ use tadock_core::{Day, Heard, Moment, Repeat, read, reading, say};
 pub trait Computer {
     fn now(&self) -> Moment;
     fn sound(&self);
+    fn copy(&self, text: &str);
     fn start_with_windows(&self, on: bool);
     /// True when the user picked dark for their apps.
     fn dark(&self) -> bool;
@@ -29,12 +31,22 @@ const UNDO: Duration = Duration::from_secs(5);
 const FRESH: Duration = Duration::from_millis(1200);
 /// The list draws this many at most. The soonest ones come first.
 const MOST_ROWS: usize = 200;
+/// The most letters of a snap that go into the note.
+const LONGEST_NOTE: usize = 4000;
 
 /// What to do to take something back.
 enum How {
     Ticked(Ticked),
     /// Deleted or snoozed. This is how it was before.
     Was(Reminder),
+}
+
+/// The Undo on the small card.
+enum Undo {
+    /// Done or snoozed, so the reminder is due again.
+    Due(How),
+    /// Added from a snap, so its card comes back.
+    Snap(i64),
 }
 
 /// A row on its way out of the list.
@@ -58,6 +70,8 @@ struct Pick {
     id: Option<i64>,
     /// "Snooze until": goes back to the card after.
     snoozing: bool,
+    /// From a snap: goes back to that card.
+    snapped: bool,
     old_name: String,
     at: Moment,
     repeat: Repeat,
@@ -87,7 +101,9 @@ pub struct Desk {
     /// Due or missed, but not shown on a card yet.
     due: RefCell<Vec<i64>>,
     missed: RefCell<Vec<i64>>,
-    undo: RefCell<Option<How>>,
+    undo: RefCell<Option<Undo>>,
+    /// What the last snap gave, until its card is closed.
+    snapped: RefCell<Option<Found>>,
     /// Something was saved or removed, so the next wake-up time may be different.
     changed: Cell<bool>,
 }
@@ -129,6 +145,7 @@ impl Desk {
             due: RefCell::default(),
             missed: RefCell::default(),
             undo: RefCell::default(),
+            snapped: RefCell::default(),
             changed: Cell::new(true),
         });
         desk.connect(ui);
@@ -207,6 +224,11 @@ impl Desk {
             on_later => |desk| desk.card_over();
             on_see => |desk| desk.see_missed();
             on_undo => |desk| desk.undo();
+        );
+        on!(ui.global::<Snap>(),
+            on_remind => |desk| desk.remind_snap();
+            on_edit => |desk| desk.edit_snap();
+            on_copy => |desk| desk.copy_snap();
         );
         on!(ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
@@ -351,7 +373,7 @@ impl Desk {
                 line += &format!(" · {}", say::repeats(r.repeat, r.due.day(), r.date));
             }
             if !r.note.is_empty() {
-                line += &format!(" · {}", r.note.split_whitespace().collect::<Vec<_>>().join(" "));
+                line += &format!(" · {}", r.note.split_whitespace().take(20).collect::<Vec<_>>().join(" "));
             }
             item.when = line.into();
         }
@@ -747,7 +769,11 @@ impl Desk {
                     self.saved(self.store.change(id, &same));
                 }
                 self.saved(self.store.snooze(id, pick.at));
-                self.say(&name, &soon(pick.at, now), Some(How::Was(before)));
+                self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
+            }
+            _ if pick.snapped => {
+                let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
+                self.add_snap(&draft, now);
             }
             id => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
@@ -779,6 +805,7 @@ impl Desk {
     fn back(&self) {
         match self.pick.take() {
             Some(pick) if pick.snoozing => self.show_due(),
+            Some(pick) if pick.snapped => self.show_snap(),
             _ => self.ui().invoke_open(),
         }
     }
@@ -797,10 +824,13 @@ impl Desk {
     fn folded(&self) {
         self.leaving.take();
         self.refresh();
-        // Closed "Snooze until" without picking: the reminder is still due.
-        if self.pick.take().is_some_and(|p| p.snoozing) {
-            return self.show_due();
+        // Closed without picking a time: the card comes back.
+        match self.pick.take() {
+            Some(pick) if pick.snoozing => return self.show_due(),
+            Some(pick) if pick.snapped => return self.show_snap(),
+            _ => {}
         }
+        self.snapped.take();
         // Closed the card itself: it waits in the list, and on the pill.
         if self.on_card.take().is_some() {
             self.due.take();
@@ -856,11 +886,12 @@ impl Desk {
     }
 
     /// Nobody touched the card for a while, or "Later". Whatever is still due waits in the list.
-    fn card_over(&self) {
+    pub fn card_over(&self) {
         let ui = self.ui();
         match ui.get_mode() {
-            Mode::Said => {
+            Mode::Said | Mode::Aim | Mode::Snapped => {
                 self.undo.take();
+                self.snapped.take();
             }
             Mode::Missed => {
                 self.missed.take();
@@ -881,13 +912,12 @@ impl Desk {
     }
 
     /// The small card that says what happened, with Undo.
-    fn say(&self, name: &str, said: &str, undo: Option<How>) {
+    fn say(&self, name: &str, said: &str, undo: Undo) {
         let ui = self.ui();
         let card = Card::get(&ui);
         card.set_said_name(name.into());
         card.set_said(said.into());
-        card.set_can_undo(undo.is_some());
-        *self.undo.borrow_mut() = undo;
+        *self.undo.borrow_mut() = Some(undo);
         if let Some(id) = self.on_card.take() {
             self.due.borrow_mut().retain(|other| *other != id);
         }
@@ -902,7 +932,7 @@ impl Desk {
         let Some(Some(ticked)) = self.saved(self.store.tick(id, now)) else { return self.card_over() };
         let said = ticked.next.map_or("Done".into(), |next| format!("Next: {}", soon(next, now)));
         let name = ticked.before.name.clone();
-        self.say(&name, &said, Some(How::Ticked(ticked)));
+        self.say(&name, &said, Undo::Due(How::Ticked(ticked)));
     }
 
     fn snooze(&self, minutes: i64) {
@@ -911,7 +941,7 @@ impl Desk {
         let Some(id) = self.on_card.get() else { return self.card_over() };
         let Some(Some(before)) = self.saved(self.store.snooze(id, until)) else { return self.card_over() };
         let name = before.name.clone();
-        self.say(&name, &soon(until, now), Some(How::Was(before)));
+        self.say(&name, &soon(until, now), Undo::Due(How::Was(before)));
     }
 
     fn snooze_until(&self) {
@@ -925,9 +955,17 @@ impl Desk {
         self.start_pick(pick, &reminder.note, false);
     }
 
-    /// Undo on the small card: back to how it was, and it's due again.
+    /// Undo on the small card: back to how it was.
     fn undo(&self) {
-        let Some(how) = self.undo.take() else { return self.card_over() };
+        let how = match self.undo.take() {
+            Some(Undo::Due(how)) => how,
+            Some(Undo::Snap(id)) => {
+                self.saved(self.store.remove(id));
+                self.refresh();
+                return self.show_snap();
+            }
+            None => return self.card_over(),
+        };
         self.take_back(&how);
         let id = match &how {
             How::Ticked(ticked) => ticked.before.id,
@@ -938,6 +976,97 @@ impl Desk {
         self.refresh();
         self.show_due();
     }
+
+    // Snaps
+
+    /// The text in a snap was read. An empty list means there was none.
+    pub fn snap(&self, words: &[Vec<Piece>]) {
+        *self.snapped.borrow_mut() = Some(find(words, self.computer.now()));
+        self.show_snap();
+    }
+
+    fn show_snap(&self) {
+        let snapped = self.snapped.borrow();
+        let Some(found) = snapped.as_ref() else { return };
+        let now = self.computer.now();
+        let time = found.time.as_ref();
+        let when = time.and_then(|heard| Some((heard, heard.when().filter(|at| *at > now)?)));
+        let line = match (when, time) {
+            (Some((heard, at)), _) => {
+                let date = heard.date.unwrap_or(at.day().parts().2);
+                let day = match heard.repeat {
+                    Repeat::Once => say::near_day(at.day(), now.day()),
+                    repeat => say::repeats(repeat, at.day(), date),
+                };
+                format!("{day}, {}", clock(at.minute()))
+            }
+            (_, Some(heard)) => match (heard.passed.or(heard.when()), heard.day) {
+                (Some(gone), _) => format!("{} has passed", soon(gone, now)),
+                (_, Some(day)) => format!("{}, no time yet", say::near_day(day, now.day())),
+                _ => "No time in this one".into(),
+            },
+            _ if found.text.is_empty() => "No text in this one".into(),
+            _ => "No time in this one".into(),
+        };
+        let ui = self.ui();
+        let card = Snap::get(&ui);
+        card.set_name(found.name.as_str().into());
+        card.set_line(line.into());
+        card.set_has_time(when.is_some());
+        card.set_has_text(!found.text.is_empty());
+        card.set_copied(false);
+        ui.set_menu(false);
+        ui.set_mode(Mode::Snapped);
+    }
+
+    /// Saves it right away if there was a time. If not, she asks for one.
+    fn remind_snap(&self) {
+        let now = self.computer.now();
+        let draft = self.snapped.borrow().as_ref().and_then(|found| {
+            let heard = found.time.as_ref()?;
+            let due = heard.when().filter(|at| *at > now)?;
+            let (name, note) = (found.name.clone(), note_from(found));
+            Some(Draft { name, note, due, repeat: heard.repeat, date: heard.date })
+        });
+        match draft {
+            Some(draft) => self.add_snap(&draft, now),
+            None => self.edit_snap(),
+        }
+    }
+
+    fn add_snap(&self, draft: &Draft, now: Moment) {
+        if let Some(id) = self.saved(self.store.add(draft)) {
+            self.say(&draft.name, &soon(draft.due, now), Undo::Snap(id));
+        }
+    }
+
+    fn edit_snap(&self) {
+        let now = self.computer.now();
+        let snapped = self.snapped.borrow().clone();
+        let Some(found) = snapped else { return self.card_over() };
+        let (at, repeat, date) = match &found.time {
+            Some(heard) => {
+                let at = heard.when().filter(|at| *at > now).unwrap_or_else(|| heard.suggest(now)[0]);
+                (at, heard.repeat, heard.date)
+            }
+            None => (next_hour(now), Repeat::Once, None),
+        };
+        let pick = Pick { snapped: true, ..Pick::new(None, &found.name, at, repeat, date) };
+        self.start_pick(pick, &note_from(&found), false);
+    }
+
+    fn copy_snap(&self) {
+        if let Some(found) = self.snapped.borrow().as_ref() {
+            self.computer.copy(&found.text);
+            Snap::get(&self.ui()).set_copied(true);
+        }
+    }
+}
+
+/// The text of a snap, to keep with the reminder. Not if it says the same as the name.
+fn note_from(found: &Found) -> String {
+    let text = found.text.replace('\t', "   ");
+    if text == found.name { String::new() } else { text.chars().take(LONGEST_NOTE).collect() }
 }
 
 impl Pick {
@@ -945,6 +1074,7 @@ impl Pick {
         Pick {
             id,
             snoozing: false,
+            snapped: false,
             old_name: name.into(),
             at,
             repeat,

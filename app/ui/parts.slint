@@ -35,9 +35,11 @@ export component Button {
     in property <bool> main;
     in property <bool> off; // shown, but does nothing yet
     in property <bool> link; // only green text
+    in property <bool> good; // green text on a plain button, like "Copied"
     in property <string> icon; // sits after the text
     in property <length> radius: 10px;
     in property <length> pad: 14px;
+    out property <bool> has-hover: area.has-hover;
     callback clicked();
     height: 36px;
     min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px);
@@ -54,7 +56,7 @@ export component Button {
         x: icon == "" ? 0px : pad;
         width: icon == "" ? parent.width : self.preferred-width;
         text: root.text;
-        color: off ? Look.muted : link ? Look.accent-text : main ? Look.on-accent : Look.text;
+        color: off ? Look.muted : link || good ? Look.accent-text : main ? Look.on-accent : Look.text;
         font-size: 14px;
         font-weight: 500;
         horizontal-alignment: center;
@@ -291,6 +293,10 @@ export component Box inherits Rectangle {
 export component Tool {
     in property <string> text;
     in property <string> icon;
+    in property <bool> off; // not built yet
+    callback clicked();
+    Rectangle { border-radius: 10px; background: off ? transparent : area.pressed ? Look.chip : area.has-hover ? Look.button : transparent; }
+    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
     Icon { x: (parent.width - self.width) / 2; y: 6px; commands: icon; }
     Text {
         y: 31px;

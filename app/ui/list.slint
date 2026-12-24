@@ -1,7 +1,7 @@
 // The open panel: quick add, the list and the tools.
 import { Look } from "look.slint";
 import { Box, Button, Chip, Drawings, Icon, Ring, Spot, Tool, Typing } from "parts.slint";
-import { Heard, Item, Reminders } from "data.slint";
+import { Heard, Item, Reminders, Snap } from "data.slint";
 
 // A time like 3:00 PM, with a smaller PM.
 export component Time inherits Rectangle {
@@ -239,11 +239,10 @@ export component ListScreen inherits Rectangle {
         Text { x: 44px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     }
 
-    // The five tools, greyed out until each one is built.
+    // The five tools. The ones that aren't built yet are greyed out.
     Rectangle { x: 0px; y: full-h - 67px; width: parent.width; height: 1px; background: Look.line; }
     Rectangle {
         x: 10px; y: full-h - 60px; width: parent.width - 20px; height: 52px;
-        opacity: 0.45;
         for tool[i] in [
             { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
             { text: "Convert", icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
@@ -256,6 +255,9 @@ export component ListScreen inherits Rectangle {
             height: 52px;
             text: tool.text;
             icon: tool.icon;
+            off: i > 0;
+            opacity: self.off ? 0.45 : 1;
+            clicked => { Snap.start(); }
         }
     }
 }

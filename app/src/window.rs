@@ -4,11 +4,13 @@
 //! picture on the screen as a "layered" window: every pixel keeps its own transparency, and a
 //! click on a fully see-through pixel goes to the app behind it.
 
+use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{copy, paste};
 use crate::computer::{Alarm, Laptop, folder, say_sorry, wide};
 use crate::picture::Picture;
+use crate::reader::{Words, ask};
 use crate::reminders::{Computer as _, Desk};
-use crate::{Look, Settings, TaDock};
+use crate::{Look, Mode, Settings, Snap, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
@@ -17,13 +19,14 @@ use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use tadock_core::Moment;
 use tadock_core::store::{Opened, Store};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
 };
-use windows_sys::Win32::Graphics::Dwm::DwmFlush;
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -40,10 +43,15 @@ const FULL_SCREEN: u32 = WM_APP + 1;
 /// While an app may be full screen, look again this often. At any other time this timer is off.
 const LOOK_AGAIN: u32 = 1000;
 const LOOK_AGAIN_TIMER: usize = 1;
+/// Someone clicked Snap.
+const START_SNAP: u32 = WM_APP + 3;
+/// Windows is done reading the text in a snap.
+const READ_DONE: u32 = WM_APP + 4;
 /// Windows sends this when the mouse leaves the window.
 const WM_MOUSELEAVE: u32 = 0x02A3;
-/// Ctrl + Alt + Q opens TaDock from anywhere.
+/// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
 const SHORTCUT: i32 = 1;
+const SNAP_SHORTCUT: i32 = 2;
 /// How far the mouse has to move before a click on the cat becomes a slide.
 const SLIDE_AFTER: f32 = 6.0;
 /// Space kept between TaDock and the sides of the screen.
@@ -105,6 +113,14 @@ struct Notch {
     grab: Cell<Option<Grab>>,
     mouse_inside: Cell<bool>,
     in_use: Cell<bool>,
+    /// The frozen screen, while a box is being dragged on it.
+    aim: RefCell<Option<Rc<Aim>>>,
+    /// She steps aside while the mouse draws the box.
+    dragging: Cell<bool>,
+    /// The words in the last snap, once they are read.
+    words: RefCell<Option<Receiver<Words>>>,
+    /// A snap was asked for, so she shows even over a full screen app.
+    asked: Cell<bool>,
     /// Out of the way of a full screen app.
     hidden: Cell<bool>,
     /// "Hide for 1 hour": until when.
@@ -164,6 +180,10 @@ pub fn run() {
         grab: Cell::new(None),
         mouse_inside: Cell::new(false),
         in_use: Cell::new(false),
+        aim: RefCell::new(None),
+        dragging: Cell::new(false),
+        words: RefCell::new(None),
+        asked: Cell::new(false),
         hidden: Cell::new(false),
         away: Cell::new(None),
         app_before: Cell::new(null_mut()),
@@ -179,8 +199,12 @@ pub fn run() {
     unsafe {
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
         let keys = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+        let settings = notch.ui.global::<Settings>();
         if RegisterHotKey(notch.hwnd, SHORTCUT, keys, b'Q' as u32) == 0 {
-            notch.ui.global::<Settings>().set_shortcut("Used by another app".into());
+            settings.set_shortcut("Used by another app".into());
+        }
+        if RegisterHotKey(notch.hwnd, SNAP_SHORTCUT, keys, b'W' as u32) == 0 {
+            settings.set_snap_shortcut("Used by another app".into());
         }
     }
     match opened {
@@ -249,8 +273,18 @@ fn make_window() -> HWND {
             null(),
         );
         assert!(!hwnd.is_null(), "Windows could not make the window");
+        no_fading(hwnd);
         hwnd
     }
+}
+
+/// Showing and hiding happens at once. A snap has to be sure that she is out of the picture.
+pub fn no_fading(hwnd: HWND) {
+    let yes: i32 = 1;
+    let size = size_of::<i32>() as u32;
+    unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED as u32, (&raw const yes).cast(), size)
+    };
 }
 
 impl Notch {
@@ -277,6 +311,14 @@ impl Notch {
         }));
         self.ui.on_quit(with(|n| unsafe {
             DestroyWindow(n.hwnd);
+        }));
+        // Both of these change windows, so they wait until this click is over.
+        let snap = self.ui.global::<Snap>();
+        snap.on_start(with(|n| unsafe {
+            PostMessageW(n.hwnd, START_SNAP, 0, 0);
+        }));
+        snap.on_cancel(with(|n| unsafe {
+            PostMessageW(n.hwnd, AIM, aim::STOPPED, 0);
         }));
     }
 
@@ -466,6 +508,12 @@ impl Notch {
 
     /// Opening takes the keyboard. Closing gives it back to the app that had it.
     fn follow_mode(&self) {
+        if self.asked.get() && self.ui.get_small() {
+            self.asked.set(false); // the snap is over
+            if self.hidden.get() {
+                self.show_or_hide();
+            }
+        }
         let in_use = self.ui.get_takes_keys() || self.ui.get_menu();
         if in_use == self.in_use.replace(in_use) {
             return;
@@ -508,6 +556,9 @@ impl Notch {
             if front.is_null() {
                 return self.hidden.get(); // in between two apps, so nothing changes
             }
+            if self.aim.borrow().as_ref().is_some_and(|aim| aim.window() == front) {
+                return self.hidden.get(); // that's only the frozen screen
+            }
             let main = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
             if front == self.hwnd || MonitorFromWindow(front, MONITOR_DEFAULTTONULL) != main {
                 return false;
@@ -528,7 +579,8 @@ impl Notch {
 
     /// Hides for a full screen app, or for an hour. Comes back on top after it.
     fn show_or_hide(&self) {
-        let hide = self.hidden.get() || self.away.get().is_some();
+        let hide =
+            (self.hidden.get() && !self.asked.get()) || self.away.get().is_some() || self.dragging.get();
         self.ui.set_hidden(hide);
         if !hide {
             self.desk.show_cards();
@@ -540,6 +592,84 @@ impl Notch {
                 ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
                 SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, same);
+            }
+        }
+    }
+
+    /// Freezes the screen, so a box can be dragged on it. Asked for again, it stops.
+    fn start_snap(&self) {
+        if self.stop_snap() {
+            return;
+        }
+        self.words.take(); // the one before may still be read, but it's too late now
+        self.come_back();
+        let front = unsafe { GetForegroundWindow() };
+        let before = if front == self.hwnd { self.app_before.get() } else { front };
+        if !self.ui.get_small() {
+            self.ui.invoke_fold();
+        }
+        // Two frames after hiding, she is out of the picture. The sleep is for computers that don't wait.
+        let hid = Instant::now();
+        unsafe {
+            ShowWindow(self.hwnd, SW_HIDE);
+            DwmFlush();
+            DwmFlush();
+        }
+        std::thread::sleep(Duration::from_millis(40).saturating_sub(hid.elapsed()));
+        if let Some(aim) = Aim::open(self.hwnd, before, self.scale.get()) {
+            self.aim.replace(Some(aim));
+            self.asked.set(true);
+            self.ui.global::<Snap>().set_reading(false);
+            self.ui.set_menu(false);
+            self.ui.set_mode(Mode::Aim);
+        }
+        self.show_or_hide();
+    }
+
+    /// Esc, Cancel, or another app came up. True if a box was being dragged.
+    fn stop_snap(&self) -> bool {
+        let Some(aim) = self.aim.take() else { return false };
+        aim.close();
+        self.dragging.set(false);
+        self.desk.card_over();
+        self.show_or_hide();
+        true
+    }
+
+    /// The box is done. Lets Windows read what's in it, while TaDock goes on.
+    fn read_snap(&self) {
+        let Some(aim) = self.aim.take() else { return };
+        let shot = aim.shot();
+        aim.close();
+        self.dragging.set(false);
+        self.show_or_hide();
+        let Some(shot) = shot else { return self.desk.card_over() };
+        self.ui.global::<Snap>().set_reading(true);
+        let (send, words) = channel();
+        self.words.replace(Some(words));
+        let window = self.hwnd as usize;
+        std::thread::spawn(move || {
+            let _ = send.send(ask(&shot));
+            unsafe { PostMessageW(window as HWND, READ_DONE, 0, 0) };
+        });
+    }
+
+    fn read_done(&self) {
+        // Nothing here yet means that this was an older snap.
+        let words = self.words.borrow().as_ref().and_then(|words| words.try_recv().ok());
+        let Some(words) = words else { return };
+        self.words.take();
+        if self.ui.get_mode() != Mode::Aim {
+            return; // closed in the meantime
+        }
+        match words {
+            Some(words) => self.desk.snap(&words),
+            None => {
+                self.desk.card_over();
+                say_sorry(
+                    "Windows couldn't read that.\n\nIf this keeps happening, open Settings, Time & language, \
+                     Language & region, and add English. That is what Windows reads text with.",
+                );
             }
         }
     }
@@ -620,6 +750,15 @@ impl Notch {
                 let left = message == WM_LBUTTONDOWN;
                 let position = self.spot(l);
                 self.send(WindowEvent::PointerMoved { position });
+                // The box can also start on her, in case she sits on top of the thing to snap.
+                if self.aim.borrow().is_some() && !self.ui.get_on_link() {
+                    if left {
+                        self.aim.borrow().as_ref().inspect(|aim| aim.start());
+                    } else {
+                        self.stop_snap();
+                    }
+                    return Some(0);
+                }
                 if left {
                     unsafe { SetCapture(self.hwnd) };
                     if self.ui.get_on_cat() || self.ui.get_small() {
@@ -663,7 +802,11 @@ impl Notch {
                 });
             }
             WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
-                let shape = if self.ui.get_on_text() { IDC_IBEAM } else { IDC_ARROW };
+                let shape = match self.aim.borrow().is_some() && !self.ui.get_on_link() {
+                    true => IDC_CROSS,
+                    false if self.ui.get_on_text() => IDC_IBEAM,
+                    false => IDC_ARROW,
+                };
                 unsafe { SetCursor(LoadCursorW(null_mut(), shape)) };
                 return Some(1);
             }
@@ -723,6 +866,19 @@ impl Notch {
                     self.ui.invoke_open();
                 }
             }
+            WM_HOTKEY if w == SNAP_SHORTCUT as usize => self.start_snap(),
+            START_SNAP => self.start_snap(),
+            READ_DONE => self.read_done(),
+            AIM if self.aim.borrow().is_some() => match w {
+                aim::STARTED | aim::TOO_SMALL => {
+                    self.dragging.set(w == aim::STARTED);
+                    self.show_or_hide();
+                }
+                aim::DONE => self.read_snap(),
+                _ => {
+                    self.stop_snap();
+                }
+            },
             // The laptop woke up, or someone changed the clock or the time zone.
             WM_TIMECHANGE => self.time_to_look(),
             WM_POWERBROADCAST if w as u32 == PBT_APMRESUMEAUTOMATIC => self.time_to_look(),
@@ -803,7 +959,7 @@ fn message_named(name: &str) -> u32 {
     unsafe { RegisterWindowMessageW(wide(name).as_ptr()) }
 }
 
-fn our_window() -> HWND {
+pub fn our_window() -> HWND {
     NOTCH.with(|n| n.get().map_or(null_mut(), |n| n.hwnd))
 }
 
