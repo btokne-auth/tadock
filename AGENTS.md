@@ -5,7 +5,7 @@ A very light Windows desktop widget that turns screenshots into reminders, conve
 
 ## Stack
 - Language: Rust
-- UI: Slint, drawn without the graphics card, inside our own see-through window (Tauri 2 only if the D2 test fails)
+- UI: Slint, drawn without the graphics card, inside our own see-through window
 - Database: SQLite, on the laptop
 - OCR: Windows' built-in OCR, Tesseract as backup (starts in D5)
 - Hosting: none, the app works offline
@@ -48,8 +48,8 @@ cargo test -p tadock-core
 | Pau | Everything: planning, testing and final decisions |
 
 ## Status
-- **Done:** D1, repo and docs; D3, look F locked and `DESIGN.md` written
-- **In progress:** D2, the empty notch. Built, waiting for Pau's test on her laptop. D4, reminders: the logic is done, the screens come after the D2 test
+- **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (3.2 MB of memory, 0.0% CPU asleep); D3, look F locked and `DESIGN.md` written
+- **In progress:** D4, reminders. The logic is done, the screens are next. Also waiting for Pau to check that TaDock stays on top of maximized windows
 - **Pending:** D5 to D10 (see `docs/scope.md`)
 
 ## Project rules

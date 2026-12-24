@@ -33,6 +33,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const NAME: &str = "TaDock";
 /// Windows sends this when another app goes full screen, or leaves it.
 const FULL_SCREEN: u32 = WM_APP + 1;
+/// While an app may be full screen, look again this often. At any other time this timer is off.
+const LOOK_AGAIN: u32 = 1000;
+const LOOK_AGAIN_TIMER: usize = 1;
 /// Windows sends this when the mouse leaves the window.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// How far the mouse has to move before a click on the cat becomes a slide.
@@ -93,6 +96,8 @@ struct Notch {
     grab: Cell<Option<Grab>>,
     mouse_inside: Cell<bool>,
     in_use: Cell<bool>,
+    /// Out of the way of a full screen app.
+    hidden: Cell<bool>,
     /// The app that was in use before TaDock opened, to go back to it after.
     app_before: Cell<HWND>,
     first_half: Cell<Option<u16>>,
@@ -144,6 +149,7 @@ pub fn run() {
         grab: Cell::new(None),
         mouse_inside: Cell::new(false),
         in_use: Cell::new(false),
+        hidden: Cell::new(false),
         app_before: Cell::new(null_mut()),
         first_half: Cell::new(None),
         nap: RefCell::default(),
@@ -454,6 +460,48 @@ impl Notch {
         }
     }
 
+    /// True if the app in front really uses the whole main screen, like a video, a game or a slideshow.
+    ///
+    /// Windows' word alone isn't enough. If the taskbar hides by itself, a browser that is only
+    /// maximized also counts as full screen for a moment. But a maximized window still has its frame.
+    fn covered(&self) -> bool {
+        unsafe {
+            let front = GetForegroundWindow();
+            if front.is_null() {
+                return self.hidden.get(); // in between two apps, so nothing changes
+            }
+            let main = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+            if front == self.hwnd || MonitorFromWindow(front, MONITOR_DEFAULTTONULL) != main {
+                return false;
+            }
+            let style = GetWindowLongW(front, GWL_STYLE) as u32;
+            let framed = style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0;
+            if framed && IsZoomed(front) != 0 {
+                return false;
+            }
+            let mut screen: MONITORINFO = zeroed();
+            screen.cbSize = size_of::<MONITORINFO>() as u32;
+            GetMonitorInfoW(main, &mut screen);
+            let (all, mut app) = (screen.rcMonitor, zeroed::<RECT>());
+            GetWindowRect(front, &mut app);
+            app.left <= all.left && app.top <= all.top && app.right >= all.right && app.bottom >= all.bottom
+        }
+    }
+
+    /// Hides for a full screen app, and comes back on top after it.
+    fn step_aside(&self, hide: bool) {
+        self.hidden.set(hide);
+        unsafe {
+            if hide {
+                ShowWindow(self.hwnd, SW_HIDE);
+            } else {
+                ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, same);
+            }
+        }
+    }
+
     fn send(&self, event: WindowEvent) {
         self.view.dispatch_event(event);
     }
@@ -620,22 +668,25 @@ impl Notch {
                 self.look_around();
                 return None;
             }
-            FULL_SCREEN if w as u32 == ABN_FULLSCREENAPP => unsafe {
-                if l != 0 {
-                    ShowWindow(self.hwnd, SW_HIDE);
-                } else {
-                    ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-                    SetWindowPos(
-                        self.hwnd,
-                        HWND_TOPMOST,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    );
+            FULL_SCREEN if w as u32 == ABN_FULLSCREENAPP => {
+                let maybe = l != 0;
+                unsafe {
+                    if maybe {
+                        SetTimer(self.hwnd, LOOK_AGAIN_TIMER, LOOK_AGAIN, None);
+                    } else {
+                        KillTimer(self.hwnd, LOOK_AGAIN_TIMER);
+                    }
                 }
-            },
+                self.step_aside(maybe && self.covered());
+            }
+            // Windows only speaks up once. This catches a maximized app that goes full screen after
+            // that, or leaves it.
+            WM_TIMER if w == LOOK_AGAIN_TIMER => {
+                let covered = self.covered();
+                if covered != self.hidden.get() {
+                    self.step_aside(covered);
+                }
+            }
             WM_CLOSE => unsafe {
                 DestroyWindow(self.hwnd);
             },

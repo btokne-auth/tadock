@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked. The empty notch (D2) is built and waits for Pau's test on her laptop.
+Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. Next: the reminder screens (D4).
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -91,36 +91,36 @@ Other ideas, not ordered: clean paste, work modes, focus timer, keep awake, lapt
 - Screenshots and reminders stay on the laptop
 - If a company blocks apps its IT hasn't approved, the app needs IT's okay. It does not work around the block.
 
-Targets, to be measured on Pau's laptop in D2:
+Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the empty notch:
 
-| | Target |
-|---|---|
-| Memory while resting | under 30 MB |
-| Memory with the window open | under 100 MB |
-| Installer | under 20 MB |
-| CPU when idle | about 0% |
+| | Target | Measured |
+|---|---|---|
+| Memory while resting | under 30 MB | 1.7 MB, on GitHub's Windows computer |
+| Memory with the window open | under 100 MB | 3.2 MB |
+| Installer | under 20 MB | no installer yet, the app is 6.3 MB |
+| CPU when idle | about 0% | 0.0% |
 
 ## Stack
 | Part | Choice | Status |
 |---|---|---|
 | Language | Rust | Decided |
-| UI | Slint, a notch at the top of the screen, drawn without the graphics card | Decided; Tauri 2 only if the D2 test fails |
-| Window | Our own see-through window that Slint draws into, with no extra window library | Built in D2, waiting for the test on a real laptop |
-| Storage | SQLite, on the laptop | Proposed |
+| UI | Slint, a notch at the top of the screen, drawn without the graphics card | Decided |
+| Window | Our own see-through window that Slint draws into, with no extra window library | Works on Pau's laptop |
+| Storage | SQLite, on the laptop | Decided, built in D4 |
 | Text reading (OCR) | Windows' built-in OCR, Tesseract as backup | Tested in D5 |
-| Date reading | Our own English and Taglish rules | Proposed |
+| Date reading | Our own English and Taglish rules (`core/tests/phrases.md`) | Decided, built in D4 |
 
 The app's logic goes in its own Rust core, separate from the UI, so the UI can be swapped and Android can reuse it.
 
-**Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock's own number comes from the D2 test. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
+**Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock itself uses 3.2 MB on Pau's laptop. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
 
 **Credit:** Slint's free licence asks for a visible credit, so Settings says "Made with Slint". Check the exact wording before any public release.
 
 ## Risks to test first
 - **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer). Filipino support is unconfirmed.
-- **Memory:** the targets above are goals, not measured results.
-- **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. It worked in a Windows-like test setup, so Pau's laptop is the real test.
-- **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. Check on Pau's laptop in D2.
+- **Memory:** fine so far, but that is the empty notch. Check again after each stage.
+- **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
+- **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
 - **Drag and drop:** our own window can ask Windows for dropped files directly. Build and test it in D8. Dragging files out is moved to later.
 - **Office conversions:** they depend on the Word or Excel version on the laptop.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
@@ -187,7 +187,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 
 - Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The pill with the next reminder shows when that reminder is within the hour, or when the mouse is on the cat
 - Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
-- Full screen: TaDock hides while an app is full screen, like a video or a slideshow. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
+- Full screen: TaDock hides while an app uses the whole screen, like a video, a game or a slideshow. A window that is only maximized doesn't count, so she always stays on top of it. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
 - Right-click the cat: Hide for 1 hour, Settings, Quit. While hidden, reminders wait quietly and show when it's back (proposed)
 - Colours: light and dark. The panel is solid, and the cat has a thin light edge so she still shows on dark windows
 - Keyboard: opening TaDock takes the keyboard, and closing it gives the keyboard back to the app that had it. Pointing at the cat never takes it
