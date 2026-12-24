@@ -9,6 +9,7 @@ slint::include_modules!();
 mod convert;
 #[path = "../src/drawer.rs"]
 mod drawer;
+mod pretend;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
@@ -18,109 +19,21 @@ mod rows;
 #[allow(dead_code)]
 mod shelf;
 
+use pretend::{Paper, Pretend, made, newest_view, pass, words};
 use shelf::Load;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
-use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{Image, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
-use std::path::{Path, PathBuf};
-use std::{cell::Cell, rc::Rc, time::Duration};
-use tadock_core::convert::{Kind, Way};
+use slint::platform::software_renderer::PremultipliedRgbaColor;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{Image, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer};
+use std::path::PathBuf;
+use std::{cell::Cell, rc::Rc};
 use tadock_core::resize::resize;
-use tadock_core::snap::Piece;
 use tadock_core::store::{Draft, Store};
 use tadock_core::{Moment, read};
-
-thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
-thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
-
-struct Paper;
-impl Platform for Paper {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        let view = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        VIEW.set(Some(view.clone()));
-        Ok(view)
-    }
-    // The clock only moves when we say so, which lets us stop halfway through an animation.
-    fn duration_since_start(&self) -> Duration {
-        Duration::from_millis(CLOCK.get())
-    }
-}
-
-/// What is in every text file here.
-const NOTES: &str = "Site visit, Dec 22\n\nMeet at the front gate at 8. Bring an ID and the list of rooms. The guard \
-    keeps the keys until we're back.\n\nRooms: 201, 204 and the storage room beside the stairs.";
-
-/// A computer with its own time.
-#[derive(Clone)]
-struct Pretend(Rc<Cell<Moment>>);
-impl reminders::Computer for Pretend {
-    fn now(&self) -> Moment {
-        self.0.get()
-    }
-    fn sound(&self) {
-        println!("(sound)");
-    }
-    fn copy(&self, text: &str) -> bool {
-        println!("(copied) {text}");
-        true
-    }
-    fn clipboard(&self) -> Option<String> {
-        Some("submit the report to Ana. thank you!".into())
-    }
-    fn start_with_windows(&self, _on: bool) {}
-    fn dark(&self) -> bool {
-        false
-    }
-    fn trouble(&self, why: &str) {
-        panic!("{why}");
-    }
-    fn idle(&self) -> Duration {
-        Duration::ZERO
-    }
-    fn pin_again(&self) {}
-    fn choose(&self, _for_shelf: bool) {}
-    fn has(&self, _way: Way) -> bool {
-        true
-    }
-    fn convert(&self, _number: u32, _files: &[PathBuf], _to: Kind, _wait: u32) {}
-    fn stop_converting(&self) {}
-    fn open(&self, _path: &Path) {}
-    fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
-        Ok(())
-    }
-    fn open_link(&self, _address: &str) {}
-    fn copy_file(&self, _path: &Path) -> bool {
-        true
-    }
-    fn there(&self, path: &Path) -> bool {
-        !path.ends_with("Old invoice.pdf")
-    }
-    fn size(&self, _path: &Path) -> u64 {
-        0
-    }
-    fn save_snap(&self, name: &str) -> Option<PathBuf> {
-        Some(format!("{name}.png").into())
-    }
-    fn save_picture(&self, name: &str, _bytes: &[u8]) -> Option<PathBuf> {
-        Some(name.into())
-    }
-    fn text_in(&self, _path: &Path) -> Result<String, &'static str> {
-        Ok(NOTES.into())
-    }
-    fn clean_up(&self, _except: &[PathBuf]) {}
-}
-
-fn pass(ms: u64) {
-    for _ in 0..ms.div_ceil(16) {
-        CLOCK.set(CLOCK.get() + 16);
-        slint::platform::update_timers_and_animations();
-    }
-}
 
 fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     let ui = TaDock::new().unwrap();
-    let view = VIEW.take().unwrap();
+    let view = newest_view();
     ui.show().unwrap();
     let _ = std::fs::remove_dir_all("pictures");
     std::fs::create_dir_all("pictures").unwrap();
@@ -142,7 +55,9 @@ fn main() {
     for line in ["call the supplier 3pm", "send the invoice 3pm"] {
         store.tick(add(&store, line), time.get()).unwrap();
     }
-    let desk = reminders::Desk::new(&ui, store, Rc::new(Pretend(time.clone())));
+    let clipboard = "submit the report to Ana. thank you!";
+    let computer = Pretend { time: time.clone(), clipboard, dark: false };
+    let desk = reminders::Desk::new(&ui, store, Rc::new(computer));
     desk.check("While your laptop was off");
 
     let count = Cell::new(1);
@@ -448,7 +363,6 @@ fn main() {
     ui.global::<Convert>().invoke_start();
     desk.converted(1, convert::News::Part(0.62));
     snap("converting");
-    let made = |name: &str, count| convert::News::Made { path: name.into(), count, beside: true };
     desk.converted(1, made("Report.pdf", 1));
     pass(800);
     snap("converted");
@@ -602,7 +516,7 @@ fn main() {
         [("pinned", 1.0, false), ("pinned, dark", 1.0, true), ("pinned, made smaller", 0.6, false)]
     {
         let pin = Pinned::new().unwrap();
-        let view = VIEW.take().unwrap();
+        let view = newest_view();
         pin.show().unwrap();
         pin.global::<Look>().set_dark(dark);
         let new = |side: u32| (side as f32 * size) as u32;
@@ -623,15 +537,6 @@ fn main() {
         let name = format!("{:02} {name}", count.replace(count.get() + 1));
         save(&name, &on_wallpaper(&page, w, h, dark));
     }
-}
-
-/// Lines the way they are read from a screenshot.
-fn words(lines: &[&str]) -> Vec<Vec<Piece>> {
-    let place = |(i, line): (usize, &&str)| {
-        let (y, w) = (i as f32 * 20.0, line.len() as f32 * 8.0);
-        vec![Piece { text: line.to_string(), x: 0.0, y, w, h: 16.0 }]
-    };
-    lines.iter().enumerate().map(place).collect()
 }
 
 /// A spot counted from the top left of the panel's column.

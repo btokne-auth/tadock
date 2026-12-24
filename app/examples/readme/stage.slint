@@ -1,0 +1,233 @@
+// What is around TaDock in the moving pictures of README.md: a simple desktop with another app behind her,
+// and the mouse and the keys in front of her.
+import "../../fonts/Geist-Regular.ttf";
+import "../../fonts/Geist-Medium.ttf";
+import "../../fonts/Geist-SemiBold.ttf";
+import { Look } from "../../ui/look.slint";
+import { Sheet } from "../../ui/convert.slint";
+import { CatHead, CatPaws, Mood } from "../../ui/cat.slint";
+
+export { Look, Mood }
+
+export enum Place { nothing, chat, folder, mail, page }
+export struct Says { who: string, text: string, mine: bool }
+
+global Shade {
+    out property <color> desk: Look.dark ? #1d2a31 : #c9d6da;
+    out property <color> app: Look.dark ? #15181a : #ffffff;
+    out property <color> edge: Look.dark ? #ffffff24 : #1b1c1e1f;
+    out property <color> bubble: Look.dark ? #2a2e31 : #eceef0;
+    out property <color> picked: Look.dark ? #55cfa638 : #0b7a5b24;
+    out property <color> marked: Look.dark ? #1f5f4d : #b9e0d3;
+}
+
+component Words inherits Text {
+    color: Look.text;
+    font-size: 15px;
+    vertical-alignment: center;
+}
+
+// A window of another app.
+component App inherits Rectangle {
+    in property <string> title;
+    border-radius: 12px;
+    background: Shade.app;
+    border-width: 1px;
+    border-color: Shade.edge;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-blur: 22px;
+    drop-shadow-color: #0000001f;
+    Words { x: 18px; y: 0px; height: 38px; text: title; color: Look.muted; font-size: 13px; font-weight: 500; }
+    for shape[i] in ["M0 5H10", "M.5 .5H9.5V9.5H.5Z", "M0 0L10 10M10 0L0 10"]: Path {
+        x: parent.width - 96px + i * 32px; y: 14px; width: 10px; height: 10px;
+        viewbox-width: 10; viewbox-height: 10;
+        commands: shape; stroke: Look.muted; stroke-width: 1px;
+    }
+    Rectangle { x: 1px; y: 38px; width: parent.width - 2px; height: 1px; background: Shade.edge; }
+    @children
+}
+
+component Bubble inherits Rectangle {
+    in property <string> text;
+    in property <bool> mine;
+    height: 36px;
+    width: label.preferred-width + 28px;
+    border-radius: 18px;
+    background: mine ? Look.accent : Shade.bubble;
+    label := Words { x: 14px; text: root.text; color: mine ? Look.on-accent : Look.text; }
+}
+
+// A field that can be typed or pasted into.
+component Entry inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> cursor;
+    height: 42px;
+    border-radius: 21px;
+    border-width: 1px;
+    border-color: Shade.edge;
+    typed := Words { x: 18px; text: root.text == "" && !cursor ? hint : root.text; color: root.text == "" ? Look.placeholder : Look.text; }
+    if cursor: Rectangle { x: 18px + (root.text == "" ? 0px : typed.preferred-width) + 1px; y: 11px; width: 1px; height: 20px; background: Look.text; }
+}
+
+component Thing inherits Rectangle {
+    in property <string> name;
+    in property <bool> lit;
+    width: 108px; height: 98px;
+    Rectangle { border-radius: 10px; background: lit ? Shade.picked : transparent; }
+    Sheet { x: (parent.width - self.width) / 2; y: 12px; size: 50px; }
+    Words { x: 0px; y: 68px; width: parent.width; height: 20px; text: name; font-size: 13px; horizontal-alignment: center; }
+}
+
+export component Behind inherits Window {
+    in property <Place> place;
+    in property <[Says]> chat;
+    in-out property <string> typed;
+    in property <bool> cursor;
+    in property <bool> marked; // the text in it is selected
+    in property <[string]> files;
+    in property <int> lit: -1;
+    in property <string> attached;
+    default-font-family: "Geist";
+    background: Shade.desk;
+
+    if place == Place.chat: App {
+        x: 90px; y: 112px; width: root.width - 180px; height: root.height - 112px + 14px;
+        title: "Team chat";
+        VerticalLayout {
+            x: 20px; y: 54px; width: parent.width - 40px; height: self.preferred-height;
+            spacing: 14px;
+            for says in chat: Rectangle {
+                height: says.mine ? 36px : 58px;
+                if !says.mine: Words { x: 4px; y: 0px; height: 18px; text: says.who; color: Look.muted; font-size: 13px; }
+                Bubble { x: says.mine ? parent.width - self.width : 0px; y: parent.height - 36px; text: says.text; mine: says.mine; }
+            }
+        }
+        Entry { x: 20px; y: parent.height - 72px; width: parent.width - 40px; text: typed; hint: "Message"; cursor: root.cursor; }
+    }
+    if place == Place.folder: App {
+        x: 90px; y: 150px; width: root.width - 180px; height: root.height - 150px + 14px;
+        title: "Documents";
+        for name[i] in files: Thing { x: 18px + i * 118px; y: 56px; name: name; lit: i == root.lit; }
+    }
+    if place == Place.page: App {
+        x: 40px; y: 76px; width: root.width - 80px; height: root.height - 76px + 14px;
+        title: "Notes";
+        for line[i] in files: Words { x: 22px; y: 54px + i * 30px; height: 30px; text: line; font-weight: i == 0 ? 600 : 400; }
+    }
+    if place == Place.mail: App {
+        x: 90px; y: 112px; width: root.width - 180px; height: root.height - 112px + 14px;
+        title: "New message";
+        property <length> down: 94px;
+        Words { x: 20px; y: 40px; height: 38px; text: "To"; color: Look.muted; }
+        Words { x: 52px; y: 40px; height: 38px; text: "Ana"; }
+        Rectangle { x: 20px; y: 78px; width: parent.width - 40px; height: 1px; background: Shade.edge; }
+        if marked && typed != "": Rectangle { x: 18px; y: down + 1px; width: body.preferred-width + 4px; height: 24px; background: Shade.marked; }
+        body := Words { x: 20px; y: down; height: 26px; text: typed; }
+        if cursor: Rectangle { x: 21px + (typed == "" ? 0px : body.preferred-width); y: down + 3px; width: 1px; height: 20px; background: Look.text; }
+        if attached != "": Rectangle {
+            x: 20px; y: down + 44px; width: name.preferred-width + 62px; height: 46px;
+            border-radius: 10px; border-width: 1px; border-color: Shade.edge;
+            Sheet { x: 12px; y: 9px; size: 28px; }
+            name := Words { x: 44px; text: attached; font-size: 14px; font-weight: 500; }
+        }
+    }
+}
+
+export component Front inherits Window {
+    in property <length> mouse-x;
+    in property <length> mouse-y;
+    in property <bool> down;
+    in property <bool> cross; // while a box is dragged
+    in property <string> file; // what the mouse holds
+    in property <[string]> keys;
+    in property <bool> pressed;
+    in property <float> keys-shown;
+    in property <string> caption;
+    in property <float> caption-shown;
+    default-font-family: "Geist";
+    background: transparent;
+
+    if file != "": Rectangle {
+        x: mouse-x - 26px; y: mouse-y - 30px; width: 40px; height: 50px;
+        opacity: 0.85;
+        Sheet { x: 0px; y: 0px; size: 50px; }
+    }
+    Rectangle {
+        x: mouse-x - 15px; y: mouse-y - 15px; width: 30px; height: 30px;
+        border-radius: 15px;
+        background: #00000030;
+        border-width: 1.5px;
+        border-color: #ffffffb3;
+        opacity: down && !cross ? 1 : 0;
+        animate opacity { duration: 130ms; }
+    }
+    if !cross: Path {
+        x: mouse-x - 1px; y: mouse-y - 1px; width: 17px; height: 25px;
+        viewbox-width: 15; viewbox-height: 22;
+        commands: "M1.5 1.5V17L5.2 13.7L7.8 19.8L10.4 18.7L7.9 12.7H13Z";
+        fill: #ffffff; stroke: #1b1c1e; stroke-width: 1.4px; stroke-line-join: round;
+    }
+    if cross: Path {
+        x: mouse-x - 11px; y: mouse-y - 11px; width: 22px; height: 22px;
+        viewbox-width: 22; viewbox-height: 22;
+        commands: "M11 0V22M0 11H22"; stroke: #ffffff; stroke-width: 1.5px;
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height - 74px; width: row.preferred-width; height: 40px;
+        opacity: keys-shown;
+        row := HorizontalLayout {
+            spacing: 8px;
+            for name in keys: Rectangle {
+                width: label.preferred-width + 30px;
+                Rectangle { x: 0px; y: 3px; height: 37px; border-radius: 9px; background: Look.key-side; }
+                Rectangle {
+                    x: 0px; y: pressed ? 3px : 0px; height: 37px;
+                    border-radius: 9px;
+                    background: pressed ? Look.key-down : Look.key;
+                    animate y, background { duration: 110ms; }
+                    label := Words {
+                        x: 0px; width: parent.width;
+                        text: name; font-weight: 500; horizontal-alignment: center;
+                        color: pressed ? Look.chip-text : Look.text;
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height - 74px; width: later.preferred-width + 40px; height: 40px;
+        border-radius: 20px;
+        background: Look.dark ? #f1f3f4 : #1b1c1e;
+        opacity: caption-shown;
+        later := Words { x: 20px; text: caption; color: Look.dark ? #1b1c1e : #ffffff; font-weight: 500; }
+    }
+}
+
+// Only her, for the table of her moods.
+export component Cat inherits Window {
+    in property <Mood> mood;
+    in property <float> look-x;
+    in property <float> look-y;
+    in property <bool> file;
+    background: transparent;
+    width: 156px;
+    height: 104px;
+    Rectangle {
+        x: 14px; y: 56px; width: 128px; height: 40px;
+        CatHead { x: 22px; y: -46px; width: 84px; mood: root.mood; look-x: root.look-x; look-y: root.look-y; }
+        Rectangle {
+            border-radius: 20px;
+            background: Look.panel;
+            border-width: 1px;
+            border-color: Look.outline;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #00000029;
+        }
+        CatPaws { x: 22px; y: -6px; width: 84px; }
+    }
+    if file: Sheet { x: 114px; y: 62px; size: 36px; }
+}

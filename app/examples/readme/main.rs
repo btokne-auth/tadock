@@ -1,0 +1,469 @@
+//! Makes the pictures for README.md. Everything in them is the real TaDock: a mouse and a keyboard use her
+//! in front of a simple desktop, and one picture is taken every 40 ms.
+//! It needs ffmpeg. Run it with: cargo run --example readme
+//! They are saved in docs/pictures, each one in light and in dark. With a name, it only makes that one.
+
+slint::include_modules!();
+
+#[path = "../../src/convert.rs"]
+#[allow(dead_code)]
+mod convert;
+#[path = "../../src/drawer.rs"]
+mod drawer;
+mod film;
+#[path = "../pretend/mod.rs"]
+mod pretend;
+#[path = "../../src/reminders.rs"]
+#[allow(dead_code)]
+mod reminders;
+#[path = "../../src/rows.rs"]
+mod rows;
+#[path = "../../src/shelf.rs"]
+#[allow(dead_code)]
+mod shelf;
+
+mod stage {
+    slint::slint! {
+        #[edition = "1.19"]
+        export { Behind, Cat, Front, Look, Mood, Place, Says } from "examples/readme/stage.slint";
+    }
+}
+
+use convert::News;
+use film::Film;
+use pretend::{Paper, made, pass, words};
+use shelf::Load;
+use slint::platform::Key;
+use slint::{ModelRc, SharedString, VecModel};
+use stage::{Place, Says};
+use tadock_core::Moment;
+
+/// Makes one picture, in light or in dark.
+type Scene = fn(bool);
+
+/// Without any loss, or the mouse and the shadows leave traces.
+const CLIP: [&str; 8] = ["-c:v", "libwebp_anim", "-lossless", "1", "-compression_level", "6", "-loop", "0"];
+/// Where the mouse is when it has nothing to do.
+const WAITING: (f32, f32) = (620.0, 372.0);
+const LUNCH: [(&str, &str); 3] =
+    [("Ana", "Team lunch bukas 12nn sa Ayala ha"), ("Leo", "Go ako diyan!"), ("", "Sige, noted")];
+
+fn names(names: &[&str]) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from_iter(names.iter().map(|name| (*name).into())))
+}
+
+/// Messages in the chat. The ones without a name are the user's own.
+fn chat(messages: &[(&str, &str)]) -> ModelRc<Says> {
+    let says =
+        |&(who, text): &(&str, &str)| Says { who: who.into(), text: text.into(), mine: who.is_empty() };
+    ModelRc::new(VecModel::from_iter(messages.iter().map(says)))
+}
+
+/// The desktop all the clips happen on.
+fn desktop(place: Place, dark: bool, clipboard: &'static str) -> Film {
+    let film = Film::new((720.0, 432.0), 1.25, dark, clipboard);
+    film.behind.set_place(place);
+    film.mouse_is_at(WAITING.0, WAITING.1);
+    film
+}
+
+impl Film {
+    /// Opens her with a click, and picks one of the tools at the bottom.
+    fn open(&self, tool: Option<usize>) {
+        self.go((self.w / 2.0, 20.0), 640);
+        self.roll(160);
+        self.click();
+        self.roll(480);
+        if let Some(tool) = tool {
+            let y = self.ui.get_canvas_h() - 90.0;
+            self.go(self.on_panel(50.0 + 81.0 * tool as f32, y), 480);
+            self.click();
+            self.roll(560);
+        }
+    }
+
+    /// Pulls the first file of the folder up to her, and lets go on one of the three places.
+    fn pull_up(&self, name: &str, zone: usize) {
+        self.go((164.0, 246.0), 640);
+        self.press(true);
+        self.behind.set_lit(0);
+        self.roll(240);
+        self.front.set_file(name.into());
+        self.load.replace(Some(Load::Files(vec![name.into()])));
+        self.go((330.0 + 30.0 * zone as f32, 52.0), 960);
+        self.roll(240);
+        self.go(self.on_panel(66.0 + 127.0 * zone as f32, 118.0), 440);
+        self.roll(480);
+        self.let_go();
+    }
+
+    /// The mouse goes back to where it started, and she goes back to sleep.
+    fn end(&self) {
+        self.go(WAITING, 640);
+        match self.ui.get_mode() {
+            Mode::Nap | Mode::Rest => {}
+            Mode::Said | Mode::Made => self.ui.invoke_card_over(),
+            _ => self.ui.invoke_fold(),
+        }
+        self.roll(1400);
+        self.cut();
+    }
+}
+
+// The clips
+
+/// A message in a chat becomes a reminder.
+fn snap(dark: bool) {
+    let film = desktop(Place::Chat, dark, "");
+    film.behind.set_chat(chat(&LUNCH));
+    film.start("snap", &CLIP);
+    film.roll(800);
+    film.keys(&["Ctrl", "Alt", "W"], || {
+        film.ui.set_mode(Mode::Aim);
+        film.front.set_cross(true);
+        film.frozen.set(Some([0.0; 4]));
+    });
+    film.go((98.0, 158.0), 640);
+    film.draw_box((408.0, 232.0), 880);
+    film.ui.global::<Snap>().set_reading(true);
+    film.roll(640);
+    film.desk.snap(&words(&["Ana", "Team lunch bukas 12nn sa Ayala ha"]));
+    film.roll(1200);
+    film.go(film.on_panel(324.0, 144.0), 560);
+    film.roll(240);
+    film.click();
+    film.roll(1600);
+    film.end();
+}
+
+/// An address from a chat stays in sight while it's typed in another app.
+fn pin(dark: bool) {
+    const PLACE: [f32; 4] = [98.0, 158.0, 330.0, 74.0];
+    let film = desktop(Place::Chat, dark, "");
+    let messages = chat(&[("Ana", "Room 301, Sample Building, Makati po"), ("Leo", "See you there!")]);
+    film.behind.set_chat(messages.clone());
+    // The same chat without the mouse and without her, to cut the picture from.
+    let screen = desktop(Place::Chat, dark, "");
+    screen.behind.set_chat(messages);
+    film.start("pin", &CLIP);
+    film.roll(600);
+    film.keys(&["Ctrl", "Alt", "W"], || {
+        film.ui.set_mode(Mode::Aim);
+        film.front.set_cross(true);
+        film.frozen.set(Some([0.0; 4]));
+    });
+    film.go((PLACE[0], PLACE[1]), 640);
+    film.draw_box((PLACE[0] + PLACE[2], PLACE[1] + PLACE[3]), 800);
+    film.ui.global::<Snap>().set_reading(true);
+    film.roll(560);
+    film.desk.snap(&words(&["Ana", "Room 301, Sample Building, Makati po"]));
+    film.roll(880);
+    film.go(film.on_panel(42.0, 144.0), 640);
+    film.roll(160);
+    film.click();
+    film.pin(&screen, PLACE);
+    film.ui.invoke_card_over();
+    film.roll(720);
+    film.go((250.0, 172.0), 400);
+    film.press(true);
+    film.pulls_pin.set(true);
+    film.go((470.0, 300.0), 720);
+    film.pulls_pin.set(false);
+    film.press(false);
+    film.roll(320);
+    film.behind.set_place(Place::Mail);
+    film.behind.set_cursor(true);
+    film.go(WAITING, 480);
+    for (i, letter) in "Kita tayo sa Room 301, Sample Building.".chars().enumerate() {
+        film.behind.set_typed(format!("{}{letter}", film.behind.get_typed()).into());
+        film.roll(if i % 3 == 0 { 80 } else { 40 });
+    }
+    film.roll(1400);
+    film.end();
+}
+
+/// Typed today, half in Tagalog. The next day she says when it's time.
+fn remind(dark: bool) {
+    let film = desktop(Place::Chat, dark, "");
+    film.behind.set_chat(chat(&[("Leo", "Pa-submit ng report bukas 3pm, salamat!"), ("", "Okay po")]));
+    film.start("remind", &CLIP);
+    film.roll(600);
+    film.open(None);
+    film.write("pasa report bukas 3pm");
+    film.roll(1000);
+    film.key(Key::Return.into());
+    film.roll(1400);
+    film.go(WAITING, 640);
+    film.ui.invoke_fold();
+    film.roll(1000);
+    // What was planned for today is done by then.
+    film.time.set("2026-12-24 17:45".parse::<Moment>().unwrap());
+    film.done_with(2);
+    film.caption("The next day, 3:00 PM", 1100);
+    film.time.set("2026-12-25 15:00".parse::<Moment>().unwrap());
+    film.desk.check("While your laptop was off");
+    film.roll(1500);
+    film.go(film.on_panel(292.0, 52.0 + 162.0 - 30.0), 640);
+    film.roll(200);
+    film.click();
+    film.roll(1500);
+    film.end();
+}
+
+/// A Word file is pulled up to her, and becomes a PDF.
+fn convert(dark: bool) {
+    let film = desktop(Place::Folder, dark, "");
+    film.behind.set_files(names(&["Report.docx", "Budget.xlsx", "Notes.txt"]));
+    film.start("convert", &CLIP);
+    film.roll(600);
+    film.pull_up("Report.docx", 0);
+    film.roll(1200);
+    film.go(film.on_panel(320.0, 48.0 + 80.0), 560);
+    film.roll(240);
+    film.click();
+    for part in 0..14 {
+        film.desk.converted(1, News::Part(part as f32 / 13.0));
+        film.roll(80);
+    }
+    film.desk.converted(1, made("Report.pdf", 1));
+    film.behind.set_files(names(&["Report.docx", "Report.pdf", "Budget.xlsx", "Notes.txt"]));
+    film.behind.set_lit(1);
+    film.roll(1800);
+    film.end();
+}
+
+/// Text that is used again and again: find it, click it, paste it.
+fn snippets(dark: bool) {
+    let film = desktop(Place::Mail, dark, "");
+    for (name, text) in [
+        ("Office address", "2F Sample Building, 123 Rizal St, Makati City 1200"),
+        ("Follow up", "Hi, just following up on this. Thank you!"),
+        ("Company TIN", "000-123-456-000"),
+        ("Out of office", "Hi! I'm away until Monday, Dec 28."),
+        ("Sign-off", "Best regards,\nPau"),
+        ("Zoom room", "https://example.com/j/123456789"),
+        ("Email", "pau@example.com"),
+    ] {
+        let page = film.ui.global::<Snippets>();
+        page.invoke_add();
+        page.set_name(name.into());
+        page.set_text(text.into());
+        page.invoke_save();
+    }
+    film.ui.invoke_fold();
+    pass(4000);
+    film.behind.set_typed("Hi Ana, here’s our room: ".into());
+    film.behind.set_cursor(true);
+    film.start("snippets", &CLIP);
+    film.roll(600);
+    film.open(Some(2));
+    film.write("zo");
+    film.roll(480);
+    film.go(film.on_panel(120.0, 48.0 + 62.0 + 20.0), 480);
+    film.roll(160);
+    film.click();
+    film.roll(1000);
+    film.go(WAITING, 640);
+    film.keys(&["Ctrl", "V"], || {
+        film.behind.set_typed("Hi Ana, here’s our room: https://example.com/j/123456789".into());
+    });
+    film.end();
+}
+
+/// SHOUTING becomes a normal sentence.
+fn case(dark: bool) {
+    const LOUD: &str = "MINUTES OF THE SALES MEETING";
+    let film = desktop(Place::Mail, dark, LOUD);
+    film.behind.set_typed(LOUD.into());
+    film.behind.set_marked(true);
+    film.start("case", &CLIP);
+    film.roll(600);
+    film.keys(&["Ctrl", "C"], || {});
+    film.open(Some(3));
+    film.roll(400);
+    let cases = film.ui.get_canvas_h() - 56.0 - 67.0 - 28.0;
+    film.go(film.on_panel(48.0 + 77.0 * 2.0, cases), 480);
+    film.roll(160);
+    film.click();
+    film.roll(720);
+    film.go(film.on_panel(372.0, cases), 400);
+    film.click();
+    film.roll(1000);
+    film.go(WAITING, 640);
+    film.keys(&["Ctrl", "V"], || {
+        film.behind.set_marked(false);
+        film.behind.set_cursor(true);
+        film.behind.set_typed("Minutes of the sales meeting".into());
+    });
+    film.end();
+}
+
+/// A file waits on the shelf until another app needs it.
+fn shelf(dark: bool) {
+    let film = desktop(Place::Folder, dark, "");
+    film.behind.set_files(names(&["Report.docx", "Budget.xlsx", "Notes.txt"]));
+    film.start("shelf", &CLIP);
+    film.roll(600);
+    film.pull_up("Report.docx", 2);
+    film.roll(1200);
+    film.go(WAITING, 640);
+    film.ui.invoke_card_over();
+    film.roll(720);
+    film.behind.set_place(Place::Mail);
+    film.behind.set_typed("Hi Ana, here’s the report.".into());
+    film.behind.set_cursor(true);
+    film.roll(640);
+    film.open(Some(4));
+    film.go(film.on_panel(110.0, 48.0 + 62.0 + 20.0), 440);
+    film.roll(160);
+    film.click();
+    film.roll(1000);
+    film.go(WAITING, 640);
+    film.keys(&["Ctrl", "V"], || film.behind.set_attached("Report.docx".into()));
+    film.end();
+}
+
+// The single pictures
+
+/// Only her, on a desktop with nothing else on it.
+fn alone(height: f32, dark: bool) -> Film {
+    let film = Film::new((520.0, height), 2.0, dark, "");
+    film.ui.invoke_open();
+    pass(700);
+    film
+}
+
+fn list(dark: bool) {
+    let film = alone(480.0, dark);
+    for line in ["pasa report bukas 3pm", "timesheet every friday 5pm", "dentist jan 5 9am"] {
+        film.write(line);
+        film.key(Key::Return.into());
+    }
+    pass(4000);
+    film.still("list");
+}
+
+fn time(dark: bool) {
+    let film = alone(480.0, dark);
+    film.write("pasa report bukas 3pm");
+    film.key(Key::Return.into());
+    pass(4000);
+    film.draw();
+    film.mouse_is_at(film.on_panel(120.0, 0.0).0, 48.0 + 62.0 + 56.0 + 40.0 + 22.0);
+    film.click();
+    film.key(Key::Tab.into());
+    film.write("Ana needs the signed copy, too.");
+    film.mouse_is_at(2000.0, 2000.0);
+    film.still("time");
+}
+
+fn due(dark: bool) {
+    let film = alone(240.0, dark);
+    film.done_with(1);
+    film.ui.invoke_fold();
+    pass(1000);
+    film.time.set("2026-12-24 17:30".parse::<Moment>().unwrap());
+    film.desk.check("While your laptop was off");
+    film.still("due");
+}
+
+fn missed(dark: bool) {
+    let film = alone(240.0, dark);
+    film.write("call the supplier 4pm");
+    film.key(Key::Return.into());
+    film.ui.invoke_fold();
+    pass(1000);
+    film.time.set("2026-12-25 08:30".parse::<Moment>().unwrap());
+    film.desk.check("While your laptop was off");
+    film.still("missed");
+}
+
+/// What can become what, before a file was picked.
+fn kinds(dark: bool) {
+    let film = alone(340.0, dark);
+    film.ui.global::<Convert>().invoke_begin();
+    film.ui.invoke_open_convert();
+    film.still("kinds");
+}
+
+fn gif(dark: bool) {
+    let film = alone(340.0, dark);
+    film.ui.invoke_open_convert();
+    film.desk.files_chosen(&["Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "Trip 4.jpg"].map(Into::into));
+    film.still("gif");
+}
+
+/// A link, a sheet and a document on the shelf, with the mouse on one of them.
+fn things(dark: bool) {
+    let film = alone(340.0, dark);
+    film.ui.invoke_fold();
+    let link = Load::Link { address: "https://meet.example.com/abc".into(), name: "Team call".into() };
+    film.time.set("2026-12-20 09:30".parse::<Moment>().unwrap());
+    film.desk.over(&link);
+    film.desk.dropped(&link, 320.0, 50.0);
+    pass(6000);
+    for (day, file) in [("2026-12-22 09:30", "Budget.xlsx"), ("2026-12-24 14:15", "Report.docx")] {
+        film.ui.invoke_fold();
+        pass(1000);
+        film.time.set(day.parse::<Moment>().unwrap());
+        film.desk.files_added(&[file.into()]);
+    }
+    pass(4000);
+    film.draw();
+    film.mouse_is_at(film.on_panel(150.0, 0.0).0, 48.0 + 62.0 + 60.0);
+    film.still("things");
+}
+
+fn text(dark: bool) {
+    let film = alone(340.0, dark);
+    film.ui.invoke_fold();
+    pass(1000);
+    film.desk.files_added(&["Site visit.txt".into()]);
+    pass(1500);
+    film.ui.global::<Shelf>().invoke_open(1);
+    film.still("text");
+}
+
+fn guide(dark: bool) {
+    let film = alone(480.0, dark);
+    film.ui.invoke_open_tour();
+    film.still("guide");
+}
+
+fn settings(dark: bool) {
+    let film = alone(480.0, dark);
+    film.ui.set_mode(Mode::Settings);
+    film.still("settings");
+}
+
+fn main() {
+    slint::platform::set_platform(Box::new(Paper)).unwrap();
+    std::fs::create_dir_all("docs/pictures").unwrap();
+    let only = std::env::args().nth(1);
+    let all: [(&str, Scene); 18] = [
+        ("snap", snap),
+        ("pin", pin),
+        ("remind", remind),
+        ("convert", convert),
+        ("snippets", snippets),
+        ("case", case),
+        ("shelf", shelf),
+        ("list", list),
+        ("time", time),
+        ("due", due),
+        ("missed", missed),
+        ("kinds", kinds),
+        ("gif", gif),
+        ("things", things),
+        ("text", text),
+        ("guide", guide),
+        ("settings", settings),
+        ("cats", film::cats),
+    ];
+    for (name, make) in all {
+        if only.as_ref().is_none_or(|only| only == name) {
+            make(false);
+            make(true);
+        }
+    }
+}

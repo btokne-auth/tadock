@@ -25,6 +25,9 @@ cargo run --example pictures
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
 
+# on any computer with ffmpeg: makes the pictures in README.md again, in about 10 minutes. With a name after --, only that one
+cargo run --example readme
+
 # on any computer: tests the dates, snaps, letter case, converting, reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
 
@@ -66,6 +69,8 @@ cargo run --release --example dragging
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste, also of files.
 - `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows.
+- `app/examples/readme/`: makes the pictures in README.md. A mouse and a keyboard use the real screens in front of a simple desktop (`stage.slint`), and `film.rs` takes the pictures. `app/examples/pretend/` is the computer without Windows that it shares with `pictures.rs`.
+- `docs/pictures/`: those pictures, in light and in dark. When a screen changes, make them again.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
@@ -103,7 +108,7 @@ cargo run --release --example dragging
   - A setting that copies a case as soon as it's picked. Off at first
   - "How to use TaDock" in Settings: a tour in seven topics, one to four short pages each, with a small scene that moves on every page (Pau's idea)
   - Better files: code and titles stay in order, and a wide Excel sheet fits on the page
-- **Pending:** D10 (see `docs/scope.md`)
+- **In progress:** D10. The README is written, with moving pictures of every tool. Still to do: the final check on Pau's laptop
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

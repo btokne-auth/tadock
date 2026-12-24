@@ -1,1 +1,299 @@
-# tadock
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/snap-dark.webp">
+    <img src="docs/pictures/snap-light.webp" width="720" alt="A box is dragged around a chat message about a team lunch. The cat reads it and offers a reminder for tomorrow at 12:00 PM. One click saves it.">
+  </picture>
+</p>
+
+<h1 align="center">TaDock</h1>
+
+<p align="center">
+  A small cat at the top of your screen. She turns screenshots into reminders,<br>
+  converts files, and keeps your files and text within reach.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#how-to-use-her">How to use her</a> ·
+  <a href="#keys">Keys</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#good-to-know">Good to know</a> ·
+  <a href="#for-developers">For developers</a>
+</p>
+
+TaDock is a desktop widget for Windows. The cat naps at the top edge of the
+screen until you need her. Click her, and she opens with your reminders and
+five tools: Snap, Convert, Snippets, Case and Shelf.
+
+* **She reads Taglish.** Type or snap "pasa report bukas 3pm", and the
+  reminder is for tomorrow at 3:00 PM.
+* **She's light.** One file, about 3 MB of memory, and no processor time while
+  she sleeps. [The numbers](#light-on-your-laptop).
+* **She works offline.** There's no account, and nothing leaves your laptop.
+  [What she saves](#privacy).
+* **She's careful.** Nothing is saved, copied or converted before you ask for
+  it. Almost everything can be undone.
+* **She isn't only for developers.** Every screen uses plain words, and a
+  guide with moving pictures is built in.
+
+The name is Taurus and dock together, and it sounds like "ta-da!".
+
+## How to use her
+
+The same steps are in the app. Right-click the cat, press **Settings**, then
+**How to use TaDock**.
+
+### Snap
+
+Press `Ctrl + Alt + W`, or click the cat and press **Snap**. Drag a box around
+anything on your screen. TaDock reads the text in it, and if it says when, the
+reminder is ready, like in the picture at the top of this page.
+
+| Then press | What it does |
+|---|---|
+| **Remind me** | Saves the reminder. If there was no time in the text, she asks for one |
+| **Edit** | Lets you change the name, the note, the day and the time first |
+| **Copy text** | Copies all the text in the box |
+| **Pin** | Leaves the picture on top of your other windows |
+| **Keep** | Puts the picture on your shelf |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pin-dark.webp">
+    <img src="docs/pictures/pin-light.webp" width="720" alt="An address in a chat is snapped and pinned. The picture is dragged aside and stays in sight while the address is typed into a new message.">
+  </picture>
+</p>
+
+A pinned picture goes wherever you drag it. Pull a side or a corner to resize
+it, and press **Unpin** to take it off.
+
+### Reminders
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/remind-dark.webp">
+    <img src="docs/pictures/remind-light.webp" width="720" alt="Pasa report bukas 3pm is typed and added to the list. The next day at 3:00 PM the cat shows the reminder, and Done is pressed.">
+  </picture>
+</p>
+
+Click the cat, type it the way you'd say it, and press `Enter`.
+
+| You type | She sets |
+|---|---|
+| `pasa report bukas 3pm` | Pasa report, tomorrow at 3:00 PM |
+| `call Leo in 20 min` | Call Leo, 20 minutes from now |
+| `laba sa linggo 8am` | Laba, Sunday at 8:00 AM |
+| `timesheet every friday 5pm` | Timesheet, every Friday at 5:00 PM |
+| `dentist jan 5 9am` | Dentist, January 5 at 9:00 AM |
+
+If there's no time in it, she offers two quick ones and a calendar. Click a
+reminder to change its name, note, day or time. Click its ring when it's done.
+
+| Your list | Any day and time |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/list-dark.png"><img src="docs/pictures/list-light.png" width="400" alt="Five reminders, the next one with its time in large numbers"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/time-dark.png"><img src="docs/pictures/time-light.png" width="400" alt="A reminder with its note, a week of days, and a bar for the time with a cat's paw on 3 PM"></picture> |
+
+| When it's time | If your laptop was off |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/due-dark.png"><img src="docs/pictures/due-light.png" width="400" alt="A reminder that is due, with buttons to snooze it and Done"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/missed-dark.png"><img src="docs/pictures/missed-light.png" width="400" alt="Three reminders that were missed while the laptop was off"></picture> |
+
+A reminder never disappears by itself. If you miss one, it waits for you.
+
+### Convert
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/convert-dark.webp">
+    <img src="docs/pictures/convert-light.webp" width="720" alt="A Word file is dragged from a folder up to the cat and let go on Convert. The green button makes a PDF, and it appears next to the original.">
+  </picture>
+</p>
+
+1. Press on a file, keep holding the mouse button, and pull it up to the cat.
+   Let go on **Convert**. You can also open Convert and press **Choose file**.
+2. Pick what it should become.
+3. Press the green button. Nothing starts before that.
+
+The new file goes next to your own, which stays as it is.
+
+| From | To |
+|---|---|
+| Word | PDF \*, TXT, MD |
+| Excel | PDF \*, TXT, MD |
+| PDF | Word \*, PNG, TXT, MD |
+| TXT, MD | PDF, Word |
+| PNG, JPG | PDF, PNG or JPG, GIF, TXT |
+| WEBP, BMP, TIFF, HEIC | PDF, PNG, JPG, TXT |
+| GIF | PNG, one for every picture in it |
+| A few pictures at once | One GIF that moves, or one PDF |
+
+\* The Word or Excel on your laptop does these, so they look right. If it isn't
+there, TaDock says so.
+
+| What can become what | A GIF from a few pictures |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/kinds-dark.png"><img src="docs/pictures/kinds-light.png" width="400" alt="The Convert screen before a file is chosen, with a list of what can become what"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/gif-dark.png"><img src="docs/pictures/gif-light.png" width="400" alt="Four pictures were chosen, with GIF or PDF and how long each picture shows"></picture> |
+
+### Snippets
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/snippets-dark.webp">
+    <img src="docs/pictures/snippets-light.webp" width="720" alt="Two letters are typed to find the snippet called Zoom room. A click copies it, and Ctrl + V pastes the link into a message.">
+  </picture>
+</p>
+
+Save text you use again and again: an address, a meeting link, a greeting. Type
+a few letters to find it, and click it. She copies it and closes, so
+`Ctrl + V` pastes it right where you were.
+
+**Snippets aren't for passwords**, because they're saved as plain text.
+
+### Letter case
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/case-dark.webp">
+    <img src="docs/pictures/case-light.webp" width="720" alt="A line in capital letters is copied, changed to Sentence case, copied and pasted back.">
+  </picture>
+</p>
+
+Copy a text, open **Case**, pick UPPER, lower, Sentence or Title, and press
+**Copy**. In Sentence and Title, links, emails and short forms like PDF or HR
+stay as they are.
+
+### Shelf
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/shelf-dark.webp">
+    <img src="docs/pictures/shelf-light.webp" width="720" alt="A file is dragged up to the cat and let go on Keep. Later it is clicked on the shelf and pasted into a message.">
+  </picture>
+</p>
+
+A place for files, links, text and pictures you'll need later. Pull something
+up to the cat and let go on **Keep**. Click it on the shelf to copy it again,
+then paste it into a folder, an email or a chat.
+
+| Point at one for more | Open a text file right there |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a file, with buttons to copy all of it or add it to the snippets"></picture> |
+
+* The pencil gives a file a new name. That renames the real file.
+* **Remove** only takes it off the shelf. It never deletes your file.
+* Things stay for 7 days. Press **Keep** for what should stay longer.
+
+## What her face says
+
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/asleep-dark.png"><img src="docs/pictures/asleep-light.png" width="130" alt="Asleep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/awake-dark.png"><img src="docs/pictures/awake-light.png" width="130" alt="Awake"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/curious-dark.png"><img src="docs/pictures/curious-light.png" width="130" alt="Curious"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/happy-dark.png"><img src="docs/pictures/happy-light.png" width="130" alt="Happy"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/worried-dark.png"><img src="docs/pictures/worried-light.png" width="130" alt="Worried"></picture> |
+|:---:|:---:|:---:|:---:|:---:|
+| **Asleep**<br>Nothing is due soon | **Awake**<br>She's open, or you missed something | **Curious**<br>You're dragging something to her | **Happy**<br>It's saved, done or copied | **Worried**<br>Something didn't work |
+
+## Keys
+
+| Press | To |
+|---|---|
+| `Ctrl + Alt + Q` | Open or close TaDock |
+| `Ctrl + Alt + W` | Snap |
+| `↑` `↓` | Move through a list |
+| `Enter` | Add a reminder, or copy the row that is lit |
+| `Ctrl + Enter` | Save a snippet, or copy in Case |
+| `Esc` | Go back, or close |
+
+Drag the cat to move her along the top of the screen. Right-click her to hide
+her for an hour, open the settings, or quit.
+
+## Settings
+
+| Settings | How to use TaDock |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings: start with Windows, sound, look, shortcuts, how long the shelf keeps things, and letter case"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture> |
+
+## Install
+
+TaDock needs 64-bit Windows 10 or 11. It's one file, with no setup and no
+administrator rights.
+
+1. Open the [builds](https://github.com/btokne-auth/tadock/actions/workflows/build.yml)
+   and click the newest one with a green tick.
+2. Scroll down to **Artifacts** and download `TaDock.exe`.
+3. Put it in a folder where it can stay, and open it. After that it starts
+   with Windows by itself.
+
+Windows may say that it protected your PC, because TaDock isn't signed. Press
+**More info**, then **Run anyway**. If an office laptop blocks it, ask your IT
+first.
+
+**Update:** right-click the cat, press **Quit TaDock**, and replace the file.
+Your reminders, snippets and shelf stay.
+
+**Remove:** turn off **Start with Windows** in Settings, quit, and delete
+`TaDock.exe`. Everything she saved is in `%LOCALAPPDATA%\TaDock`. Delete that
+folder, too, if you don't need it anymore.
+
+## Light on your laptop
+
+| | |
+|---|---|
+| Memory while she sleeps | about 3 MB |
+| Processor while she sleeps | 0% |
+| The app | one file, about 11 MB |
+
+The memory and the processor were measured on a Windows 11 laptop in December
+2026. She waits for Windows to wake her, so nothing runs in between. Reading
+text and converting files happen in a second copy that closes right after.
+
+## Privacy
+
+TaDock never goes online. There's no account and no tracking. Windows itself
+reads the text in a picture, on your laptop.
+
+Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
+
+| File | What's in it |
+|---|---|
+| `tadock.db` | Reminders, snippets, the shelf and your settings |
+| `tadock-backup.db` | A copy of it, made once a day |
+| `shelf` | Snaps and web pictures you put on the shelf |
+| `hidden.txt` | When she hid behind a full screen app, to find mistakes |
+| `converting.txt` | Why a file couldn't be converted, without its name |
+
+## Good to know
+
+* A file on a web page, like in Google Drive, can't be dragged to another app.
+  Download it first.
+* Windows 11 may show its own bar at the top of the screen while you drag a
+  file. To turn it off, go to Settings > System > Nearby sharing > Drag Tray.
+* She hides behind full screen videos and games. A reminder still plays its
+  sound, and shows when you're back.
+* WEBP and HEIC pictures only work if Windows can open them.
+* The two shortcuts can't be changed yet.
+* She's only for Windows now. Android comes later.
+
+## For developers
+
+TaDock is written in Rust. Slint draws the screens without the graphics card,
+in a see-through window of its own. GitHub tests and builds the app after every
+push, so nothing has to be installed to use it.
+
+```sh
+cargo test -p tadock-core      # the logic: dates, snaps, letter case, converting and saving
+cargo test -p tadock           # clicks and types in every screen
+cargo run --example pictures   # draws every screen into the folder "pictures"
+cargo run --example readme     # makes the pictures on this page, with ffmpeg
+cargo build --release          # on Windows: makes target/release/TaDock.exe
+```
+
+Start with [AGENTS.md](AGENTS.md), which says where everything is and which
+rules the project follows. The look is in [DESIGN.md](DESIGN.md), and the plan
+in [docs/scope.md](docs/scope.md).
+
+## Credits
+
+* Made with [Slint](https://slint.dev), [SQLite](https://sqlite.org) and
+  Microsoft's [windows-rs](https://github.com/microsoft/windows-rs).
+* The font is [Geist](https://vercel.com/font), under the SIL Open Font License
+  in [app/fonts](app/fonts).
+* [Isola](https://github.com/Scriptily/isola-notch) and
+  [Agent Island](https://github.com/1413jean/agent-island) gave ideas. None of
+  their code or pictures are in here.
