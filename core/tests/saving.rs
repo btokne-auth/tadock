@@ -330,6 +330,21 @@ fn a_missing_or_empty_file_comes_back_from_the_backup() {
 }
 
 #[test]
+fn a_file_from_before_snippets_still_opens() {
+    let folder = folder("older");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    drop(store);
+    let older = "DROP TABLE snippets; PRAGMA user_version = 1";
+    rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::Fine, 1));
+    store.add_snippet("Email", "maya@example.com").unwrap();
+    assert_eq!(store.count_snippets("").unwrap(), 1);
+    clean(folder, store);
+}
+
+#[test]
 fn a_file_in_use_is_left_alone() {
     let folder = folder("in-use");
     let (store, _) = Store::open(&folder).unwrap();
@@ -381,4 +396,93 @@ fn thousands_of_them_stay_quick() {
     let asked = start.elapsed();
     println!("5,000 added in {filled:?}, three questions answered in {asked:?}");
     assert!(asked.as_millis() < 500);
+}
+
+fn found(store: &Store, find: &str) -> Vec<String> {
+    store.snippets(find, 0, 50).unwrap().into_iter().map(|s| s.name).collect()
+}
+
+#[test]
+fn snippets() {
+    let store = Store::in_memory().unwrap();
+    let email = store.add_snippet("Email", "maya@example.com").unwrap();
+    let link =
+        store.add_snippet("Call link", "Hi! Here's the link to our call:\nmeet.example.com/team").unwrap();
+    store.add_snippet("  Out of\n office ", "I'm on leave today.").unwrap();
+    // The newest first. The list only shows one line of the text, but all of it is there to copy.
+    assert_eq!(found(&store, ""), ["Out of office", "Call link", "Email"]);
+    assert_eq!(
+        store.snippets("", 1, 1).unwrap()[0].text,
+        "Hi! Here's the link to our call: meet.example.com/team"
+    );
+    assert!(store.snippet(link).unwrap().unwrap().text.contains(":\nmeet"));
+    // A change keeps its place.
+    store.change_snippet(email, "Work email", "maya@work.example").unwrap();
+    assert_eq!(found(&store, ""), ["Out of office", "Call link", "Work email"]);
+    assert_eq!(store.snippet(email).unwrap().unwrap().text, "maya@work.example");
+
+    // Finds by name and text, in any order. Names come first.
+    store.add_snippet("Bank", "100% paid_in full, see the link").unwrap();
+    assert_eq!(found(&store, "link"), ["Call link", "Bank"]);
+    assert_eq!(found(&store, "LINK call"), ["Call link"]);
+    assert_eq!(found(&store, "l"), ["Call link", "Work email", "Bank", "Out of office"]);
+    assert_eq!(found(&store, "100%"), ["Bank"]);
+    assert_eq!((found(&store, "0_p").len(), found(&store, "d_i").len()), (0, 1));
+    assert_eq!((store.count_snippets("link").unwrap(), store.count_snippets(" ").unwrap()), (2, 4));
+
+    // Deleted, but it still shows until there's no more time to undo it.
+    store.delete_snippet(link, true).unwrap();
+    let rows = store.snippets("", 0, 9).unwrap();
+    assert_eq!(rows.iter().map(|s| s.gone).collect::<Vec<_>>(), [false, false, true, false]);
+    store.forget_snippet(email).unwrap(); // only the deleted ones
+    store.delete_snippet(link, false).unwrap();
+    store.forget_snippet(link).unwrap();
+    assert_eq!(store.count_snippets("").unwrap(), 4);
+    store.delete_snippet(link, true).unwrap();
+    store.forget_snippet(link).unwrap();
+    assert_eq!((store.count_snippets("").unwrap(), store.snippet(link).unwrap()), (3, None));
+}
+
+#[test]
+fn a_snippet_without_a_name() {
+    let store = Store::in_memory().unwrap();
+    for (text, name) in [
+        ("Noted po!", "Noted po!"),
+        ("Thank you for\nyour patience today", "Thank you for your…"),
+        ("Good day! I'm following up on this.", "Good day! I'm following…"),
+        ("https://meet.example.com/abcdefgh", "https://meet.example.com…"),
+    ] {
+        store.add_snippet(" ", text).unwrap();
+        assert_eq!(found(&store, "")[0], name);
+    }
+}
+
+#[test]
+fn deleted_snippets_do_not_come_back_later() {
+    let folder = folder("snippets");
+    let (store, _) = Store::open(&folder).unwrap();
+    let id = store.add_snippet("Email", "maya@example.com").unwrap();
+    store.add_snippet("Thank you", "Salamat po!").unwrap();
+    store.delete_snippet(id, true).unwrap();
+    drop(store); // closed before the five seconds were over
+    let (store, _) = Store::open(&folder).unwrap();
+    assert_eq!(found(&store, ""), ["Thank you"]);
+    clean(folder, store);
+}
+
+#[test]
+fn a_thousand_snippets_stay_quick() {
+    let store = Store::in_memory().unwrap();
+    for n in 0..1000 {
+        store
+            .add_snippet(&format!("Reply {n}"), &format!("Good day, this is reply {n}. ").repeat(40))
+            .unwrap();
+    }
+    let start = std::time::Instant::now();
+    assert_eq!(store.count_snippets("reply 99").unwrap(), 19);
+    assert_eq!(found(&store, "reply 99")[0], "Reply 999");
+    assert_eq!(store.snippets("", 995, 5).unwrap().len(), 5);
+    let asked = start.elapsed();
+    println!("1,000 snippets, three questions answered in {asked:?}");
+    assert!(asked.as_millis() < 300);
 }

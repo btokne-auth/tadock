@@ -1,10 +1,10 @@
-//! Keeps reminders, and the ones already finished, in one file on the laptop.
+//! Keeps reminders, the ones already finished, and snippets in one file on the laptop.
 
 use crate::clock::{Day, Moment};
 use crate::reading::past_day;
 use crate::repeat::Repeat;
 use crate::say;
-use rusqlite::{Connection, Error, ErrorCode, OptionalExtension, Row, ffi, params};
+use rusqlite::{Connection, Error, ErrorCode, OptionalExtension, Row, ffi, params, params_from_iter};
 use std::fs;
 use std::path::Path;
 
@@ -83,6 +83,16 @@ pub struct Ticked {
     history: i64,
 }
 
+/// A piece of text to copy again and again.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Snippet {
+    pub id: i64,
+    pub name: String,
+    pub text: String,
+    /// Just deleted, but it can still come back.
+    pub gone: bool,
+}
+
 /// How opening the file went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Opened {
@@ -103,7 +113,8 @@ const DAMAGED: &str = "tadock-damaged.db";
 
 /// The shape of the file. Later versions add steps to the end and never change the old ones,
 /// so a file from any older TaDock still opens.
-const STEPS: &[&str] = &["
+const STEPS: &[&str] = &[
+    "
     CREATE TABLE reminders (
         id      INTEGER PRIMARY KEY AUTOINCREMENT,
         name    TEXT NOT NULL,
@@ -130,10 +141,23 @@ const STEPS: &[&str] = &["
         name  TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT;
-"];
+",
+    "
+    CREATE TABLE snippets (
+        id   INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        text TEXT NOT NULL,
+        gone INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+",
+];
 
 const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
 const FINISHED: &str = "id, name, note, due, at";
+/// How much of a snippet's text a list needs.
+const GLIMPSE: usize = 120;
+/// The most letters in a name that is made from the text.
+const LONGEST_NAME: usize = 24;
 
 impl Store {
     /// Opens the file in this folder, or makes one. If the file is damaged or gone, the backup takes over.
@@ -190,7 +214,7 @@ impl Store {
             db.execute_batch(&format!("BEGIN; {step} PRAGMA user_version = {}; COMMIT;", n + 1))?;
         }
         // Things removed just before TaDock closed, when there was no more time to undo them.
-        db.execute("DELETE FROM finished WHERE gone = 1", [])?;
+        db.execute_batch("DELETE FROM finished WHERE gone = 1; DELETE FROM snippets WHERE gone = 1;")?;
         Ok(Store { db })
     }
 
@@ -421,6 +445,66 @@ impl Store {
         Ok(as_text(&self.history("AND at >= ?1 AND at < ?2 ORDER BY at DESC, id DESC", [from, to])?, today))
     }
 
+    // Snippets.
+
+    /// Without a name, it gets the first words of its text.
+    pub fn add_snippet(&self, name: &str, text: &str) -> Result<i64> {
+        let sql = "INSERT INTO snippets (name, text) VALUES (?1, ?2)";
+        self.db.execute(sql, [&snippet_name(name, text), text])?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    pub fn change_snippet(&self, id: i64, name: &str, text: &str) -> Result<()> {
+        let sql = "UPDATE snippets SET name = ?2, text = ?3 WHERE id = ?1";
+        self.db.execute(sql, params![id, snippet_name(name, text), text])?;
+        Ok(())
+    }
+
+    /// One snippet, with all of its text.
+    pub fn snippet(&self, id: i64) -> Result<Option<Snippet>> {
+        let sql = "SELECT id, name, text, gone FROM snippets WHERE id = ?1";
+        self.db.query_row(sql, [id], snippet).optional()
+    }
+
+    /// The newest first. A search finds the ones with every word in them, and a match in the name comes
+    /// before one in the text. These only have the start of their text, on one line.
+    pub fn snippets(&self, find: &str, skip: usize, most: usize) -> Result<Vec<Snippet>> {
+        let (matches, mut values) = snippets_with(find);
+        let name = safe(find.trim());
+        values.extend([format!("{name}%"), format!("%{name}%")]);
+        let n = values.len();
+        let sql = format!(
+            "SELECT id, name, substr(text, 1, {GLIMPSE}), gone FROM snippets WHERE {matches}
+             ORDER BY CASE WHEN name LIKE ?{} ESCAPE '\\' THEN 0 WHEN name LIKE ?{n} ESCAPE '\\' THEN 1 ELSE 2 END,
+             id DESC LIMIT {most} OFFSET {skip}",
+            n - 1
+        );
+        let mut ask = self.db.prepare(&sql)?;
+        ask.query_map(params_from_iter(values), |r| {
+            let found = snippet(r)?;
+            Ok(Snippet { text: found.text.split_whitespace().collect::<Vec<_>>().join(" "), ..found })
+        })?
+        .collect()
+    }
+
+    /// How many a search finds. The ones that were just deleted count too, because they still show.
+    pub fn count_snippets(&self, find: &str) -> Result<usize> {
+        let (matches, values) = snippets_with(find);
+        let sql = format!("SELECT count(*) FROM snippets WHERE {matches}");
+        self.db.query_row(&sql, params_from_iter(values), |r| r.get::<_, u32>(0)).map(|n| n as usize)
+    }
+
+    /// Deletes it, or brings it back. Call `forget_snippet` when there's no more time to undo it.
+    pub fn delete_snippet(&self, id: i64, gone: bool) -> Result<()> {
+        self.db.execute("UPDATE snippets SET gone = ?2 WHERE id = ?1", params![id, gone])?;
+        Ok(())
+    }
+
+    pub fn forget_snippet(&self, id: i64) -> Result<()> {
+        self.db.execute("DELETE FROM snippets WHERE id = ?1 AND gone = 1", [id])?;
+        Ok(())
+    }
+
     // Settings.
 
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
@@ -467,10 +551,38 @@ const MATCHES: &str = r"(name LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\' OR s
 /// What to look for: the text itself, and the day it may stand for.
 fn search(find: &str, today: Day) -> (String, String) {
     let find = find.trim();
-    let safe: String =
-        find.chars().flat_map(|c| if "%_\\".contains(c) { vec!['\\', c] } else { vec![c] }).collect();
     let day = past_day(find, today).map_or(String::new(), |d| Moment::new(d, 0).to_string()[..10].into());
-    (format!("%{safe}%"), day)
+    (format!("%{}%", safe(find)), day)
+}
+
+/// The letters that mean something else in a search become normal letters.
+fn safe(find: &str) -> String {
+    find.chars().flat_map(|c| if "%_\\".contains(c) { vec!['\\', c] } else { vec![c] }).collect()
+}
+
+/// The part of a search that finds snippets with every word in them, and those words.
+fn snippets_with(find: &str) -> (String, Vec<String>) {
+    let words: Vec<String> = find.split_whitespace().map(|word| format!("%{}%", safe(word))).collect();
+    let test = |n: usize| format!(r"(name LIKE ?{n} ESCAPE '\' OR text LIKE ?{n} ESCAPE '\')");
+    let tests: Vec<String> = (1..=words.len()).map(test).collect();
+    (if words.is_empty() { "1".into() } else { tests.join(" AND ") }, words)
+}
+
+/// The name, or the first words of the text.
+fn snippet_name(name: &str, text: &str) -> String {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = words(name);
+    if !name.is_empty() {
+        return name;
+    }
+    let text = words(text);
+    if text.chars().count() <= LONGEST_NAME {
+        return text;
+    }
+    let start: String = text.chars().take(LONGEST_NAME).collect();
+    // Not in the middle of a word, unless it's one very long word like a link.
+    let end = start.rfind(' ').filter(|at| *at >= LONGEST_NAME / 2).unwrap_or(start.len());
+    format!("{}…", start[..end].trim_end_matches(|c: char| !c.is_alphanumeric()))
 }
 
 /// The newest day first, and inside a day in the order things were finished.
@@ -506,6 +618,10 @@ fn moment(r: &Row, at: usize) -> Result<Option<Moment>> {
         })
     })
     .transpose()
+}
+
+fn snippet(r: &Row) -> Result<Snippet> {
+    Ok(Snippet { id: r.get(0)?, name: r.get(1)?, text: r.get(2)?, gone: r.get(3)? })
 }
 
 fn needed<T>(value: Option<T>) -> Result<T> {

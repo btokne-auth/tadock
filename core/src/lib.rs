@@ -1,5 +1,6 @@
 //! TaDock's logic. There are no screens and no Windows code in here, so the phone app can use it later.
 
+pub mod case;
 pub mod clock;
 pub mod reading;
 pub mod repeat;

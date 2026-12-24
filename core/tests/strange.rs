@@ -1,5 +1,6 @@
 //! Types random lines at odd moments. Nothing may crash, and no reminder may land in the past.
 
+use tadock_core::case::Case;
 use tadock_core::reading::{bare_time, past_day};
 use tadock_core::snap::{Piece, find};
 use tadock_core::{Moment, read};
@@ -56,6 +57,25 @@ fn random_lines() {
         assert!(a > now && b > now && a != b, "bad guesses {a} and {b} for {line:?} at {now}");
         past_day(&line, now.day()).inspect(|day| assert!(*day <= now.day(), "{line:?} is not in the past"));
         bare_time(&line, 900);
+    }
+}
+
+#[test]
+fn random_letter_case() {
+    let words: Vec<&str> =
+        WORDS.split_whitespace().chain(["PDF.", "iPhone", "ß", "ŉ", "a.b@c", "x://Y", "-"]).collect();
+    let mut dice = Dice(0xCA5E);
+    for _ in 0..20_000 {
+        let word = |dice: &mut Dice| match (words[dice.roll(words.len())], dice.roll(4)) {
+            (word, 0) => word.to_uppercase(),
+            (word, _) => word.to_string(),
+        };
+        let line: Vec<String> = (0..dice.roll(12)).map(|_| word(&mut dice)).collect();
+        let line = line.join([" ", " ", "\n", ""][dice.roll(4)]);
+        for case in Case::ALL {
+            // Only the case changes. No letter, space or line gets lost.
+            assert_eq!(case.of(&line).to_uppercase(), line.to_uppercase(), "{line:?}");
+        }
     }
 }
 
