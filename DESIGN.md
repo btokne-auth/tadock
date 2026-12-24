@@ -68,17 +68,17 @@ Sizes are in px at 100% zoom, width x height.
 - **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open, something is coming up, or something was missed), happy (saved, done, copied), curious (a file is over her), worried (a problem).
 - **Tail:** only when open. Three quick wags when something is saved or done.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
-- **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right.
+- **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right. A field that keeps its text for later has a small x there to clear it, and a Paste button once it's empty.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
 - **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders. Tools that aren't built yet are greyed out.
 - **Note:** grows with its text, up to ten lines, and fewer on a small screen. Then it scrolls. The due card shows four lines, and joins short ones with a dot.
 - **Never half a line or half a row.** When there's more, a thin bar on the right shows it, and it scrolls by whole lines (changed after Pau's test, Dec 24). Long text always opens at its first line.
-- **Copied:** the word "Copied" in green, right where it was clicked, and she looks happy. After a snippet or the Copy button, TaDock closes by itself, and the app from before already has the keyboard. Picking a letter case keeps it open, so another one can be tried.
+- **Copied:** the word "Copied" in green, right where it was clicked, and she looks happy. TaDock then closes by itself, and the app from before already has the keyboard. Nothing is ever copied, and nothing says "Copied", before the user clicks something that promises it: a snippet, Copy or Copy text (changed after Pau's test, Dec 24).
 - **The big time always shows completely.** The hint beside it gets the room that is left, and is cut first. Only what's wrong with a typed time comes before the time.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo for 5 seconds. No "are you sure?".
 - **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
-- **Pinned picture:** a thin frame in the panel's colour, with only Unpin and a small resize mark below the picture. The picture starts at its real size, exactly as sharp as on the screen. No cat, because it can be on the screen for hours.
+- **Pinned picture:** a thin frame in the panel's colour, with only Unpin and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. No cat, because it can be on the screen for hours.
 - **Shadow:** soft and wide when open. Small at rest and on a pinned picture, so it never blocks clicks on the app behind.
 
 ## Motion

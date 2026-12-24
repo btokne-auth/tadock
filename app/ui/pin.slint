@@ -15,7 +15,6 @@ export component Pinned inherits Window {
     in property <physical-length> h;
 
     out property <bool> on-link: unpin.has-hover;
-    out property <bool> on-corner: corner.has-hover;
     callback unpin();
     callback check-mouse();
 
@@ -66,22 +65,19 @@ export component Pinned inherits Window {
         text: "Unpin";
         clicked => { root.unpin(); }
     }
-    // Drag this corner to resize it.
-    corner := TouchArea {
-        x: rim + panel-w - 26px; y: rim + panel-h - 26px; width: 26px; height: 26px;
-        Path {
-            x: 6px; y: 6px; width: 10px; height: 10px;
-            viewbox-width: 10; viewbox-height: 10;
-            commands: "M9 1L1 9M9 6L6 9";
-            stroke: Look.muted;
-            stroke-width: 1.5px;
-            stroke-line-cap: round;
-        }
+    // Shows that it can be resized. Every side and corner can be dragged, not only this one.
+    Path {
+        x: rim + panel-w - 20px; y: rim + panel-h - 20px; width: 10px; height: 10px;
+        viewbox-width: 10; viewbox-height: 10;
+        commands: "M9 1L1 9M9 6L6 9";
+        stroke: Look.muted;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
     }
-    // Windows doesn't always say when the mouse left, so look for it while it seems to be on a button.
+    // Windows doesn't always say when the mouse left, so look for it while it seems to be on the button.
     Timer {
         interval: 300ms;
-        running: on-link || on-corner;
+        running: on-link;
         triggered => { check-mouse(); }
     }
 

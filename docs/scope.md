@@ -239,7 +239,7 @@ As built in D5:
 
 As built in D6:
 - **Pin** on the card of a snap closes the card, and the picture stays on the screen right where the box was. Pin as many as you like.
-- Drag the picture to move it, and drag its bottom right corner to resize it. It keeps its shape. It never takes the keyboard from the app in use.
+- Drag the picture to move it, and drag any side or corner to resize it. It keeps its shape, and the opposite side stays where it is (every side since Pau's test, Dec 24). It never takes the keyboard from the app in use.
 - A very large snap starts smaller, at three quarters of the screen at most.
 - **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
 - It stays on top until Unpin, also over full screen videos and games, and while TaDock is hidden for an hour. (Proposed)
@@ -262,9 +262,11 @@ As built in D7:
 - Tested with 1,000 snippets on a stand-in for Windows: about 0.5 MB more memory than with none, and a search takes about 10 ms per typed letter. Still to check on a real laptop.
 
 ## Letter case (as built in D7)
-- It opens with the text that was copied last, ready to change or to type over. Text that a password manager marked as secret stays out.
-- UPPER, lower, Sentence or Title: picking one changes the text and copies it right away. Another one starts from the original text again, and the same one again brings the original back. Copy closes TaDock.
-- With Sentence and Title, links, emails and short forms like PDF, DTR and HR stay as they are. Names keep their capitals if the text was typed normally. In a text that is all capitals, TaDock can't know what a name is, so Sentence only keeps the ones it knows, like days and months.
+- **The text stays until the user clears it**, also after TaDock closes and whatever is copied in the meantime (asked by Pau, Dec 24). The x in the field clears it. It's never saved, so it's gone when TaDock quits.
+- An empty field starts with the text that was copied last. What was just cleared doesn't come back by itself, but Paste brings it back with one click. Text that a password manager marked as secret stays out.
+- **UPPER, lower, Sentence or Title only changes the text.** Another one starts from the original text again, and the same one again brings the original back.
+- **Only Copy copies it**, and closes TaDock. Ctrl + Enter does the same. Before Pau's test, picking a case also copied right away, which was confusing: it said "Copied" without anyone pressing Copy.
+- With Sentence and Title, links, emails and short forms like PDF, DTR and HR stay as they are. Units after a number and names like GitHub get their right capitals: "2.4 mb" becomes "2.4 MB". Names keep their capitals if the text was typed normally. In a text that is all capitals, TaDock can't know what a name is, so Sentence only keeps the ones it knows, like days and months.
 - What it understands is listed in `core/tests/cases.md`.
 - TaDock takes up to 100,000 letters at a time, which is about 40 pages. It says so if there's more.
 

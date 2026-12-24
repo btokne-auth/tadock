@@ -1,5 +1,5 @@
 //! A snap that stays on top of other windows until someone unpins it. Drag it to move it, and drag
-//! its corner to resize it. It never takes the keyboard from the app in use.
+//! a side or a corner to resize it. It never takes the keyboard from the app in use.
 
 use crate::computer::wide;
 use crate::picture::Picture;
@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
-use tadock_core::resize::resize;
+use tadock_core::resize::{Side, resize};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -33,6 +33,11 @@ const MOST_AT_FIRST: f32 = 0.75;
 const BIGGEST: f32 = 4.0;
 /// How far the mouse has to move before a click on the button becomes a drag.
 const DRAG_AFTER: f32 = 6.0;
+/// This close to a side or a corner resizes it, and everywhere else moves it.
+const NEAR_SIDE: f32 = 8.0;
+const NEAR_CORNER: f32 = 24.0;
+/// The frame is never narrower than this, so the button always fits. The same as in `pin.slint`.
+const NARROWEST: f32 = 80.0;
 
 thread_local!(static PINS: RefCell<Vec<Rc<Pin>>> = const { RefCell::new(Vec::new()) });
 
@@ -43,7 +48,7 @@ struct Hold {
     /// How it was when that started.
     at: POINT,
     size: (i32, i32),
-    by_corner: bool,
+    side: Side,
     moving: bool,
 }
 
@@ -63,6 +68,8 @@ pub struct Pin {
     scale: Cell<f32>,
     hold: Cell<Option<Hold>>,
     mouse_inside: Cell<bool>,
+    /// The window that was in use when the mouse button went down.
+    in_front: Cell<HWND>,
 }
 
 /// Pins a snap right where it was taken. `at` is where its top left corner was.
@@ -83,7 +90,15 @@ pub fn put_back(pin: Rc<Pin>) {
 pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
     let pin = find(window)?;
     PINS.with_borrow_mut(|pins| pins.retain(|other| other.hwnd != window));
-    unsafe { ShowWindow(window, SW_HIDE) };
+    unsafe {
+        let how = SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        SetWindowPos(window, null_mut(), 0, 0, 0, 0, how);
+        // Windows can still pick another window when one goes away. The app in use keeps the keyboard.
+        let front = pin.in_front.replace(null_mut());
+        if !front.is_null() && front != GetForegroundWindow() {
+            SetForegroundWindow(front);
+        }
+    }
     Some(pin)
 }
 
@@ -150,6 +165,7 @@ impl Pin {
             scale: Cell::new(1.0),
             hold: Cell::new(None),
             mouse_inside: Cell::new(false),
+            in_front: Cell::new(null_mut()),
         });
         // This changes windows, so it waits until the click is over.
         pin.ui.on_unpin(move || unsafe {
@@ -235,7 +251,7 @@ impl Pin {
         let (room, frame, now) = (self.room(), self.frame(), self.size.get());
         // It never gets larger than the screen, or too small to see what it is.
         let around = |screen: i32, frame: i32, picture: i32| (screen - (frame - picture)) as f32;
-        let most_w = around(room.right - room.left, frame.right - frame.left, now.0.max(self.px(80.0)));
+        let most_w = around(room.right - room.left, frame.right - frame.left, self.wide(now.0));
         let most_h = around(room.bottom - room.top, frame.bottom - frame.top, now.1);
         let most = (w * BIGGEST).min(most_w).min(most_h * w / h);
         let least = w.min(self.px(60.0) as f32).max(h.min(self.px(20.0) as f32) * w / h);
@@ -243,6 +259,11 @@ impl Pin {
         // Close to its own size is its own size, so it's perfectly sharp again.
         let wide = if w <= most && (wide - w).abs() < w * 0.03 { w } else { wide };
         self.set_size((wide.round() as i32, (wide * h / w).round().max(1.0) as i32));
+    }
+
+    /// How wide the frame is inside, around a picture this wide.
+    fn wide(&self, picture: i32) -> i32 {
+        picture.max(self.px(NARROWEST))
     }
 
     fn set_size(&self, size: (i32, i32)) {
@@ -299,6 +320,17 @@ impl Pin {
         self.view.dispatch_event(event);
     }
 
+    /// The side or the corner under the mouse.
+    fn side(&self) -> Side {
+        if self.ui.get_on_link() {
+            return Side::default();
+        }
+        let (frame, at) = (self.frame(), mouse());
+        let size = (frame.right - frame.left, frame.bottom - frame.top);
+        let at = (at.x - frame.left, at.y - frame.top);
+        Side::at(at, size, self.px(NEAR_SIDE), self.px(NEAR_CORNER))
+    }
+
     /// Follows the mouse while the button is held. True while it is being moved or resized.
     fn drag(&self) -> bool {
         let Some(mut hold) = self.hold.get() else { return false };
@@ -313,13 +345,17 @@ impl Pin {
             self.hold.set(Some(hold));
             self.send(WindowEvent::PointerExited); // so letting go doesn't count as a click
         }
-        if hold.by_corner {
-            // How far the mouse went along the line from corner to corner.
-            let (w, h) = (hold.size.0 as f32, hold.size.1 as f32);
-            self.set_width(w + w * (x as f32 * w + y as f32 * h) / (w * w + h * h));
-        } else {
+        if hold.side == Side::default() {
             self.move_to(POINT { x: hold.at.x + x, y: hold.at.y + y });
+            return true;
         }
+        self.set_width(hold.side.pull((hold.size.0 as f32, hold.size.1 as f32), (x as f32, y as f32)));
+        // The opposite side stays where it is. The window moves while it's drawn, so its new place and
+        // its new size show at the same moment.
+        let size = self.size.get();
+        let left = if hold.side.0 < 0 { self.wide(hold.size.0) - self.wide(size.0) } else { 0 };
+        let top = if hold.side.1 < 0 { hold.size.1 - size.1 } else { 0 };
+        self.at.set(POINT { x: hold.at.x + left, y: hold.at.y + top });
         true
     }
 
@@ -352,7 +388,7 @@ impl Pin {
                     mouse: mouse(),
                     at: self.at.get(),
                     size: self.size.get(),
-                    by_corner: self.ui.get_on_corner(),
+                    side: self.side(),
                     moving: false,
                 }));
                 self.raise();
@@ -374,15 +410,21 @@ impl Pin {
                 }
             }
             WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
-                let shape = match (self.ui.get_on_corner(), self.ui.get_on_link()) {
-                    (true, _) => IDC_SIZENWSE,
-                    (_, true) => IDC_ARROW,
-                    _ => IDC_SIZEALL,
+                let shape = match self.side() {
+                    Side(0, 0) if self.ui.get_on_link() => IDC_ARROW,
+                    Side(0, 0) => IDC_SIZEALL,
+                    Side(_, 0) => IDC_SIZEWE,
+                    Side(0, _) => IDC_SIZENS,
+                    Side(x, y) if x == y => IDC_SIZENWSE,
+                    _ => IDC_SIZENESW,
                 };
                 unsafe { SetCursor(LoadCursorW(null_mut(), shape)) };
                 return Some(1);
             }
-            WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as LRESULT),
+            WM_MOUSEACTIVATE => {
+                self.in_front.set(unsafe { GetForegroundWindow() });
+                return Some(MA_NOACTIVATE as LRESULT);
+            }
             // It was dragged to a screen with another zoom level.
             WM_DPICHANGED => self.follow_zoom(w as u16 as u32),
             // A monitor was unplugged, or its size changed.

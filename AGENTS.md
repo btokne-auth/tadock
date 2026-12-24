@@ -71,8 +71,9 @@ cargo run --release --example reading
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **Done:** D4, reminders, and D5, snap: both work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
-- **In progress:** D6, pin a snap, and D7, snippets and letter case: both built, still to check on Pau's laptop
+- **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **In progress:** changes after Pau's tests on Dec 24: a pin can be resized from every side and corner, the text in letter case stays until it's cleared, and only Copy copies it. Built, still to check on Pau's laptop
+- **To check:** Unpin must not take the keyboard from the app in use. VS Code looked inactive in one of Pau's screenshots. It didn't happen in the test here, but `pin.rs` now gives the keyboard back if it does
 - **Pending:** D8 to D10 (see `docs/scope.md`)
 
 ## Project rules

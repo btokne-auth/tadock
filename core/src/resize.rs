@@ -1,11 +1,41 @@
 //! Makes a picture smaller or bigger. Every new pixel is a mix of the old ones around it, so small
-//! text stays readable.
+//! text stays readable. Also knows what happens when someone pulls one of its sides.
 
 use std::f32::consts::PI;
 
 /// The shares of all the old pixels in a new one add up to this.
 const WHOLE: f32 = 65536.0;
 const HALF: u32 = 32768;
+
+/// A side or a corner of a picture. Left and top are -1, right and bottom are 1. (0, 0) is neither.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Side(pub i32, pub i32);
+
+impl Side {
+    /// The one that the mouse is on, or right next to. The mouse counts from the top left corner.
+    /// `side` and `corner` are how far from the edge still counts.
+    pub fn at(mouse: (i32, i32), size: (i32, i32), side: i32, corner: i32) -> Side {
+        let near = |reach: i32| {
+            let end = |at: i32, size: i32| (at >= size - reach) as i32 - (at < reach) as i32;
+            Side(end(mouse.0, size.0), end(mouse.1, size.1))
+        };
+        match near(corner) {
+            Side(0, _) | Side(_, 0) => near(side),
+            both => both,
+        }
+    }
+
+    /// How wide the picture gets when this one is pulled that far. It keeps its shape.
+    pub fn pull(self, (w, h): (f32, f32), (x, y): (f32, f32)) -> f32 {
+        let (x, y) = (x * self.0 as f32, y * self.1 as f32);
+        match self {
+            Side(_, 0) => w + x,
+            Side(0, _) => w + y * w / h,
+            // How far the mouse went along the line from corner to corner.
+            _ => w + w * (x * w + y * h) / (w * w + h * h),
+        }
+    }
+}
 
 /// The picture is three bytes per pixel: red, green and blue. Sizes are the width and the height.
 pub fn resize(old: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<u8> {

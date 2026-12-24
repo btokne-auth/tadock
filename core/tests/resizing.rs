@@ -1,6 +1,6 @@
 //! Pictures that get smaller and bigger.
 
-use tadock_core::resize::resize;
+use tadock_core::resize::{Side, resize};
 
 const RED: [u8; 3] = [200, 30, 10];
 const BLUE: [u8; 3] = [0, 60, 255];
@@ -62,5 +62,32 @@ fn thin_lines_never_vanish() {
             let darkest = (0..w).filter(near).map(|x| pixel(&new, w, x, 1)[0]).min().unwrap();
             assert!(darkest < 230, "line {line} is only {darkest} at {w} wide");
         }
+    }
+}
+
+#[test]
+fn every_side_and_corner_can_be_pulled() {
+    let size = (300, 200);
+    let at = |x, y| Side::at((x, y), size, 8, 24);
+    assert_eq!([at(-3, 90), at(5, 90), at(7, 90)], [Side(-1, 0); 3]); // a little outside is fine too
+    assert_eq!([at(8, 90), at(150, 100), at(291, 90)], [Side(0, 0); 3]);
+    assert_eq!([at(292, 90), at(302, 90)], [Side(1, 0); 2]);
+    assert_eq!([at(150, 2), at(150, 199)], [Side(0, -1), Side(0, 1)]);
+    // Corners are easier to hit than sides.
+    assert_eq!(
+        [at(20, 20), at(280, 20), at(20, 180), at(280, 180)],
+        [Side(-1, -1), Side(1, -1), Side(-1, 1), Side(1, 1)]
+    );
+    assert_eq!([at(2, 24), at(2, 23)], [Side(-1, 0), Side(-1, -1)]);
+
+    // Away from the middle makes it bigger, and towards the middle makes it smaller.
+    let pull = |x, y, by: (f32, f32)| Side(x, y).pull((300.0, 200.0), by).round();
+    assert_eq!([pull(1, 0, (30.0, 99.0)), pull(-1, 0, (-30.0, 99.0))], [330.0; 2]);
+    assert_eq!([pull(1, 0, (-30.0, 0.0)), pull(-1, 0, (30.0, 0.0))], [270.0; 2]);
+    assert_eq!([pull(0, 1, (99.0, 20.0)), pull(0, -1, (99.0, -20.0))], [330.0; 2]);
+    let corners = [(1, 1), (-1, 1), (1, -1), (-1, -1)];
+    for (x, y) in corners {
+        let out = (30.0 * x as f32, 20.0 * y as f32);
+        assert_eq!([pull(x, y, out), pull(x, y, (-out.0, -out.1))], [330.0, 270.0]);
     }
 }
