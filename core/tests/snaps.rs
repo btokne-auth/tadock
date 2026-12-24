@@ -3,20 +3,22 @@
 use tadock_core::snap::{Piece, find};
 use tadock_core::{Moment, say};
 
-/// Every letter is 8 pixels wide, so more spaces is a wider gap. An empty line is a new bubble.
+/// Every letter is 8 pixels wide, so more spaces is a wider gap. An empty line is a new bubble, and
+/// a line that starts with # has letters that are half as big again.
 fn lines(text: &str) -> Vec<Vec<Piece>> {
     let mut lines = Vec::new();
     let mut y = 0.0;
     for row in text.lines() {
-        y += 20.0;
+        let (row, big) = row.strip_prefix("# ").map_or((row, 1.0), |row| (row, 1.5));
+        y += 20.0 * big;
         let letters: Vec<char> = row.chars().collect();
         let mut words = Vec::new();
         let mut at = 0;
         for word in row.split(' ') {
             let size = word.chars().count();
             if size > 0 {
-                let place = Piece { text: word.into(), x: at as f32 * 8.0, y, w: size as f32 * 8.0, h: 16.0 };
-                words.push(place);
+                let (x, w) = (at as f32 * 8.0 * big, size as f32 * 8.0 * big);
+                words.push(Piece { text: word.into(), x, y, w, h: 16.0 * big });
             }
             at += size + 1;
         }

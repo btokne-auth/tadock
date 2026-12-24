@@ -2,7 +2,7 @@
 
 Pretend it is **Thursday, December 24, 2026, 2:15 PM**.
 
-Each box is the text in a screenshot, line by line, the way it looks. An empty line is a new bubble. Under the box is the reminder TaDock suggests. This list is also the test: the build fails if an answer is different. To teach it something new, add a box.
+Each box is the text in a screenshot, line by line, the way it looks. An empty line is a new bubble. A line that starts with # is in big letters. Under the box is the reminder TaDock suggests. This list is also the test: the build fails if an answer is different. To teach it something new, add a box.
 
 - "asks" means there's a day but no time, so TaDock asks for the time.
 - "no time" means TaDock only suggests a name.
@@ -231,6 +231,85 @@ Room: 204
 Midterm exam schedule | Mon, Jan 11, 2027, 9 AM
 
 ```
+Midterm exam schedule
+
+Date: January 11, 2027
+Time: 9:00 AM - 12:00 PM
+Room: 305
+Bring your ID and a calculator.
+```
+Midterm exam schedule | Mon, Jan 11, 2027, 9 AM
+
+```
+Date: January 11, 2027
+Time: 9:00 AM - 12:00 PM
+Room: 305
+Bring your ID and a calculator.
+```
+Bring your ID and a calculator | Mon, Jan 11, 2027, 9 AM
+
+```
+# YEAR-END
+# PARTY
+December 30, 2026 | 6:00 PM
+Function Hall, 3rd Floor
+```
+YEAR-END PARTY | Wed, Dec 30, 6 PM
+
+```
+# Introduction to
+# Machine Learning
+
+January 15, 2027 | 1:00 PM
+Room 204
+```
+Introduction to Machine Learning | Fri, Jan 15, 2027, 1 PM
+
+```
+# Career talk: how to
+# prepare for an interview
+January 8, 2027, 2:00 PM, Auditorium
+```
+Career talk: how to prepare for an interview | Fri, Jan 8, 2027, 2 PM
+
+```
+CCIS Student Council presents
+# Tech
+# Week 2027
+January 18, 2027
+8:00 AM - 5:00 PM
+Main lobby
+```
+Tech Week 2027 | Mon, Jan 18, 2027, 8 AM
+
+```
+# Battle of the Bands
+
+December 30, 2026 | 6:00 PM
+Function Hall, 3rd Floor
+```
+Battle of the Bands | Wed, Dec 30, 6 PM
+
+```
+EVENTS THIS WEEK
+
+Dec 28, 3:00 PM
+Year-end meeting
+Room 4
+```
+Year-end meeting | Mon, Dec 28, 3 PM
+
+```
+Reminder: team stand-up every Monday 9am, same link as before.
+```
+Team stand-up, same link as before | Mon, Dec 28, 9 AM
+
+```
+Introduction to Machine Learning January 15, 2027 | 1:00 PM
+```
+Introduction to Machine Learning | Fri, Jan 15, 2027, 1 PM
+
+```
 What: Christmas party
 When: December 28, 2026, 6PM
 Where: Function Hall
@@ -451,6 +530,15 @@ Seen by Ana 2 hours ago
 Seen by Ana 2 hours ago | no time
 
 ## Nothing about time
+
+```
+# How to pack
+# for a long trip
+
+Bring only what you can carry.
+Leave room for things you buy.
+```
+How to pack for a long trip | no time
 
 ```
 ```

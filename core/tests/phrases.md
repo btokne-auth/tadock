@@ -116,6 +116,15 @@ This list is also the test. Each row is typed into TaDock, and the build fails i
 | dinner tonyt 7 | Dinner | Thu, Dec 24, 7 PM | |
 | kain mmya 6pm | Kain | Thu, Dec 24, 6 PM | |
 | plan the 2day trip friday 9am | Plan the 2day trip | Fri, Dec 25, 9 AM | |
+| laro lethal 2dey | Laro lethal | asks for Thu, Dec 24 | |
+| laro lethal 2dey 9pm | Laro lethal | Thu, Dec 24, 9 PM | |
+| pasa report todayyy 5pm | Pasa report | Thu, Dec 24, 5 PM | |
+| gym bukass 6am | Gym | Fri, Dec 25, 6 AM | |
+| call Ana 2morooow 9am | Call Ana | Fri, Dec 25, 9 AM | |
+| movie fridayyy 8pm | Movie | Fri, Dec 25, 8 PM | |
+| bayad SSS bukas 9am | Bayad SSS | Fri, Dec 25, 9 AM | |
+| call the three suppliers bukas 9am | Call the three suppliers | Fri, Dec 25, 9 AM | |
+| same link as before bukas 9am | Same link as before | Fri, Dec 25, 9 AM | |
 
 ## Filipino times
 

@@ -17,6 +17,13 @@ pub struct Piece {
     pub h: f32,
 }
 
+impl Piece {
+    /// How big its letters are. It looks at their height and their width, so CAPITALS don't seem bigger.
+    fn size(&self) -> f32 {
+        (self.h * self.w / self.text.chars().count().max(1) as f32).sqrt()
+    }
+}
+
 /// What a screenshot can give.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Found {
@@ -35,8 +42,8 @@ pub fn find(lines: &[Vec<Piece>], now: Moment) -> Found {
     let mut parts = Vec::new();
     for (block, words) in page.blocks.iter().enumerate() {
         for lines in words.chunk_by(|_, next| page.goes_on[*next]) {
-            let row = page.rows[lines[0]];
-            parts.extend(sentences(&page.join(lines)).into_iter().map(|s| Part::new(s, (block, row), now)));
+            let place = Place { block, row: page.rows[lines[0]], size: page.pieces[lines[0]].size() };
+            parts.extend(sentences(&page.join(lines)).into_iter().map(|s| Part::new(s, place, now)));
         }
     }
     // Every sentence is a chance. In a chat the newest message is at the bottom, so the last of the
@@ -89,7 +96,8 @@ fn in_two(parts: &[Part], at: usize, now: Moment) -> Option<Plan> {
     let part = &parts[at];
     let next = parts[at + 1..].iter().take(3).find(|p| p.knows != Knows::Nothing)?;
     let fit = matches!((part.knows, next.knows), (Knows::Day, Knows::Time) | (Knows::Time, Knows::Day));
-    let sent = |a: &Part, b: &Part| a.stamp && !(b.bare && a.round());
+    let beside = part.place.row == next.place.row && part.place.block == next.place.block;
+    let sent = |a: &Part, b: &Part| a.stamp && !((b.bare || beside) && a.round());
     if !fit || next.over || sent(part, next) || sent(next, part) {
         return None;
     }
@@ -106,7 +114,7 @@ fn in_two(parts: &[Part], at: usize, now: Moment) -> Option<Plan> {
 /// One sentence with its own time.
 fn alone(parts: &[Part], at: usize, now: Moment) -> Option<Plan> {
     let part = &parts[at];
-    let near = parts.iter().any(|p| p.block == part.block && p.can_name());
+    let near = parts.iter().any(|p| p.place.block == part.place.block && p.can_name());
     // "Today" or "Thursday" between two messages is when they were sent.
     let between = part.bare && !near && !part.labelled;
     let vague = part.heard.date.is_none() || part.heard.day == Some(now.day());
@@ -121,22 +129,51 @@ fn alone(parts: &[Part], at: usize, now: Moment) -> Option<Plan> {
         Knows::Gone if near && part.round() && earlier_today => 1,
         _ => return None,
     };
-    let name = if part.can_name() { part.name.clone() } else { title(parts, at) };
+    // "January 8, 2:00 PM, Auditorium" under a title in big letters: the title says more than the place.
+    let place = part.comes_after_the_time()
+        && parts[..at].iter().rev().find(|p| p.can_name()).is_some_and(|p| p.bigger_than(part.place.size));
+    let name = if part.can_name() && !place { part.name.clone() } else { title(parts, at) };
     Some(Plan { score, name, heard: part.heard.clone() })
 }
 
 /// The name for a line that's only about time: what's beside it in a table, then what's above it, then
 /// what's below it. The same block comes first, and "Meralco bill" comes before "Amount: P2,345".
 fn title(parts: &[Part], at: usize) -> String {
-    let near = |p: &&Part| p.can_name() && p.block == parts[at].block;
-    let (above, below) = (|| parts[..at].iter().rev(), || parts[at..].iter());
-    let beside = |p: &&Part| p.can_name() && !p.stamp && p.row == parts[at].row && p.block != parts[at].block;
-    let found = (parts.iter().find(beside))
-        .or_else(|| above().filter(near).find(|p| label(&p.name).is_none()))
+    let time = &parts[at];
+    let near = |i: &usize| parts[*i].can_name() && parts[*i].place.block == time.place.block;
+    let (above, below) = (|| (0..at).rev(), || at..parts.len());
+    let beside = |i: &usize| {
+        let p = &parts[*i];
+        p.can_name() && !p.stamp && p.place.row == time.place.row && p.place.block != time.place.block
+    };
+    // In a notice the title is above, even when it stands apart: "Date: January 11", or big letters.
+    let heading = || {
+        let over = above().find(|i| parts[*i].can_name());
+        over.filter(|i| time.labelled || parts[*i].bigger_than(time.place.size))
+    };
+    let found = ((0..parts.len()).find(beside))
+        .or_else(|| above().filter(near).find(|i| label(&parts[*i].name).is_none()))
         .or_else(|| above().find(near))
+        .or_else(heading)
         .or_else(|| below().find(near))
-        .or_else(|| above().chain(below()).find(|p| p.can_name()));
-    found.map_or("Reminder".into(), |p| p.name.clone())
+        .or_else(|| above().chain(below()).find(|i| parts[*i].can_name()));
+    found.map_or("Reminder".into(), |i| whole_title(parts, i, time.place.size))
+}
+
+/// Big letters often run over two or three lines, like "YEAR-END" and under it "PARTY".
+fn whole_title(parts: &[Part], at: usize, usual: f32) -> String {
+    let (block, size) = (parts[at].place.block, parts[at].place.size);
+    let same = |i: &usize| {
+        let p = &parts[*i];
+        let alike = p.place.size < 1.3 * size && size < 1.3 * p.place.size;
+        p.knows == Knows::Nothing && !p.over && p.place.block == block && alike
+    };
+    let first = (0..at).rev().take_while(same).take(2).last().unwrap_or(at);
+    let last = (at + 1..parts.len()).take_while(same).take(2).last().unwrap_or(at);
+    if first == last || !same(&at) || !parts[at].bigger_than(usual) {
+        return parts[at].name.clone();
+    }
+    clean(&parts[first..=last].iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" "))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -149,10 +186,17 @@ enum Knows {
     Gone,
 }
 
-/// One sentence, and what was understood from it.
-struct Part {
+/// Where a sentence is in the picture, and how big its letters are.
+#[derive(Clone, Copy)]
+struct Place {
     block: usize,
     row: usize,
+    size: f32,
+}
+
+/// One sentence, and what was understood from it.
+struct Part {
+    place: Place,
     text: String,
     heard: Heard,
     knows: Knows,
@@ -170,7 +214,7 @@ struct Part {
 }
 
 impl Part {
-    fn new(text: String, (block, row): (usize, usize), now: Moment) -> Part {
+    fn new(text: String, place: Place, now: Moment) -> Part {
         let heard = still_this_year(read(&text, now), &text, now);
         let label = label(&text).unwrap_or_default();
         let labelled =
@@ -193,8 +237,7 @@ impl Part {
             over: is_over(&text),
             stamp: false,
             name: clean(name),
-            block,
-            row,
+            place,
             text,
             heard,
             knows,
@@ -217,6 +260,17 @@ impl Part {
 
     fn minute(&self) -> Option<u32> {
         self.heard.minute.or(self.heard.passed.map(Moment::minute))
+    }
+
+    /// The name starts after a number, like "Auditorium" in "January 8, 2:00 PM, Auditorium".
+    fn comes_after_the_time(&self) -> bool {
+        let first = self.name.split(' ').next().unwrap_or_default().to_lowercase();
+        let text = self.text.to_lowercase();
+        text.find(&first).is_some_and(|at| text[..at].contains(|c: char| c.is_ascii_digit()))
+    }
+
+    fn bigger_than(&self, size: f32) -> bool {
+        self.place.size > 1.2 * size
     }
 
     /// People plan things at 3:00 or 3:30. Messages are sent at 3:07.
@@ -316,18 +370,30 @@ impl Page {
 
     /// A name when there's no time anywhere: the big title, or how the longest message starts.
     fn headline(&self, parts: &[Part]) -> String {
-        let tall = |block: &[usize]| block.iter().map(|i| self.pieces[*i].h).fold(0.0, f32::max);
-        let mut heights: Vec<f32> = self.blocks.iter().map(|b| tall(b)).collect();
-        heights.sort_by(f32::total_cmp);
-        let usual = heights.get(heights.len() / 2).copied().unwrap_or_default();
+        // How big most of the letters are.
+        let mut sizes: Vec<(f32, usize)> =
+            self.pieces.iter().map(|p| (p.size(), p.text.chars().count())).collect();
+        sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = sizes.iter().map(|(_, letters)| letters).sum::<usize>() / 2;
+        let mut so_far = 0;
+        let usual = sizes.iter().find(|(_, letters)| {
+            so_far += letters;
+            so_far > half
+        });
+        let usual = usual.map_or(0.0, |(size, _)| *size);
         let size = |block: usize| self.join(&self.blocks[block]).chars().count();
-        let good = |p: &&Part| p.says_something() && !p.stamp && p.name.split(' ').count() > 1;
-        let title = parts.iter().filter(good).find(|p| tall(&self.blocks[p.block]) > 1.4 * usual);
-        let longest = || parts.iter().filter(good).rev().max_by_key(|p| size(p.block)).map(|p| p.block);
-        let start = |block| parts.iter().filter(good).find(|p| p.block == block);
-        let found =
-            title.or_else(|| longest().and_then(start)).or_else(|| parts.iter().find(|p| p.says_something()));
-        found.map_or("Screenshot".into(), |p| p.name.clone())
+        let good = |i: &usize| {
+            let p = &parts[*i];
+            p.says_something() && !p.stamp && p.name.split(' ').count() > 1
+        };
+        let all = || 0..parts.len();
+        let title = all().filter(good).find(|i| parts[*i].bigger_than(1.1 * usual));
+        let longest = || all().filter(good).rev().max_by_key(|i| size(parts[*i].place.block));
+        let start = |i: usize| all().filter(good).find(|j| parts[*j].place.block == parts[i].place.block);
+        let found = title
+            .or_else(|| longest().and_then(start))
+            .or_else(|| all().find(|i| parts[*i].says_something()));
+        found.map_or("Screenshot".into(), |i| whole_title(parts, i, usual))
     }
 }
 
@@ -389,6 +455,8 @@ fn continues(lines: &[&Piece]) -> Vec<bool> {
             || (number.len() < first.len() && number.len() < 3 && number.chars().all(|c| c.is_ascii_digit()));
         let title = shouts(&above.text) && below.text.contains(char::is_lowercase);
         let time = digit(&last(above)) || ["am", "pm", "nn"].contains(&last(above).as_str());
+        // Bigger letters are a title. A few letters, like "slides.", are too few to tell.
+        let title = title || above.size() > below.size() * if count(below) < 12 { 1.6 } else { 1.25 };
         let apart = list || title || is_link(first) || (time && starts_big(first));
         full && count(above) >= 14 && !apart && label(&below.text).is_none()
     };
@@ -590,8 +658,11 @@ fn clean(name: &str) -> String {
         let (first, last) =
             (trimmed.split(' ').next().unwrap_or(""), trimmed.rsplit(' ').next().unwrap_or(""));
         let is = |word: &str, list: &[&str]| words(word).next().is_some_and(|w| list.contains(&w.as_str()));
+        // "Same link as before" and "the day after" are complete.
+        let one_before = trimmed.rsplit(' ').nth(1).unwrap_or("");
+        let complete = is(last, &["before", "after"]) && is(one_before, COMPLETE);
         let next = match trimmed.contains(' ') {
-            true if is(last, LAST) => &trimmed[..trimmed.len() - last.len()],
+            true if is(last, LAST) && !complete => &trimmed[..trimmed.len() - last.len()],
             true if is(first, FIRST) => trimmed[first.len()..].trim_start(),
             _ => trimmed,
         };
@@ -660,6 +731,9 @@ const LAST: &[&str] = &[
     "will", "to", "at", "on", "by", "for", "from", "with", "of", "and", "or", "the", "sa", "ng", "para", "kay",
     "until", "before", "after", "due", "na", "scheduled", "held", "gaganapin", "yung", "ung", "ang", "pst", "pht", "phst", "gmt+8", "utc+8",
 ];
+
+/// In front of "before" or "after", at the end of a name.
+const COMPLETE: &[&str] = &["as", "like", "than", "never", "day", "night", "week", "month"];
 
 /// Words that say nothing at the start of a name.
 const FIRST: &[&str] =

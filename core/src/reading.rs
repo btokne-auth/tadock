@@ -419,7 +419,7 @@ impl<'a> Reader<'a> {
             let mark = matches!(c, '"' | '“' | '”');
             pieces.push(Piece {
                 text: piece,
-                low: piece.to_lowercase().replace('’', "'"),
+                low: plain(piece),
                 kind,
                 start,
                 glued: start == end,
@@ -624,7 +624,12 @@ impl<'a> Reader<'a> {
         let mut start = start;
         // Take the small word before it too: "by friday". But never the whole text's first word
         // when it is something else, like "For" in "For Ana bukas".
-        while start > 0 && (self.is(start - 1, LEAD) || self.mark(start - 1, "@") || self.after_mag(start)) {
+        // "Same link as before bukas" keeps its "before".
+        let as_before = |i: usize| i > 0 && self.is(i, &["before"]) && self.is(i - 1, &["as", "like"]);
+        while start > 0
+            && (self.is(start - 1, LEAD) || self.mark(start - 1, "@") || self.after_mag(start))
+            && !as_before(start - 1)
+        {
             start -= 1;
         }
         // "on or before friday"
@@ -1183,16 +1188,18 @@ impl<'a> Reader<'a> {
         if self.number(i) == Some(2) && self.glued(i + 1) {
             return match self.at(i + 1)?.low.as_str() {
                 "day" if self.time_or_small_word(i + 2) => with_part(i + 2, today),
+                "dey" | "dei" | "dai" => with_part(i + 2, today),
                 "moro" | "morow" | "morrow" | "mrow" | "mrw" | "mro" => with_part(i + 2, today.plus(1)),
-                "nite" | "night" | "nyt" => {
+                "nite" | "night" | "nyt" | "nayt" => {
                     Some((i + 2, Said { part: Some(Part::Night), ..Said::on(today) }))
                 }
                 _ => None,
             };
         }
         let piece = self.at(i).filter(|p| p.kind == Kind::Word)?;
-        match piece.low.as_str() {
-            "today" | "ngayon" | "tday" | "tdy" | "ngaun" | "ngayun" | "ngyon" => {
+        match single_end(&piece.low) {
+            "today" | "ngayon" | "tday" | "tdy" | "tdey" | "todey" | "tudey" | "ngaun" | "ngayun"
+            | "ngyon" => {
                 return with_part(i + 1, today);
             }
             "tonight" | "tonite" | "tonyt" => {
@@ -1307,8 +1314,9 @@ impl<'a> Reader<'a> {
 
     fn weekday_name(&self, i: usize) -> Option<(u32, bool)> {
         let piece = self.at(i).filter(|p| p.kind == Kind::Word)?;
-        let single = piece.low.strip_suffix('s').filter(|w| w.ends_with("day"));
-        let day = match single.unwrap_or(&piece.low) {
+        let low = single_end(&piece.low);
+        let single = low.strip_suffix('s').filter(|w| w.ends_with("day"));
+        let day = match single.unwrap_or(low) {
             "sunday" => 0,
             "monday" | "mon" | "lunes" => 1,
             "tuesday" | "tue" | "tues" | "martes" => 2,
@@ -1653,6 +1661,28 @@ impl<'a> Reader<'a> {
             }
             _ => "Reminder".into(),
         }
+    }
+}
+
+/// A word in small letters, to compare with. "todayyy" is "today".
+fn plain(word: &str) -> String {
+    let low = word.to_lowercase().replace('’', "'");
+    let letters: Vec<char> = low.chars().collect();
+    let mut plain = String::new();
+    for same in letters.chunk_by(|a, b| a == b) {
+        // "SSS" is a name, and 1000 is a number.
+        let stretched = same.len() > 2 && same.len() < letters.len() && same[0].is_alphabetic();
+        plain.extend(&same[..if stretched { 1 } else { same.len() }]);
+    }
+    plain
+}
+
+/// "todayy" without the second y. No word for a day ends in a double letter.
+fn single_end(word: &str) -> &str {
+    let mut letters = word.chars().rev();
+    match (letters.next(), letters.next()) {
+        (Some(last), Some(before)) if last == before => &word[..word.len() - last.len_utf8()],
+        _ => word,
     }
 }
 
