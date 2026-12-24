@@ -10,18 +10,22 @@ mod reminders;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use slint::{Image, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::{cell::Cell, rc::Rc, time::Duration};
+use tadock_core::resize::resize;
 use tadock_core::snap::Piece;
 use tadock_core::store::{Draft, Store};
 use tadock_core::{Moment, read};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
+thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
 
-struct Paper(Rc<MinimalSoftwareWindow>);
+struct Paper;
 impl Platform for Paper {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.0.clone())
+        let view = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        VIEW.set(Some(view.clone()));
+        Ok(view)
     }
     // The clock only moves when we say so, which lets us stop halfway through an animation.
     fn duration_since_start(&self) -> Duration {
@@ -52,6 +56,7 @@ impl reminders::Computer for Pretend {
     fn idle(&self) -> Duration {
         Duration::ZERO
     }
+    fn pin_again(&self) {}
 }
 
 fn pass(ms: u64) {
@@ -62,9 +67,9 @@ fn pass(ms: u64) {
 }
 
 fn main() {
-    let view = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Paper(view.clone()))).unwrap();
+    slint::platform::set_platform(Box::new(Paper)).unwrap();
     let ui = TaDock::new().unwrap();
+    let view = VIEW.take().unwrap();
     ui.show().unwrap();
     let _ = std::fs::remove_dir_all("pictures");
     std::fs::create_dir_all("pictures").unwrap();
@@ -99,8 +104,9 @@ fn main() {
         view.draw_if_needed(|r| {
             r.render(&mut page, w as usize);
         });
-        let back = if ui.global::<Look>().get_dark() { [29, 42, 49] } else { [201, 214, 218] };
-        save(&format!("{:02} {name}", count.replace(count.get() + 1)), &page, w, h, back);
+        let picture = on_wallpaper(&page, w, h, ui.global::<Look>().get_dark());
+        save(&format!("{:02} {name}", count.replace(count.get() + 1)), &picture);
+        picture
     };
     let point = |x: f32, y: f32| view.dispatch_event(WindowEvent::PointerMoved { position: at(&ui, x, y) });
     let click = |x: f32, y: f32| {
@@ -265,8 +271,34 @@ fn main() {
     time.set("2026-12-28 17:00".parse().unwrap());
     desk.check("While your laptop was off");
     ui.global::<Card>().invoke_later();
-    snap("due, with a whole email");
-    ui.global::<Look>().set_dark(false);
+    let card = snap("due, with a whole email");
+
+    // Pinned snaps. The picture in them is the card above, because that's at hand.
+    for (name, size, dark) in
+        [("pinned", 1.0, false), ("pinned, dark", 1.0, true), ("pinned, made smaller", 0.6, false)]
+    {
+        let pin = Pinned::new().unwrap();
+        let view = VIEW.take().unwrap();
+        pin.show().unwrap();
+        pin.global::<Look>().set_dark(dark);
+        let new = |side: u32| (side as f32 * size) as u32;
+        let (w, h) = (new(card.width()), new(card.height()));
+        let from = (card.width() as usize, card.height() as usize);
+        let mut picture = SharedPixelBuffer::new(w, h);
+        picture.make_mut_bytes().copy_from_slice(&resize(card.as_bytes(), from, (w as usize, h as usize)));
+        pin.set_picture(Image::from_rgb8(picture));
+        pin.set_w(w as f32);
+        pin.set_h(h as f32);
+        view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        let (w, h) = (pin.get_canvas_w().round() as u32, pin.get_canvas_h().round() as u32);
+        view.set_size(PhysicalSize::new(w, h));
+        let mut page = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+        view.draw_if_needed(|r| {
+            r.render(&mut page, w as usize);
+        });
+        let name = format!("{:02} {name}", count.replace(count.get() + 1));
+        save(&name, &on_wallpaper(&page, w, h, dark));
+    }
 }
 
 /// Lines the way they are read from a screenshot.
@@ -283,19 +315,27 @@ fn at(ui: &TaDock, x: f32, y: f32) -> LogicalPosition {
     LogicalPosition::new((ui.get_canvas_w() - ui.get_goal_w()) / 2.0 + x, y)
 }
 
-/// Saves a plain BMP picture on top of a wallpaper colour.
-fn save(name: &str, page: &[PremultipliedRgbaColor], w: u32, h: u32, back: [u8; 3]) {
+fn on_wallpaper(page: &[PremultipliedRgbaColor], w: u32, h: u32, dark: bool) -> SharedPixelBuffer<Rgb8Pixel> {
+    let [r, g, b] = if dark { [29, 42, 49] } else { [201, 214, 218] };
+    let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
+    for (new, p) in picture.make_mut_slice().iter_mut().zip(page) {
+        let mix = |c: u8, back: u32| c + (back * (255 - p.alpha as u32) / 255) as u8;
+        *new = Rgb8Pixel { r: mix(p.red, r), g: mix(p.green, g), b: mix(p.blue, b) };
+    }
+    picture
+}
+
+/// Saves a plain BMP picture.
+fn save(name: &str, picture: &SharedPixelBuffer<Rgb8Pixel>) {
+    let (w, h) = (picture.width(), picture.height());
     let row = (w * 3).div_ceil(4) * 4;
     let mut out = Vec::from(*b"BM");
     for n in [54 + row * h, 0, 54, 40, w, h, 1 | 24 << 16, 0, row * h, 2835, 2835, 0, 0] {
         out.extend(n.to_le_bytes());
     }
-    for y in (0..h).rev() {
+    for line in picture.as_slice().chunks_exact(w as usize).rev() {
         let start = out.len();
-        for p in &page[(y * w) as usize..((y + 1) * w) as usize] {
-            let mix = |c: u8, b: u8| c + (b as u32 * (255 - p.alpha as u32) / 255) as u8;
-            out.extend([mix(p.blue, back[2]), mix(p.green, back[1]), mix(p.red, back[0])]);
-        }
+        out.extend(line.iter().flat_map(|p| [p.b, p.g, p.r]));
         out.resize(start + row as usize, 0);
     }
     std::fs::write(format!("pictures/{name}.bmp"), out).unwrap();

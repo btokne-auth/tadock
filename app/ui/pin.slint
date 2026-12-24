@@ -1,0 +1,90 @@
+// A snap that stays on top of other windows: the picture in a thin frame, and the way to take it off.
+import { Look } from "look.slint";
+import { Button } from "parts.slint";
+
+export component Pinned inherits Window {
+    title: "TaDock pin";
+    background: transparent;
+    default-font-family: "Geist";
+    default-font-size: 14px;
+    default-font-weight: 400;
+
+    in property <image> picture;
+    // How big it is, counted in the pixels of the screen.
+    in property <physical-length> w;
+    in property <physical-length> h;
+
+    out property <bool> on-link: unpin.has-hover;
+    out property <bool> on-corner: corner.has-hover;
+    callback unpin();
+    callback check-mouse();
+
+    pure function whole(size: physical-length) -> physical-length { return round(size / 1phx) * 1phx; }
+
+    // How far the panel and the picture are from the edge of the window. Whole pixels, so the picture
+    // stays perfectly sharp.
+    out property <physical-length> rim: whole(12px);
+    out property <physical-length> from: rim + whole(8px);
+    property <physical-length> wide: max(w, whole(80px)); // a very small picture still has room for the button
+    property <length> panel-w: wide + 2 * whole(8px);
+    property <length> panel-h: h + whole(8px) + whole(36px);
+
+    // The same small shadow as the resting cat, so it blocks no clicks on the app behind.
+    Rectangle {
+        x: rim; y: rim; width: panel-w; height: panel-h;
+        border-radius: 18px;
+        background: Look.panel;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Look.shadow.with-alpha(0.26);
+    }
+    Rectangle {
+        x: rim - 1px; y: rim - 1px; width: panel-w + 2px; height: panel-h + 2px;
+        border-radius: 19px;
+        border-width: 1px;
+        border-color: Look.outline;
+    }
+    Rectangle {
+        x: rim; y: rim; width: panel-w; height: panel-h;
+        border-radius: 18px;
+        border-width: 1px;
+        border-color: Look.panel-edge;
+    }
+
+    Rectangle {
+        x: from + whole((wide - w) / 2); y: from; width: w; height: h;
+        border-radius: min(11px, min(w, h) / 6);
+        clip: true;
+        Image { width: 100%; height: 100%; image-fit: fill; source: picture; }
+    }
+
+    unpin := Button {
+        x: from; y: from + h + 4px; width: 58px; height: 28px;
+        radius: 8px;
+        pad: 10px;
+        link: true;
+        text: "Unpin";
+        clicked => { root.unpin(); }
+    }
+    // Drag this corner to resize it.
+    corner := TouchArea {
+        x: rim + panel-w - 26px; y: rim + panel-h - 26px; width: 26px; height: 26px;
+        Path {
+            x: 6px; y: 6px; width: 10px; height: 10px;
+            viewbox-width: 10; viewbox-height: 10;
+            commands: "M9 1L1 9M9 6L6 9";
+            stroke: Look.muted;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
+        }
+    }
+    // Windows doesn't always say when the mouse left, so look for it while it seems to be on a button.
+    Timer {
+        interval: 300ms;
+        running: on-link || on-corner;
+        triggered => { check-mouse(); }
+    }
+
+    out property <physical-length> canvas-w: wide + 2 * from;
+    out property <physical-length> canvas-h: h + from + whole(36px) + rim;
+}

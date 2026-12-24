@@ -40,14 +40,16 @@ cargo run --release --example reading
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
+  - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
+- `app/src/pin.rs`: a snap that stays on top of other windows: moving, resizing and unpinning it.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
-- `app/src/picture.rs`: the picture in memory that Slint draws into.
+- `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste.
 - `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`: the check with Windows' own text reader.
 - `app/fonts/`: Geist and its licence.
@@ -56,6 +58,7 @@ cargo run --release --example reading
 - `core/src/store.rs`: saves reminders, the history and settings, with a daily backup.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
+- `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
 - `core/tests/phrases.md` and `core/tests/snaps.md`: every phrase and every kind of screenshot TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
 ## People
@@ -65,9 +68,9 @@ cargo run --release --example reading
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **In progress:** D4, reminders: works on Pau's laptop, also after a restart. Still to check there: the sound. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
-- **In progress:** D5, snap: works on Pau's laptop. A few more kinds of screenshots are still to check there
-- **Pending:** D6 to D10 (see `docs/scope.md`)
+- **Done:** D4, reminders, and D5, snap: both work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **In progress:** D6, pin a snap: built, still to check on Pau's laptop
+- **Pending:** D7 to D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

@@ -3,6 +3,7 @@
 pub mod clock;
 pub mod reading;
 pub mod repeat;
+pub mod resize;
 pub mod say;
 pub mod snap;
 pub mod store;

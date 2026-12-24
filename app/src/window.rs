@@ -1,15 +1,16 @@
 //! The see-through window TaDock lives in.
 //!
-//! Slint draws the notch into a picture in memory, without the graphics card. This file puts that
-//! picture on the screen as a "layered" window: every pixel keeps its own transparency, and a
-//! click on a fully see-through pixel goes to the app behind it.
+//! Slint draws the notch into a picture in memory, without the graphics card, and `picture.rs` puts
+//! that on the screen. This file looks after the window: the mouse, the keyboard, when to show, and
+//! when to stay out of the way.
 
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{copy, paste};
 use crate::computer::{Alarm, Laptop, folder, say_sorry, wide};
 use crate::full_screen::FullScreen;
 use crate::picture::Picture;
-use crate::reader::{Words, ask};
+use crate::pin::{self, Pin, UNPIN};
+use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk};
 use crate::{Look, Mode, Settings, Snap, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -20,12 +21,13 @@ use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use tadock_core::Moment;
 use tadock_core::store::{Opened, Store};
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
+    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -48,27 +50,32 @@ const LOOK_AGAIN_TIMER: usize = 1;
 const START_SNAP: u32 = WM_APP + 3;
 /// Windows is done reading the text in a snap.
 const READ_DONE: u32 = WM_APP + 4;
+/// Someone clicked Pin on the card of a snap, or Undo after Unpin. (WM_APP + 5 is Unpin.)
+const PIN: u32 = WM_APP + 6;
+pub const PIN_AGAIN: u32 = WM_APP + 7;
 /// Windows sends this when the mouse leaves the window.
-const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
 const SHORTCUT: i32 = 1;
 const SNAP_SHORTCUT: i32 = 2;
 /// How far the mouse has to move before a click on the cat becomes a slide.
 const SLIDE_AFTER: f32 = 6.0;
 /// Space kept between TaDock and the sides of the screen.
-const EDGE: f32 = 8.0;
+pub const EDGE: f32 = 8.0;
 
 thread_local!(static NOTCH: OnceCell<Rc<Notch>> = const { OnceCell::new() });
+thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
 
 /// What Slint asks from the computer: a window, a clock and the clipboard.
 struct Computer {
-    view: Rc<MinimalSoftwareWindow>,
     started: Instant,
 }
 
 impl Platform for Computer {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.view.clone())
+        let view = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+        VIEW.set(Some(view.clone()));
+        Ok(view)
     }
     fn duration_since_start(&self) -> Duration {
         self.started.elapsed()
@@ -84,6 +91,11 @@ impl Platform for Computer {
     fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
         matches!(clipboard, Clipboard::DefaultClipboard).then(|| paste(our_window())).flatten()
     }
+}
+
+/// What Slint draws the newest screen with. It's there right after that screen is made.
+pub fn newest_view() -> Rc<MinimalSoftwareWindow> {
+    VIEW.take().expect("Slint didn't ask for a window")
 }
 
 /// The mouse button is held down on her.
@@ -120,6 +132,10 @@ struct Notch {
     dragging: Cell<bool>,
     /// The words in the last snap, once they are read.
     words: RefCell<Option<Receiver<Words>>>,
+    /// The picture in it and where it was, in case it gets pinned.
+    shot: RefCell<Option<(Arc<Shot>, POINT)>>,
+    /// The pin that was just taken off, for as long as there is an Undo.
+    unpinned: RefCell<Option<Rc<Pin>>>,
     /// She was asked for with a shortcut, so she shows even over a full screen app.
     asked: Cell<bool>,
     /// Knows when to stay out of the way.
@@ -159,8 +175,7 @@ pub fn run() {
 
     let Some((folder, store, opened)) = open_reminders() else { return };
 
-    let view = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
-    let computer = Computer { view: view.clone(), started: Instant::now() };
+    let computer = Computer { started: Instant::now() };
     slint::platform::set_platform(Box::new(computer)).expect("Slint was already set up");
     let ui = TaDock::new().expect("the notch could not be made");
     let desk = Desk::new(&ui, store, Box::new(Laptop));
@@ -172,7 +187,7 @@ pub fn run() {
         desk,
         alarm: Alarm::new(),
         folder,
-        view,
+        view: newest_view(),
         picture: RefCell::new(Picture::new(2, 2)),
         fresh: Cell::new(true),
         moved: Cell::new(true),
@@ -184,6 +199,8 @@ pub fn run() {
         aim: RefCell::new(None),
         dragging: Cell::new(false),
         words: RefCell::new(None),
+        shot: RefCell::new(None),
+        unpinned: RefCell::new(None),
         asked: Cell::new(false),
         full_screen: FullScreen::default(),
         away: Cell::new(None),
@@ -317,8 +334,11 @@ impl Notch {
         self.ui.on_quit(with(|n| unsafe {
             DestroyWindow(n.hwnd);
         }));
-        // Both of these change windows, so they wait until this click is over.
+        // These change windows, so they wait until this click is over.
         let snap = self.ui.global::<Snap>();
+        snap.on_pin(with(|n| unsafe {
+            PostMessageW(n.hwnd, PIN, 0, 0);
+        }));
         snap.on_start(with(|n| unsafe {
             PostMessageW(n.hwnd, START_SNAP, 0, 0);
         }));
@@ -344,6 +364,7 @@ impl Notch {
             self.follow_mode();
             self.fit(true);
             self.draw();
+            pin::draw_all(self.ui.global::<Look>().get_dark());
             if self.view.has_active_animations() {
                 // Wait for the screen's next frame. The short sleep is for computers that don't wait.
                 let asked = Instant::now();
@@ -460,8 +481,7 @@ impl Notch {
     /// Draws what changed and hands the picture to Windows.
     fn draw(&self) {
         let mut picture = self.picture.borrow_mut();
-        let whole = RECT { left: 0, top: 0, right: picture.w, bottom: picture.h };
-        let mut changed = whole;
+        let mut changed = picture.whole();
         let drew = self.view.draw_if_needed(|renderer| {
             let fresh = self.fresh.replace(false);
             if fresh {
@@ -485,35 +505,23 @@ impl Notch {
             return;
         }
         if self.moved.replace(false) {
-            changed = whole;
+            changed = picture.whole();
         }
         let screen = self.screen.get();
         let middle = (screen.left + screen.right) / 2 + self.place.get();
-        let at = POINT { x: middle - picture.w / 2, y: screen.top };
-        let size = SIZE { cx: picture.w, cy: picture.h };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let news = UPDATELAYEREDWINDOWINFO {
-            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-            hdcDst: null_mut(),
-            pptDst: &at,
-            psize: &size,
-            hdcSrc: picture.dc,
-            pptSrc: &POINT { x: 0, y: 0 },
-            crKey: 0,
-            pblend: &blend,
-            dwFlags: ULW_ALPHA,
-            prcDirty: &changed,
-        };
-        unsafe { UpdateLayeredWindowIndirect(self.hwnd, &news) };
+        picture.show(self.hwnd, POINT { x: middle - picture.w / 2, y: screen.top }, changed);
     }
 
     /// Opening takes the keyboard. Closing gives it back to the app that had it.
     fn follow_mode(&self) {
+        // A picture takes room, so it goes as soon as nothing can ask for it again.
+        match self.ui.get_mode() {
+            Mode::Aim | Mode::Snapped | Mode::Edit | Mode::Said => {}
+            _ => drop(self.shot.take()),
+        }
+        if self.ui.get_mode() != Mode::Said {
+            self.unpinned.take();
+        }
         if self.asked.get() && self.ui.get_small() {
             self.asked.set(false); // done with her
             if self.full_screen.hides_her() {
@@ -607,6 +615,7 @@ impl Notch {
             return;
         }
         self.words.take(); // the one before may still be read, but it's too late now
+        self.shot.take();
         self.come_back();
         let front = unsafe { GetForegroundWindow() };
         let before = if front == self.hwnd { self.app_before.get() } else { front };
@@ -648,7 +657,9 @@ impl Notch {
         aim.close();
         self.dragging.set(false);
         self.show_or_hide();
-        let Some(shot) = shot else { return self.desk.card_over() };
+        let Some((shot, at)) = shot else { return self.desk.card_over() };
+        let shot = Arc::new(shot);
+        self.shot.replace(Some((shot.clone(), at)));
         self.ui.global::<Snap>().set_reading(true);
         let (send, words) = channel();
         self.words.replace(Some(words));
@@ -669,14 +680,28 @@ impl Notch {
         }
         match words {
             Some(words) => self.desk.snap(&words),
+            // It can still be pinned, or used for a reminder.
             None => {
-                self.desk.card_over();
+                self.desk.snap(&[]);
                 say_sorry(
                     "Windows couldn't read that.\n\nIf this keeps happening, open Settings, Time & language, \
                      Language & region, and add English. That is what Windows reads text with.",
                 );
             }
         }
+    }
+
+    /// The picture stays on the screen, right where the box was.
+    fn pin_snap(&self) {
+        let Some((shot, at)) = self.shot.take() else { return };
+        let name = self.ui.global::<Snap>().get_name();
+        pin::add(self.hwnd, &shot, at, name, self.ui.global::<Look>().get_dark());
+        self.desk.card_over();
+    }
+
+    fn unpin(&self, window: HWND) {
+        let pin = pin::take_off(window);
+        self.unpinned.replace(pin.filter(|pin| self.desk.unpinned(pin.name())));
     }
 
     fn send(&self, event: WindowEvent) {
@@ -733,13 +758,7 @@ impl Notch {
         match message {
             WM_MOUSEMOVE => {
                 if !self.mouse_inside.replace(true) {
-                    let mut leave = TRACKMOUSEEVENT {
-                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: self.hwnd,
-                        dwHoverTime: 0,
-                    };
-                    unsafe { TrackMouseEvent(&mut leave) };
+                    say_when_it_leaves(self.hwnd);
                 }
                 if !self.slide() {
                     self.send(WindowEvent::PointerMoved { position: self.spot(l) });
@@ -876,6 +895,11 @@ impl Notch {
             WM_HOTKEY if w == SNAP_SHORTCUT as usize => self.start_snap(),
             START_SNAP => self.start_snap(),
             READ_DONE => self.read_done(),
+            PIN => self.pin_snap(),
+            UNPIN => self.unpin(w as HWND),
+            PIN_AGAIN => {
+                self.unpinned.take().into_iter().for_each(pin::put_back);
+            }
             AIM if self.aim.borrow().is_some() => match w {
                 aim::STARTED | aim::TOO_SMALL => {
                     self.dragging.set(w == aim::STARTED);
@@ -904,6 +928,8 @@ impl Notch {
                 DestroyWindow(self.hwnd);
             },
             WM_DESTROY => {
+                pin::take_all_off();
+                self.unpinned.take();
                 self.watch_full_screen(ABM_REMOVE);
                 unsafe { PostQuitMessage(0) };
             }
@@ -974,7 +1000,18 @@ pub fn our_window() -> HWND {
     NOTCH.with(|n| n.get().map_or(null_mut(), |n| n.hwnd))
 }
 
-fn mouse() -> POINT {
+/// Asks Windows for one WM_MOUSELEAVE.
+pub fn say_when_it_leaves(window: HWND) {
+    let mut leave = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: window,
+        dwHoverTime: 0,
+    };
+    unsafe { TrackMouseEvent(&mut leave) };
+}
+
+pub fn mouse() -> POINT {
     let mut at = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut at) };
     at

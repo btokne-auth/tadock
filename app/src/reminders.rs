@@ -24,6 +24,8 @@ pub trait Computer {
     fn trouble(&self, why: &str);
     /// How long nobody touched the mouse or the keyboard.
     fn idle(&self) -> Duration;
+    /// Puts back the picture that was just unpinned.
+    fn pin_again(&self);
 }
 
 /// Later than this, a reminder was missed, not just due.
@@ -54,6 +56,8 @@ enum Undo {
     Due(How),
     /// Added from a snap, so its card comes back.
     Snap(i64),
+    /// A picture was unpinned.
+    Pin,
 }
 
 /// A row on its way out of the list.
@@ -1003,6 +1007,10 @@ impl Desk {
                 self.refresh();
                 return self.show_snap();
             }
+            Some(Undo::Pin) => {
+                self.computer.pin_again();
+                return self.card_over();
+            }
             None => return self.card_over(),
         };
         self.take_back(&how);
@@ -1092,6 +1100,17 @@ impl Desk {
         };
         let pick = Pick { snapped: true, ..Pick::new(None, &found.name, at, repeat, date) };
         self.start_pick(pick, &note_from(&found), false);
+    }
+
+    /// A picture was taken off the screen. True if she can offer to put it back: not while she's busy
+    /// with something else, or can't be seen.
+    pub fn unpinned(&self, name: &str) -> bool {
+        let ui = self.ui();
+        let free = ui.get_small() || matches!(*self.undo.borrow(), Some(Undo::Pin));
+        if free && !ui.get_hidden() {
+            self.say(name, "Unpinned", Undo::Pin);
+        }
+        free && !ui.get_hidden()
     }
 
     fn copy_snap(&self) {

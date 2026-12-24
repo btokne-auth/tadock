@@ -2,7 +2,7 @@
 
 use crate::clipboard::copy;
 use crate::reminders::Computer;
-use crate::window::our_window;
+use crate::window::{PIN_AGAIN, our_window};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -17,7 +17,7 @@ use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
 use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_TOPMOST, MessageBoxW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_TOPMOST, MessageBoxW, PostMessageW};
 
 /// The apps in this list open when the user signs in to Windows. No admin rights needed.
 const AT_SIGN_IN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -94,6 +94,10 @@ impl Computer for Laptop {
         let known = unsafe { GetLastInputInfo(&mut last) } != 0;
         let idle = unsafe { GetTickCount() }.wrapping_sub(last.dwTime);
         Duration::from_millis(if known { idle as u64 } else { 0 })
+    }
+
+    fn pin_again(&self) {
+        unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
     }
 }
 

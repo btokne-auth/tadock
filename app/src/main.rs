@@ -15,6 +15,8 @@ mod full_screen;
 #[cfg(windows)]
 mod picture;
 #[cfg(windows)]
+mod pin;
+#[cfg(windows)]
 mod reader;
 #[cfg(windows)]
 mod reminders;

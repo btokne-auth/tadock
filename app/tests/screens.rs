@@ -7,9 +7,9 @@ slint::include_modules!();
 #[allow(dead_code)]
 mod reminders;
 
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{LogicalPosition, Model, PhysicalSize, PlatformError};
+use slint::{LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -37,6 +37,7 @@ struct Pretend {
     sounds: Rc<Cell<u32>>,
     copied: Rc<RefCell<String>>,
     idle: Rc<Cell<u64>>,
+    pins: Rc<Cell<u32>>,
 }
 impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
@@ -58,6 +59,9 @@ impl reminders::Computer for Pretend {
     fn idle(&self) -> Duration {
         Duration::from_secs(self.idle.get())
     }
+    fn pin_again(&self) {
+        self.pins.set(self.pins.get() + 1);
+    }
 }
 
 /// TaDock on a pretend laptop.
@@ -70,6 +74,8 @@ struct Laptop {
     copied: Rc<RefCell<String>>,
     /// For how many seconds nobody touched it.
     idle: Rc<Cell<u64>>,
+    /// How many pictures are pinned.
+    pins: Rc<Cell<u32>>,
 }
 
 impl Laptop {
@@ -81,16 +87,17 @@ impl Laptop {
         view.dispatch_event(WindowEvent::WindowActiveChanged(true));
         let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
         let sounds = Rc::new(Cell::new(0));
-        let (copied, idle) = (Rc::default(), Rc::default());
+        let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
             copied: Rc::clone(&copied),
             idle: Rc::clone(&idle),
+            pins: pins.clone(),
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Box::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle };
+        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins };
         laptop.wait(100);
         laptop
     }
@@ -476,7 +483,7 @@ fn a_snap_becomes_a_reminder() {
     l.snap("Team lunch bukas 12nn\nsa Ayala ha");
     assert_eq!(l.found(), "Team lunch sa Ayala | Tomorrow, 12:00 PM");
     assert!(snap.get_has_time() && snap.get_has_text());
-    l.click(100.0, 122.0 - 30.0); // Copy text
+    l.click(160.0, 122.0 - 30.0); // Copy text
     assert!(snap.get_copied() && *l.copied.borrow() == "Team lunch bukas 12nn sa Ayala ha");
     l.click(300.0, 122.0 - 30.0); // Remind me
     assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch sa Ayala | Tomorrow, 12 PM"));
@@ -549,8 +556,93 @@ fn a_snap_without_a_time_asks_for_one() {
     l.snap("");
     assert_eq!(l.found(), "Screenshot | No text in this one");
     assert!(!snap.get_has_text());
-    l.click(100.0, 122.0 - 30.0); // the button is as wide as the card
+    l.click(200.0, 122.0 - 30.0); // there's no Copy text, so Remind me is wider
     assert_eq!((l.ui.get_mode(), picker.get_name().as_str()), (Mode::Edit, "Screenshot"));
+}
+
+#[test]
+fn pinning_and_unpinning() {
+    let l = Laptop::new();
+    let (snap, card) = (l.ui.global::<Snap>(), l.ui.global::<Card>());
+    let pins = l.pins.clone();
+    snap.on_pin(move || pins.set(pins.get() + 1));
+    for (times, text) in [(1, "Team lunch bukas 12nn"), (2, "")] {
+        l.snap(text);
+        l.click(50.0, 122.0 - 30.0);
+        assert_eq!(l.pins.get(), times);
+        l.desk.card_over(); // the window does this after pinning it
+        assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Rest, 0));
+    }
+    // Unpin can be taken back for a few seconds. The next one replaces it.
+    assert!(l.desk.unpinned("Screenshot") && l.desk.unpinned("Team lunch"));
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch | Unpinned"));
+    l.wait(400);
+    l.click(350.0, 22.0);
+    assert_eq!((l.ui.get_mode(), l.pins.get()), (Mode::Rest, 3));
+    l.away();
+    assert!(l.desk.unpinned("Team lunch"));
+    l.wait(6000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+    // Never over something else, or while she can't be seen.
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    assert!(!l.desk.unpinned("Team lunch"));
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.ui.invoke_fold();
+    l.away();
+    l.clock("2026-12-24 15:00");
+    assert!(!l.desk.unpinned("Team lunch"));
+    assert_eq!((l.ui.get_mode(), card.get_name().as_str()), (Mode::Due, "Submit form"));
+    card.invoke_done();
+    assert!(!l.desk.unpinned("Team lunch")); // its Undo is still there
+    assert_eq!(l.said(), "Submit form | Done");
+    l.wait(6000);
+    l.ui.set_hidden(true);
+    assert!(!l.desk.unpinned("Team lunch"));
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+}
+
+/// Draws a pinned picture of `w` x `h` pixels, and gives back the page, its width and where the picture is.
+fn pinned(zoom: f32, w: u32, h: u32, colour: impl Fn(u32, u32) -> [u8; 3]) -> (Vec<[u8; 4]>, usize, usize) {
+    let _ = slint::platform::set_platform(Box::new(Screen));
+    let pin = Pinned::new().unwrap();
+    let view = VIEWS.take().unwrap();
+    pin.show().unwrap();
+    let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
+    for (i, pixel) in picture.make_mut_slice().iter_mut().enumerate() {
+        *pixel = colour(i as u32 % w, i as u32 / w).into();
+    }
+    pin.set_picture(slint::Image::from_rgb8(picture));
+    pin.set_w(w as f32);
+    pin.set_h(h as f32);
+    view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: zoom });
+    let (wide, high) = (pin.get_canvas_w().round() as u32, pin.get_canvas_h().round() as u32);
+    view.set_size(PhysicalSize::new(wide, high));
+    let mut page = vec![PremultipliedRgbaColor::default(); (wide * high) as usize];
+    view.draw_if_needed(|r| {
+        r.render(&mut page, wide as usize);
+    });
+    let page = page.iter().map(|p| [p.red, p.green, p.blue, p.alpha]).collect();
+    (page, wide as usize, pin.get_from().round() as usize)
+}
+
+#[test]
+fn a_pinned_picture_stays_perfectly_sharp() {
+    let colour = |x: u32, y: u32| [(x * 7) as u8, (y * 13) as u8, (x * 31 + y * 17) as u8];
+    for zoom in [1.0, 1.1, 1.25, 1.33, 1.5, 1.75, 2.0, 2.25, 3.0] {
+        for (w, h) in [(550, 320), (411, 97), (301, 9)] {
+            let (page, wide, from) = pinned(zoom, w, h, colour);
+            let round = (h.min(w) as f32 / 6.0).min(11.0 * zoom) as u32 + 1; // its corners are cut round
+            for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+                if (x < round || x >= w - round) && (y < round || y >= h - round) {
+                    continue;
+                }
+                let [r, g, b] = colour(x, y);
+                let there = page[(from + y as usize) * wide + from + x as usize];
+                assert_eq!(there, [r, g, b, 255], "{x}, {y} of {w} x {h} at {zoom}");
+            }
+        }
+    }
 }
 
 #[test]

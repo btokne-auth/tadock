@@ -3,7 +3,11 @@
 use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect,
+};
 
 /// One pixel, in the order Windows wants it.
 #[repr(C)]
@@ -74,6 +78,35 @@ impl Picture {
 
     pub fn pixels(&mut self) -> &mut [Pixel] {
         unsafe { std::slice::from_raw_parts_mut(self.pixels, (self.w * self.h) as usize) }
+    }
+
+    /// Puts it on the screen as a "layered" window: every pixel keeps its own transparency, and a
+    /// click on a fully see-through pixel goes to the app behind it. `at` is its top left corner.
+    pub fn show(&self, window: HWND, at: POINT, changed: RECT) {
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let news = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: null_mut(),
+            pptDst: &at,
+            psize: &SIZE { cx: self.w, cy: self.h },
+            hdcSrc: self.dc,
+            pptSrc: &POINT { x: 0, y: 0 },
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: &changed,
+        };
+        unsafe { UpdateLayeredWindowIndirect(window, &news) };
+    }
+
+    /// All of it, for when everything has changed.
+    pub fn whole(&self) -> RECT {
+        RECT { left: 0, top: 0, right: self.w, bottom: self.h }
     }
 }
 

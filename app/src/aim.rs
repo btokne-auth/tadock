@@ -141,8 +141,8 @@ impl Aim {
         self.tell(STARTED);
     }
 
-    /// What is inside the box.
-    pub fn shot(&self) -> Option<Shot> {
+    /// What is inside the box, and where its top left corner is on the desktop.
+    pub fn shot(&self) -> Option<(Shot, POINT)> {
         let area = self.area()?;
         let (w, h) = ((area.right - area.left) as usize, (area.bottom - area.top) as usize);
         let mut screen = self.screen.borrow_mut();
@@ -151,7 +151,8 @@ impl Aim {
         for row in screen.pixels().chunks_exact(wide).skip(area.top as usize).take(h) {
             row[area.left as usize..][..w].iter().for_each(|pixel| pixels.extend(pixel.bytes()));
         }
-        Some(Shot { w, h, pixels })
+        let at = POINT { x: self.corner.x + area.left, y: self.corner.y + area.top };
+        Some((Shot { w, h, pixels }, at))
     }
 
     fn tell(&self, what: usize) {

@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop.
+Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6) is built.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -227,7 +227,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Text with a time:** suggests the reminder, ready to confirm or edit.
 - **Text with no time:** suggests the name, and Remind me asks for the time.
 - **Only a picture:** no text to copy, but it can still be pinned, kept or used for a reminder.
-- **Keep** puts the picture on the shelf (D9). **Pin** floats it on top of other windows (D6).
+- **Keep** puts the picture on the shelf (D9). **Pin** floats it on top of other windows.
 
 As built in D5:
 - Ctrl + Alt + W or the Snap button freezes and dims the screen, on every monitor. Drag a box, or press Esc, right-click, Cancel or the shortcut again to stop. TaDock steps aside while the box is drawn.
@@ -235,6 +235,16 @@ As built in D5:
 - The card never takes the keyboard, and closes by itself after a minute. Remind me can be undone, and then the card comes back.
 - In a chat, the newest message with a time wins. "3pm pala" or "sa Monday na lang" changes the plan above it. A time like 2:07 PM with nothing beside it is when the message was sent, so it's skipped.
 - What it understands is listed in `core/tests/snaps.md`.
+- If Windows can't read the text at all, the card still comes up, so the picture can be pinned or used for a reminder.
+
+As built in D6:
+- **Pin** on the card of a snap closes the card, and the picture stays on the screen right where the box was. Pin as many as you like.
+- Drag the picture to move it, and drag its bottom right corner to resize it. It keeps its shape. It never takes the keyboard from the app in use.
+- A very large snap starts smaller, at three quarters of the screen at most.
+- **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
+- It stays on top until Unpin, also over full screen videos and games, and while TaDock is hidden for an hour. (Proposed)
+- Pins aren't saved. They're gone when TaDock quits or the laptop restarts. The shelf (D9) is for keeping a picture. (Proposed)
+- "Hide when I share my screen" has to cover pins too, once it's built.
 
 ## How many snippets and shelf items (as designed in look F)
 - **No limit on either.** Both lists show about five rows, then scroll, and both can be searched.
