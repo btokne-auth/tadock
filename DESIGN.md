@@ -66,6 +66,7 @@ Sizes are in px at 100% zoom, width x height.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right.
 - **Lists:** about four rows, then scroll. Actions for a row show when the mouse is on it.
+- **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo for 5 seconds. No "are you sure?".
 - **Shadow:** soft and wide when open. Small at rest, so it never blocks clicks on the app behind.
 

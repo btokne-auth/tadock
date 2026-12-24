@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. Next: the reminder screens (D4).
+Status: building. Look F is locked, and the empty notch (D2) works on Pau's laptop. The reminder screens (D4) are built and wait for her test.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -120,6 +120,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer). Filipino support is unconfirmed.
 - **Memory:** fine so far, but that is the empty notch. Check again after each stage.
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
+- **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
 - **Drag and drop:** our own window can ask Windows for dropped files directly. Build and test it in D8. Dragging files out is moved to later.
 - **Office conversions:** they depend on the Word or Excel version on the laptop.
@@ -206,6 +207,8 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Laptop was off or asleep:** one card shows on return, like "3 missed", with Later and See them. In the list they are labelled Missed. Opening one suggests the next full hour.
 - **Ignored while the laptop was on:** it waits at the top as "Missed 3:00 PM" until it is ticked, snoozed or changed. A reminder never disappears by itself.
 - **Several due at the same time:** show the first and say how many more. (Rule only, not in the demo.)
+- **Ringing while someone is typing in TaDock:** the sound plays, and the card waits until the panel is closed.
+- **Nobody touches the card for a minute:** it shrinks to the pill, which stays out and says "Missed 3:00 PM".
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
 - A month without that date uses its last day, then goes back to the original date the month after. Save the original date, or a reminder on the 31st slowly turns into the 28th.
@@ -253,6 +256,8 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 | Shelf clears after | 7 days; or 1 day, or Never |
 | History | Clear, with Undo |
 
+- Built so far: Start with Windows, Sound, Look, and the shortcut to open (it can't be changed yet). The other rows come with their features.
+- "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
 

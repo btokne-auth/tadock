@@ -1,15 +1,21 @@
-//! Draws the notch to picture files, so the design can be checked without Windows.
+//! Draws every screen to picture files, so the design can be checked without Windows.
 //! Run it with: cargo run --example pictures
-//! The pictures are saved in the folder "pictures".
+//! The pictures are saved in the folder "pictures". The clock in them says Dec 24, 2026, 2:15 PM.
 
 slint::include_modules!();
 
+#[path = "../src/reminders.rs"]
+#[allow(dead_code)]
+mod reminders;
+
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
-use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize, PlatformError};
 use std::{cell::Cell, rc::Rc, time::Duration};
+use tadock_core::store::{Draft, Store};
+use tadock_core::{Moment, read};
 
-thread_local!(static NOW: Cell<u64> = const { Cell::new(0) });
+thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 
 struct Paper(Rc<MinimalSoftwareWindow>);
 impl Platform for Paper {
@@ -18,13 +24,32 @@ impl Platform for Paper {
     }
     // The clock only moves when we say so, which lets us stop halfway through an animation.
     fn duration_since_start(&self) -> Duration {
-        Duration::from_millis(NOW.get())
+        Duration::from_millis(CLOCK.get())
+    }
+}
+
+/// A computer with its own time.
+#[derive(Clone)]
+struct Pretend(Rc<Cell<Moment>>);
+impl reminders::Computer for Pretend {
+    fn now(&self) -> Moment {
+        self.0.get()
+    }
+    fn sound(&self) {
+        println!("(sound)");
+    }
+    fn start_with_windows(&self, _on: bool) {}
+    fn dark(&self) -> bool {
+        false
+    }
+    fn trouble(&self, why: &str) {
+        panic!("{why}");
     }
 }
 
 fn pass(ms: u64) {
     for _ in 0..ms.div_ceil(16) {
-        NOW.set(NOW.get() + 16);
+        CLOCK.set(CLOCK.get() + 16);
         slint::platform::update_timers_and_animations();
     }
 }
@@ -34,15 +59,31 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper(view.clone()))).unwrap();
     let ui = TaDock::new().unwrap();
     ui.show().unwrap();
+    let _ = std::fs::remove_dir_all("pictures");
     std::fs::create_dir_all("pictures").unwrap();
     let scale: f32 = std::env::args().nth(1).and_then(|x| x.parse().ok()).unwrap_or(2.0);
     view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+    view.dispatch_event(WindowEvent::WindowActiveChanged(true));
 
-    ui.set_memory("12.3 MB".into());
-    ui.set_cpu("0.0%".into());
-    ui.set_system("11 24H2, 125%".into());
+    let time = Rc::new(Cell::new("2026-12-24 14:15".parse::<Moment>().unwrap()));
+    let store = Store::in_memory().unwrap();
+    let add = |store: &Store, line: &str| {
+        let heard = read(line, time.get());
+        let draft = Draft {
+            repeat: heard.repeat,
+            date: heard.date,
+            ..Draft::new(&heard.name, heard.when().unwrap())
+        };
+        store.add(&draft).unwrap()
+    };
+    for line in ["call the supplier 3pm", "send the invoice 3pm"] {
+        store.tick(add(&store, line), time.get()).unwrap();
+    }
+    let desk = reminders::Desk::new(&ui, store, Box::new(Pretend(time.clone())));
+    desk.check("While your laptop was off");
 
-    let snap = |name: &str, back: [u8; 3]| {
+    let snap = |name: &str| {
+        pass(700);
         let (w, h) = ((ui.get_canvas_w() * scale) as u32, (ui.get_canvas_h() * scale) as u32);
         view.set_size(PhysicalSize::new(w, h));
         view.request_redraw();
@@ -50,45 +91,101 @@ fn main() {
         view.draw_if_needed(|r| {
             r.render(&mut page, w as usize);
         });
+        let back = if ui.global::<Look>().get_dark() { [29, 42, 49] } else { [201, 214, 218] };
         save(name, &page, w, h, back);
     };
-    let light = [201, 214, 218];
-    let night = [29, 42, 49];
+    let point = |x: f32, y: f32| view.dispatch_event(WindowEvent::PointerMoved { position: at(&ui, x, y) });
+    let click = |x: f32, y: f32| {
+        let (position, button) = (at(&ui, x, y), PointerEventButton::Left);
+        view.dispatch_event(WindowEvent::PointerMoved { position });
+        view.dispatch_event(WindowEvent::PointerPressed { position, button });
+        view.dispatch_event(WindowEvent::PointerReleased { position, button });
+        pass(60);
+    };
+    let press = |key: slint::SharedString| {
+        view.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+        view.dispatch_event(WindowEvent::KeyReleased { text: key });
+    };
+    let write = |text: &str| text.chars().for_each(|c| press(c.into()));
 
-    snap("nap", light);
-    view.dispatch_event(WindowEvent::PointerMoved { position: at(&ui, 48.0, 25.0) });
-    pass(500);
-    snap("rest", light);
-    ui.set_menu(true);
-    pass(100);
-    snap("menu", light);
-    ui.set_menu(false);
-    ui.invoke_open();
-    pass(96);
-    snap("opening", light);
-    pass(500);
-    snap("open", light);
-    let (x, y) = (60.0, 48.0 + 32.0);
-    view.dispatch_event(WindowEvent::PointerMoved { position: at(&ui, x, y) });
-    for key in "pasa report bukas 3pm".chars() {
-        view.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
-        view.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    snap("01 nap");
+    point(30.0, 20.0);
+    snap("02 nothing left");
+    click(100.0, 48.0);
+    snap("03 open, empty");
+    write("pasa report bukas 3pm");
+    snap("04 typing");
+    press(Key::Return.into());
+    snap("05 added");
+    write("buy groceries");
+    snap("06 no time typed");
+    press(Key::Return.into());
+    snap("07 enter without a time");
+    click(345.0, 80.0); // the second guess
+    write("call Leo 9am today");
+    snap("08 time has passed");
+    for _ in 0..18 {
+        press(Key::Backspace.into());
     }
-    pass(200);
-    snap("typing", light);
-    let copy = at(&ui, 212.0, 48.0 + 206.0);
-    view.dispatch_event(WindowEvent::PointerMoved { position: copy });
-    let button = PointerEventButton::Left;
-    view.dispatch_event(WindowEvent::PointerPressed { position: copy, button });
-    view.dispatch_event(WindowEvent::PointerReleased { position: copy, button });
-    pass(200);
-    snap("copied", light);
-    pass(2000);
+    for (line, note) in [
+        (
+            "submit form 3pm",
+            "Attach the signed page. Ana needs it before the 3 PM meeting, so send it early.",
+        ),
+        ("reply to Ana 5:30pm", ""),
+        ("timesheet every friday 5pm", "Hours for the week"),
+        ("dentist jan 5 9am", ""),
+    ] {
+        write(line);
+        press(Key::Return.into());
+        let _ = note;
+    }
+    snap("09 six reminders");
+    click(30.0, 48.0 + 62.0 + 28.0);
+    snap("10 ticked");
+    click(30.0, 48.0 + 62.0 + 28.0);
+    click(120.0, 48.0 + 62.0 + 28.0);
+    snap("11 edit, name");
+    press(Key::Tab.into());
+    write("Attach the signed page. Ana needs it before the 3 PM meeting, so send it early.");
+    snap("12 edit, long note");
+    click(250.0, 48.0 + 300.0);
+    snap("13 edit, a time that is gone");
+    click(90.0, 48.0 + 192.0);
+    snap("14 whole month");
+    click(90.0, 48.0 + 192.0);
     ui.global::<Look>().set_dark(true);
-    snap("open-dark", night);
+    snap("15 edit, dark");
+    ui.global::<Look>().set_dark(false);
+    click(120.0, 48.0 + 425.0 - 20.0); // Delete
+    snap("16 deleted");
+    click(390.0, 48.0 + 62.0 + 28.0); // Undo
     ui.invoke_fold();
     pass(600);
-    snap("nap-dark", night);
+    time.set("2026-12-24 15:00".parse().unwrap());
+    desk.check("While your laptop was off");
+    snap("17 due");
+    ui.global::<Look>().set_dark(true);
+    snap("18 due, dark");
+    ui.global::<Look>().set_dark(false);
+    click(300.0, 52.0 + 162.0 - 30.0);
+    snap("19 done");
+    view.dispatch_event(WindowEvent::PointerExited);
+    pass(6000);
+    snap("20 pill");
+    time.set("2026-12-25 19:00".parse().unwrap());
+    desk.check("While your laptop was off");
+    snap("21 missed");
+    ui.global::<Card>().invoke_later();
+    snap("22 late pill");
+    ui.set_menu(true);
+    snap("23 late pill, menu");
+    ui.set_menu(false);
+    ui.set_mode(Mode::Settings);
+    snap("24 settings");
+    ui.global::<Look>().set_dark(true);
+    ui.invoke_open();
+    snap("25 late, dark");
 }
 
 /// A spot counted from the top left of the panel's column.

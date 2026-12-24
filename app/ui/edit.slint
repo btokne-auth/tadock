@@ -1,0 +1,293 @@
+// Change a reminder, or pick when it should come: name, note, day, time and repeat.
+import { Look } from "look.slint";
+import { Box, Button, Drawings, Icon, IconButton, Spot, Typing } from "parts.slint";
+import { DayCell, Picker } from "data.slint";
+
+component Week inherits Rectangle {
+    in property <[DayCell]> cells;
+    property <length> each: (self.width - 12px) / 7;
+    height: 62px;
+    for cell[i] in cells: Rectangle {
+        x: i * (each + 2px);
+        width: each;
+        border-radius: 12px;
+        background: cell.picked ? Look.accent : area.has-hover && !cell.off ? Look.button : transparent;
+        property <color> ink: cell.picked ? Look.on-accent : cell.off ? Look.off : Look.text;
+        Text {
+            y: 7px; height: 16px; width: parent.width;
+            text: cell.weekday;
+            color: cell.picked || cell.off ? ink : Look.muted;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            y: 23px; height: 25px; width: parent.width;
+            text: cell.number;
+            color: ink;
+            font-size: 19px;
+            font-weight: cell.picked ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        for dot in cell.dots: Rectangle {
+            x: (parent.width - cell.dots * 7px + 3px) / 2 + dot * 7px;
+            y: 50px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: ink;
+        }
+        area := TouchArea { clicked => { if (!cell.off) { Picker.pick-day(i); } } }
+    }
+}
+
+component Month inherits Rectangle {
+    in property <[DayCell]> cells;
+    property <length> each: self.width / 7;
+    for letter[i] in ["S", "M", "T", "W", "T", "F", "S"]: Text {
+        x: i * each; y: 0px; width: each; height: 18px;
+        text: letter;
+        color: Look.muted;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    for cell[i] in cells: Rectangle {
+        x: i.mod(7) * each + (each - 32px) / 2;
+        y: 20px + floor(i / 7) * 32px;
+        width: 32px;
+        height: 30px;
+        border-radius: 15px;
+        visible: cell.number != "";
+        background: cell.picked ? Look.accent : area.has-hover && !cell.off ? Look.button : transparent;
+        Text {
+            text: cell.number;
+            color: cell.picked ? Look.on-accent : cell.off ? Look.off : cell.today ? Look.accent-text : Look.text;
+            font-size: 14px;
+            font-weight: cell.picked || cell.today ? 600 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        area := TouchArea { clicked => { if (!cell.off) { Picker.pick-day(i); } } }
+    }
+}
+
+component PawShape inherits Path {
+    x: 0px;
+    y: 0px;
+    width: 34px;
+    height: 50px;
+    viewbox-width: 34;
+    viewbox-height: 50;
+    commands: "M8 50V24H26V50ZM31 20A14 12.5 0 1 1 3 20A14 12.5 0 1 1 31 20ZM9.8 11.63A4.6 5.6 -24 1 1 1.4 15.37A4.6 5.6 -24 1 1 9.8 11.63ZM17.16 7.36A4.6 5.6 -8 1 1 8.04 8.64A4.6 5.6 -8 1 1 17.16 7.36ZM25.96 8.64A4.6 5.6 8 1 1 16.84 7.36A4.6 5.6 8 1 1 25.96 8.64ZM32.6 15.37A4.6 5.6 24 1 1 24.2 11.63A4.6 5.6 24 1 1 32.6 15.37Z";
+}
+
+// The whole day as one bar. Slide the paw, or click any spot.
+component DayBar inherits Rectangle {
+    width: 436px;
+    height: 56px;
+    clip: true;
+    Rectangle { border-radius: 12px; background: Look.bar; }
+    Rectangle { x: 0px; width: 25%; border-top-left-radius: 12px; border-bottom-left-radius: 12px; background: Look.night; }
+    Rectangle { x: 0.75 * parent.width; width: 25%; border-top-right-radius: 12px; border-bottom-right-radius: 12px; background: Look.night; }
+    for icon in [{ at: 0.125, moon: true }, { at: 0.5, moon: false }, { at: 0.875, moon: true }]: Icon {
+        x: icon.at * parent.width - 8px;
+        y: 21px;
+        size: 16px;
+        tint: Look.bar-icon;
+        commands: icon.moon ? Drawings.moon : Drawings.sun;
+    }
+    for hour in 23: Rectangle {
+        x: (hour + 1) * parent.width / 24;
+        y: 0px;
+        width: 1px;
+        height: (hour + 1).mod(3) == 0 ? 13px : 7px;
+        background: Look.bar-line;
+    }
+    // Time that is already gone.
+    if Picker.past > 0: Rectangle {
+        x: 0px;
+        width: parent.width * Picker.past;
+        border-top-left-radius: 12px;
+        border-bottom-left-radius: 12px;
+        background: Look.past;
+    }
+    for other in Picker.others: Rectangle {
+        x: other * parent.width - 4px;
+        y: 43px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Look.accent;
+        border-width: 1.5px;
+        border-color: Look.on-accent;
+    }
+    paw := Rectangle {
+        x: Picker.spot * parent.width;
+        width: 0px;
+        animate x { duration: area.pressed ? 0ms : Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        Rectangle { x: -1px; y: 0px; width: 2px; height: 17px; background: Look.accent; }
+        Rectangle {
+            x: -17px; y: 12px; width: 34px; height: 50px;
+            PawShape { stroke: Look.cat-edge; stroke-width: 2.4px; }
+            PawShape { fill: Look.cat; }
+            PawShape {
+                fill: Look.eyes;
+                commands: "M17 16.5C20.5 16.5 24 21 23.5 24.2C23 27 19.5 26 17 26C14.5 26 11 27 10.5 24.2C10 21 13.5 16.5 17 16.5ZM7.94 13.23A1.9 2.7 -24 1 1 4.46 14.77A1.9 2.7 -24 1 1 7.94 13.23ZM14.68 8.74A1.9 2.7 -8 1 1 10.92 9.26A1.9 2.7 -8 1 1 14.68 8.74ZM23.08 9.26A1.9 2.7 8 1 1 19.32 8.74A1.9 2.7 8 1 1 23.08 9.26ZM29.54 14.77A1.9 2.7 24 1 1 26.06 13.23A1.9 2.7 24 1 1 29.54 14.77Z";
+            }
+        }
+    }
+    Rectangle { border-radius: 12px; border-width: 1px; border-color: Look.field-line; }
+    area := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { Picker.slide(self.mouse-x / self.width); } }
+        moved => { Picker.slide(self.mouse-x / self.width); }
+        scroll-event(e) => { Picker.step(e.delta-y > 0px ? 15 : -15); accept }
+    }
+}
+
+export component EditScreen inherits Rectangle {
+    property <length> note-h: max(38px, min(note.preferred-height, 3.4 * note.font-size * 1.3) + 20px);
+    property <length> grow: note-h - 38px;
+    property <length> body: 192px + grow;
+    property <int> weeks: ceil(Picker.cells.length / 7);
+    property <bool> choosing; // the repeat menu is open
+    out property <length> full-h: (Picker.whole-month ? 272px + 32px * weeks : 408px) + grow;
+    out property <bool> on-text: name.has-hover || when.has-hover || note-area.has-hover;
+    public function start(with-name: bool) {
+        choosing = false;
+        if (with-name) { name.select-all(); } else { when.select-all(); }
+    }
+
+    // Name and note
+    Box {
+        x: 12px; y: 12px; width: parent.width - 24px; height: 42px + note-h;
+        radius: 14px;
+        active: name.active || note.has-focus;
+        name := Typing {
+            x: 11px; y: 1px; width: parent.width - 22px; height: 41px;
+            hint: "Name"; label: "Name";
+            size: 17px; weight: 600; spacing: -0.17px;
+            text <=> Picker.name;
+            accepted => { Picker.save(); }
+        }
+        Rectangle { x: 14px; y: 41px; width: parent.width - 28px; height: 1px; background: Look.line; }
+        note-area := TouchArea { x: 0px; y: 42px; width: parent.width; height: note-h; clicked => { note.focus(); } }
+        note-box := Rectangle {
+            x: 14px; y: 42px + 10px; width: parent.width - 28px; height: note-h - 20px;
+            clip: true;
+            Text { x: 0px; y: 0px; text: "Add a note"; visible: note.text == ""; color: Look.placeholder; font-size: 14px; }
+            note := TextInput {
+                x: 0px;
+                // A long note slides up so the cursor stays in view.
+                y: min(0px, max(note-box.height - self.height, note-box.height - self.cursor-y - 1.4 * self.font-size));
+                property <length> cursor-y;
+                width: note-box.width;
+                height: max(note-box.height, self.preferred-height);
+                text <=> Picker.note;
+                color: Look.text;
+                font-size: 14px;
+                single-line: false;
+                wrap: word-wrap;
+                selection-background-color: Look.selection;
+                selection-foreground-color: Look.text;
+                accessible-role: text-input;
+                accessible-label: "Note";
+                cursor-position-changed(at) => { self.cursor-y = at.y; }
+            }
+        }
+    }
+
+    // The big line always shows the result, and can be typed over.
+    Box {
+        x: 12px; y: 100px + grow; width: parent.width - 24px; height: 52px;
+        radius: 14px;
+        active: when.active;
+        when := Typing {
+            x: 11px; width: parent.width - 11px - hint.width - 60px;
+            hint: "fri 4:30pm"; label: "Day and time";
+            size: 24px; weight: 600; spacing: -0.7px;
+            all-at-once: true;
+            text <=> Picker.when;
+            edited(text) => { Picker.type(text); }
+            accepted => { Picker.save(); }
+            left => { Picker.stop-typing(); }
+            arrow(way) => { Picker.step(way * 5); }
+        }
+        hint := Text {
+            x: parent.width - self.width - 46px;
+            width: min(156px, self.preferred-width);
+            text: Picker.hint;
+            color: Look.muted;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton { x: parent.width - 36px; y: 5px; width: 28px; height: 21px; radius: 6px; tint: Look.muted; icon: Drawings.up; clicked => { Picker.step(5); } }
+        IconButton { x: parent.width - 36px; y: 26px; width: 28px; height: 21px; radius: 6px; tint: Look.muted; icon: Drawings.down; clicked => { Picker.step(-5); } }
+    }
+
+    Spot {
+        x: 12px; y: 160px + grow; width: month.preferred-width + 36px; height: 28px;
+        clicked => { Picker.flip(); }
+        month := Text { x: 10px; text: Picker.month; color: Look.text; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+        Icon { x: 12px + month.preferred-width; y: 5px; size: 18px; commands: Drawings.more; }
+    }
+    IconButton { x: parent.width - 72px; y: 160px + grow; width: 30px; height: 28px; icon: Drawings.left; off: !Picker.can-go-back; clicked => { Picker.page(-1); } }
+    IconButton { x: parent.width - 42px; y: 160px + grow; width: 30px; height: 28px; icon: Drawings.right; clicked => { Picker.page(1); } }
+
+    if !Picker.whole-month: Week { x: 12px; y: body; width: parent.width - 24px; cells: Picker.cells; }
+    if !Picker.whole-month: DayBar { x: 22px; y: body + 72px; }
+    if !Picker.whole-month: Rectangle {
+        x: 22px; y: body + 132px; width: 436px; height: 24px;
+        for hour[i] in ["6 AM", "9 AM", "12 PM", "3 PM", "6 PM", "9 PM"]: Spot {
+            x: (i + 2) * parent.width / 8 - 26px;
+            width: 52px;
+            radius: 7px;
+            clicked => { Picker.pick-hour(i); }
+            Text {
+                text: hour;
+                color: i == Picker.hour ? Look.accent-text : Look.muted;
+                font-size: 12px;
+                font-weight: i == Picker.hour ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if Picker.whole-month: Month { x: 12px; y: body; width: parent.width - 24px; height: 20px + 32px * weeks; cells: Picker.cells; }
+
+    HorizontalLayout {
+        x: 12px; y: full-h - 48px; width: parent.width - 24px; height: 36px;
+        spacing: 8px;
+        Button { text: "Back"; horizontal-stretch: 0; clicked => { Picker.back(); } }
+        if Picker.can-delete: Button { text: "Delete"; horizontal-stretch: 0; clicked => { Picker.delete(); } }
+        if Picker.can-repeat: repeat := Button {
+            text: Picker.repeat;
+            icon: Drawings.more;
+            horizontal-stretch: 0;
+            clicked => { menu-x = self.x; choosing = !choosing; }
+        }
+        Button { text: Picker.ok; main: true; off: Picker.bad; horizontal-stretch: 1; clicked => { Picker.save(); } }
+    }
+
+    // The repeat menu
+    property <length> menu-x;
+    if choosing: TouchArea { clicked => { choosing = false; } }
+    if choosing: Rectangle {
+        x: 12px + menu-x; y: full-h - 226px; width: 176px; height: 170px;
+        border-radius: 12px;
+        background: Look.popover;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: Look.shadow.with-alpha(0.24);
+        for choice[i] in Picker.repeats: Spot {
+            x: 5px; y: 5px + i * 32px; width: parent.width - 10px; height: 32px;
+            clicked => { choosing = false; Picker.pick-repeat(i); }
+            Text { x: 10px; text: choice; color: Look.text; font-size: 14px; vertical-alignment: center; }
+            if i == Picker.repeat-picked: Icon { x: parent.width - 24px; y: 9px; size: 14px; commands: Drawings.check; }
+        }
+    }
+}

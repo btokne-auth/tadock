@@ -1,0 +1,152 @@
+//! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
+
+use crate::reminders::Computer;
+use std::path::PathBuf;
+use std::ptr::null_mut;
+use tadock_core::{Day, Moment};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME};
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    RegSetKeyValueW,
+};
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
+use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_TOPMOST, MessageBoxW};
+
+/// The apps in this list open when the user signs in to Windows. No admin rights needed.
+const AT_SIGN_IN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const NAME: &str = "TaDock";
+
+pub struct Laptop;
+
+impl Computer for Laptop {
+    fn now(&self) -> Moment {
+        let mut t = SYSTEMTIME::default();
+        unsafe { GetLocalTime(&mut t) };
+        let day =
+            Day::new(t.wYear as i32, t.wMonth as u32, t.wDay as u32).expect("the clock has no such day");
+        Moment::new(day, t.wHour as u32 * 60 + t.wMinute as u32)
+    }
+
+    /// The sound Windows uses for reminders, so it follows the user's own sound settings.
+    fn sound(&self) {
+        let name = wide("Notification.Reminder");
+        let how = SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM;
+        unsafe { PlaySoundW(name.as_ptr(), null_mut(), how) };
+    }
+
+    fn start_with_windows(&self, on: bool) {
+        let (path, name) = (wide(AT_SIGN_IN), wide(NAME));
+        let Ok(app) = std::env::current_exe() else { return };
+        let app = wide(&format!("\"{}\"", app.display()));
+        unsafe {
+            if !on {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, path.as_ptr(), name.as_ptr());
+            } else if text(AT_SIGN_IN, NAME) != app {
+                let size = size_of_val(app.as_slice()) as u32;
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    path.as_ptr(),
+                    name.as_ptr(),
+                    REG_SZ,
+                    app.as_ptr().cast(),
+                    size,
+                );
+            }
+        }
+    }
+
+    fn dark(&self) -> bool {
+        const LOOK: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        let (path, name) = (wide(LOOK), wide("AppsUseLightTheme"));
+        let (mut light, mut size) = (1u32, size_of::<u32>() as u32);
+        unsafe {
+            let out = (&raw mut light).cast();
+            let found = RegGetValueW(
+                HKEY_CURRENT_USER,
+                path.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                out,
+                &mut size,
+            );
+            found == ERROR_SUCCESS && light == 0
+        }
+    }
+
+    fn trouble(&self, why: &str) {
+        say_sorry(&format!("TaDock couldn't save that.\n\n{why}"));
+    }
+}
+
+/// Shows a message without stopping TaDock.
+pub fn say_sorry(text: &str) {
+    let (text, name) = (wide(text), wide(NAME));
+    std::thread::spawn(move || unsafe {
+        MessageBoxW(null_mut(), text.as_ptr(), name.as_ptr(), MB_ICONWARNING | MB_TOPMOST);
+    });
+}
+
+/// A piece of text from the registry, still in Windows' own letters.
+fn text(path: &str, name: &str) -> Vec<u16> {
+    let (path, name) = (wide(path), wide(name));
+    let mut out = vec![0u16; 1024];
+    let mut size = (out.len() * 2) as u32;
+    let found = unsafe {
+        let to = out.as_mut_ptr().cast();
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            path.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            to,
+            &mut size,
+        )
+    };
+    out.truncate(if found == ERROR_SUCCESS { size as usize / 2 } else { 0 });
+    out
+}
+
+/// Where the reminders are saved. Only this user of the laptop can see it.
+pub fn folder() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(NAME);
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
+}
+
+/// Rings at a time on the clock, even if the laptop slept in between. It costs nothing while waiting.
+pub struct Alarm(pub HANDLE);
+
+impl Alarm {
+    pub fn new() -> Alarm {
+        Alarm(unsafe { CreateWaitableTimerExW(null_mut(), null_mut(), 0, TIMER_ALL_ACCESS) })
+    }
+
+    pub fn set(&self, at: Moment) {
+        let (year, month, day) = at.day().parts();
+        let here = SYSTEMTIME {
+            wYear: year as u16,
+            wMonth: month as u16,
+            wDay: day as u16,
+            wHour: (at.minute() / 60) as u16,
+            wMinute: (at.minute() % 60) as u16,
+            ..SYSTEMTIME::default()
+        };
+        let (mut world, mut file) = (SYSTEMTIME::default(), FILETIME::default());
+        unsafe {
+            TzSpecificLocalTimeToSystemTime(null_mut(), &here, &mut world);
+            SystemTimeToFileTime(&world, &mut file);
+            let due = (file.dwHighDateTime as i64) << 32 | file.dwLowDateTime as i64;
+            SetWaitableTimer(self.0, &due, 0, None, null_mut(), 0);
+        }
+    }
+}
+
+/// Windows wants text as 16-bit letters with a zero at the end.
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}

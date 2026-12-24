@@ -5,11 +5,13 @@
 slint::include_modules!();
 
 #[cfg(windows)]
-mod checks;
-#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
+mod computer;
+#[cfg(windows)]
 mod picture;
+#[cfg(windows)]
+mod reminders;
 #[cfg(windows)]
 mod window;
 

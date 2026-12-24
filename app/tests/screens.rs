@@ -1,0 +1,422 @@
+//! Clicks and types in the real screens, with a made-up clock. No Windows needed.
+//! Run it with: cargo test -p tadock
+
+slint::include_modules!();
+
+#[path = "../src/reminders.rs"]
+#[allow(dead_code)]
+mod reminders;
+
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{LogicalPosition, Model, PhysicalSize, PlatformError};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+use tadock_core::Moment;
+use tadock_core::store::Store;
+
+thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
+thread_local!(static VIEWS: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
+
+struct Screen;
+impl Platform for Screen {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let view = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        VIEWS.set(Some(view.clone()));
+        Ok(view)
+    }
+    fn duration_since_start(&self) -> Duration {
+        Duration::from_millis(CLOCK.get())
+    }
+}
+
+struct Pretend {
+    now: Rc<Cell<Moment>>,
+    sounds: Rc<Cell<u32>>,
+}
+impl reminders::Computer for Pretend {
+    fn now(&self) -> Moment {
+        self.now.get()
+    }
+    fn sound(&self) {
+        self.sounds.set(self.sounds.get() + 1);
+    }
+    fn start_with_windows(&self, _on: bool) {}
+    fn dark(&self) -> bool {
+        false
+    }
+    fn trouble(&self, why: &str) {
+        panic!("{why}");
+    }
+}
+
+/// TaDock on a pretend laptop.
+struct Laptop {
+    ui: TaDock,
+    desk: Rc<reminders::Desk>,
+    view: Rc<MinimalSoftwareWindow>,
+    now: Rc<Cell<Moment>>,
+    sounds: Rc<Cell<u32>>,
+}
+
+impl Laptop {
+    fn new() -> Laptop {
+        let _ = slint::platform::set_platform(Box::new(Screen));
+        let ui = TaDock::new().unwrap();
+        let view = VIEWS.take().unwrap();
+        ui.show().unwrap();
+        view.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
+        let sounds = Rc::new(Cell::new(0));
+        let computer = Pretend { now: now.clone(), sounds: sounds.clone() };
+        let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Box::new(computer));
+        desk.check("While your laptop was off");
+        let laptop = Laptop { ui, desk, view, now, sounds };
+        laptop.wait(100);
+        laptop
+    }
+
+    /// Lets time pass for the animations and timers, and draws like the real window does.
+    fn wait(&self, ms: u64) {
+        for _ in 0..ms.div_ceil(16) {
+            CLOCK.set(CLOCK.get() + 16);
+            slint::platform::update_timers_and_animations();
+        }
+        let size = PhysicalSize::new(self.ui.get_canvas_w() as u32, self.ui.get_canvas_h() as u32);
+        self.view.set_size(size);
+        self.view.draw_if_needed(|_| {});
+    }
+
+    fn clock(&self, time: &str) {
+        self.now.set(time.parse().unwrap());
+        self.desk.check("While your laptop was off");
+        self.wait(500);
+    }
+
+    /// Counted from the panel's top left corner.
+    fn click(&self, x: f32, y: f32) {
+        let top = match self.ui.get_mode() {
+            Mode::Said => 34.0,
+            Mode::Due | Mode::Missed => 52.0,
+            Mode::Rest => 30.0,
+            Mode::Nap => 28.0,
+            _ => 48.0,
+        };
+        let position =
+            LogicalPosition::new((self.ui.get_canvas_w() - self.ui.get_goal_w()) / 2.0 + x, top + y);
+        let button = PointerEventButton::Left;
+        self.view.dispatch_event(WindowEvent::PointerMoved { position });
+        self.wait(32);
+        self.view.dispatch_event(WindowEvent::PointerPressed { position, button });
+        self.view.dispatch_event(WindowEvent::PointerReleased { position, button });
+        self.wait(400);
+    }
+
+    fn away(&self) {
+        self.view.dispatch_event(WindowEvent::PointerExited);
+        self.wait(16);
+    }
+
+    fn write(&self, text: &str) {
+        for c in text.chars() {
+            self.press(c.into());
+        }
+    }
+
+    fn press(&self, text: slint::SharedString) {
+        self.view.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.view.dispatch_event(WindowEvent::KeyReleased { text });
+        self.wait(16);
+    }
+
+    fn add(&self, line: &str) {
+        self.write(line);
+        self.press(Key::Return.into());
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.ui.global::<Reminders>().get_items().iter().map(|i| i.name.to_string()).collect()
+    }
+
+    fn pill(&self) -> String {
+        let r = self.ui.global::<Reminders>();
+        format!("{} | {}", r.get_pill_name(), r.get_pill_time())
+    }
+
+    fn said(&self) -> String {
+        let card = self.ui.global::<Card>();
+        format!("{} | {}", card.get_said_name(), card.get_said())
+    }
+}
+
+#[test]
+fn clicking_done_after_clicking_elsewhere() {
+    let l = Laptop::new();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.add("drink water 3pm");
+    l.add("stretch 3pm");
+    l.write("half typed");
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Open, 1)); // never in the middle of typing
+    l.away();
+    l.ui.invoke_fold();
+    l.wait(500);
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    assert_eq!(l.ui.global::<Card>().get_line(), "Due now, and 1 more");
+    l.click(300.0, 132.0);
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Drink water | Done"));
+    // The second one comes after it.
+    l.away();
+    l.wait(5200);
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Card>().get_name().as_str()), (Mode::Due, "Stretch"));
+}
+
+#[test]
+fn quick_add() {
+    let l = Laptop::new();
+    let r = l.ui.global::<Reminders>();
+    assert_eq!(l.pill(), "Nothing left to do | ");
+    l.ui.invoke_open();
+    l.wait(400);
+    l.write("pasa report bukas 3pm");
+    assert_eq!((r.get_heard(), r.get_chip().as_str()), (Heard::Ready, "Tomorrow, 3 PM"));
+    l.press(Key::Return.into());
+    assert_eq!((l.names(), r.get_typed().as_str()), (vec!["Pasa report".to_string()], ""));
+    // No time: Enter only points at the buttons, and one of them adds it.
+    l.write("buy groceries");
+    assert_eq!((r.get_guess().as_str(), r.get_second_guess().as_str()), ("6 PM", "Tomorrow, 9 AM"));
+    l.press(Key::Return.into());
+    assert!(r.get_nudge() && l.names().len() == 1);
+    r.invoke_add_guess(0);
+    assert_eq!(l.names(), ["Buy groceries", "Pasa report"]);
+    l.write("call Leo 9am today");
+    assert_eq!((r.get_heard(), r.get_chip().as_str()), (Heard::Gone, "9 AM has passed"));
+    r.set_typed("".into());
+    l.add("timesheet every friday 5pm");
+    assert_eq!(l.pill(), "Buy groceries | 6:00 PM");
+    l.ui.invoke_fold();
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+}
+
+#[test]
+fn ticking_and_deleting_can_be_taken_back() {
+    let l = Laptop::new();
+    let r = l.ui.global::<Reminders>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.add("submit form 3pm");
+    l.add("vitamins every day 4pm");
+    let item = |i: usize| r.get_items().row_data(i).unwrap();
+    // Tick, take it back, tick again.
+    l.click(26.0, 62.0 + 28.0);
+    assert!(item(0).done && r.get_finished() == "1 done today");
+    l.click(26.0, 62.0 + 28.0);
+    assert!(!item(0).done && r.get_finished().is_empty());
+    l.click(26.0, 62.0 + 28.0);
+    l.wait(5200);
+    assert_eq!(l.names(), ["Vitamins"]);
+    // A repeating one comes back tomorrow.
+    r.invoke_tick(item(0).id);
+    l.wait(5200);
+    assert_eq!((item(0).done, item(0).when.as_str()), (false, "Tomorrow · Every day"));
+    // Delete is on the edit screen.
+    l.click(120.0, 62.0 + 28.0);
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+    l.click(100.0, 408.0 - 30.0);
+    assert!(l.ui.get_mode() == Mode::Open && item(0).gone);
+    l.click(390.0, 62.0 + 28.0);
+    assert!(!item(0).gone && l.names() == ["Vitamins"]);
+    let id = item(0).id;
+    r.invoke_change(id, true);
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(5200);
+    assert!(l.names().is_empty() && l.pill() == "Nothing left to do | 2 done today");
+}
+
+#[test]
+fn changing_the_time() {
+    let l = Laptop::new();
+    let p = l.ui.global::<Picker>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.add("submit form 3pm");
+    l.add("reply to Ana 5:30pm");
+    l.click(390.0, 62.0 + 28.0); // its time
+    assert_eq!((p.get_name().as_str(), p.get_when().as_str()), ("Submit form", "Today, 3:00 PM"));
+    assert_eq!((p.get_hint().as_str(), p.get_hour()), ("in 45 min", 3));
+    // The time is selected, so typing replaces it.
+    l.write("fri 4:30pm");
+    assert_eq!((p.get_when().as_str(), p.get_hint().as_str()), ("fri 4:30pm", "in 1 day"));
+    assert!(p.get_cells().row_data(1).unwrap().picked);
+    p.set_when("".into());
+    l.write("banana");
+    assert!(p.get_bad() && p.get_hint() == "Try fri 4:30pm");
+    l.click(400.0, 408.0 - 30.0); // Save does nothing yet
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+    // The paw, in steps of 15 minutes. Another reminder is close.
+    p.invoke_pick_day(0);
+    p.invoke_slide(17.6 / 24.0);
+    assert_eq!((p.get_when().as_str(), p.get_hint().as_str()), ("Today, 5:30 PM", "Near Reply to Ana"));
+    p.invoke_step(-5);
+    assert_eq!(p.get_when(), "Today, 5:25 PM");
+    // Gone already: the soonest time that is left.
+    p.invoke_slide(0.1);
+    assert_eq!(p.get_when(), "Today, 2:20 PM");
+    // A whole month, and a far day.
+    p.invoke_flip();
+    assert_eq!((p.get_whole_month(), p.get_month().as_str()), (true, "December 2026"));
+    p.invoke_page(1);
+    assert_eq!((p.get_month().as_str(), p.get_cells().row_count()), ("January 2027", 5 + 31));
+    p.invoke_pick_day(5 + 14); // after five empty spots
+    assert_eq!((p.get_whole_month(), p.get_when().as_str()), (false, "Fri, Jan 15, 2027, 2:20 PM"));
+    assert_eq!(p.get_month(), "January 2027");
+    p.invoke_pick_hour(1);
+    p.invoke_pick_repeat(4);
+    assert_eq!(
+        (p.get_when().as_str(), p.get_repeat().as_str()),
+        ("Fri, Jan 15, 2027, 9:00 AM", "Every 15th")
+    );
+    p.set_note(" Bring the signed page ".into());
+    p.set_name("  ".into()); // an empty name keeps the old one
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Open, vec!["Reply to Ana".into(), "Submit form".into()]));
+    // Weekdays can't start on a Saturday.
+    l.write("gym");
+    l.ui.global::<Reminders>().invoke_pick();
+    p.invoke_pick_day(2);
+    p.invoke_pick_repeat(2);
+    assert_eq!((p.get_when().as_str(), p.get_ok().as_str()), ("Mon, Dec 28, 6:00 PM", "Remind me"));
+    l.ui.invoke_escaped();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Reminders>().get_typed().as_str()), (Mode::Open, "gym"));
+}
+
+#[test]
+fn due_snoozed_and_ignored() {
+    let l = Laptop::new();
+    let card = l.ui.global::<Card>();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    // Within the hour the pill stays out.
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Submit form | 3:00 PM"));
+    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 15:00"));
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), card.get_line().as_str(), l.sounds.get()), (Mode::Due, "Due now", 1));
+    card.invoke_snooze(10);
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Submit form | 3:10 PM"));
+    card.invoke_undo();
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    // Snooze until: closing it halfway brings the card back.
+    card.invoke_until();
+    assert_eq!(
+        (l.ui.get_mode(), l.ui.global::<Picker>().get_when().as_str()),
+        (Mode::Edit, "Tomorrow, 9:00 AM")
+    );
+    l.ui.invoke_fold();
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    // Ignored for a minute: it waits on the pill, and doesn't ring again.
+    l.wait(61_000);
+    l.clock("2026-12-24 15:01");
+    assert_eq!(
+        (l.ui.get_mode(), l.pill().as_str(), l.sounds.get()),
+        (Mode::Rest, "Submit form | Missed 3:00 PM", 1)
+    );
+    // Snoozed from the list, it rings again.
+    l.ui.global::<Reminders>().invoke_change(1, false);
+    assert_eq!(l.ui.global::<Picker>().get_when(), "Today, 4:00 PM");
+    l.ui.global::<Picker>().invoke_save();
+    l.ui.invoke_fold();
+    l.clock("2026-12-24 16:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 2));
+    card.invoke_until();
+    l.ui.global::<Picker>().set_name("Submit the form".into());
+    l.ui.global::<Picker>().invoke_save();
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Submit the form | Tomorrow, 9 AM"));
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "Submit the form | Tomorrow, 9 AM"));
+}
+
+#[test]
+fn missed_while_the_laptop_was_off() {
+    let l = Laptop::new();
+    let card = l.ui.global::<Card>();
+    l.ui.invoke_open();
+    for line in ["water the plants 3pm", "sign the timesheet 4pm", "vitamins every day 9pm"] {
+        l.add(line);
+    }
+    l.ui.invoke_fold();
+    l.away();
+    l.clock("2026-12-27 08:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Missed, 0));
+    assert_eq!(card.get_missed(), "3 missed"); // three days of vitamins are still one
+    assert_eq!(card.get_missed_names(), "Water the plants, Sign the timesheet, Vitamins");
+    l.click(100.0, 146.0 - 30.0);
+    l.away();
+    l.wait(2000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "3 missed | See them"));
+    l.click(100.0, 18.0);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    let items = l.ui.global::<Reminders>().get_items();
+    assert_eq!(items.row_data(1).unwrap().when, "Missed Thu, Dec 24");
+    for item in items.iter() {
+        l.ui.global::<Reminders>().invoke_tick(item.id);
+    }
+    l.wait(5200);
+    let left = items.row_data(0).unwrap();
+    assert_eq!(
+        (left.name.as_str(), left.when.as_str(), items.row_count()),
+        ("Vitamins", "Today · Every day", 1)
+    );
+}
+
+#[test]
+fn settings_and_waking_up() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Settings>();
+    s.invoke_set_look(2);
+    s.invoke_set_sound(false);
+    s.invoke_set_start(false);
+    assert!(l.ui.global::<Look>().get_dark() && !s.get_sound() && !s.get_start() && s.get_look() == 2);
+    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-25 00:00"));
+    assert_eq!(l.desk.next_wake(), None); // nothing changed since
+    l.ui.invoke_open();
+    l.add("dentist 5pm");
+    assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 16:00"));
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+    l.clock("2026-12-24 16:00");
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Dentist | 5:00 PM"));
+    l.clock("2026-12-24 17:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 0)); // the sound is off
+}
+
+#[test]
+fn a_card_waits_behind_a_long_video() {
+    let l = Laptop::new();
+    let card = l.ui.global::<Card>();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.ui.invoke_fold();
+    l.away();
+    l.ui.set_hidden(true);
+    l.clock("2026-12-24 15:00");
+    l.wait(120_000);
+    l.now.set("2026-12-24 15:40".parse().unwrap());
+    l.ui.set_hidden(false);
+    l.desk.show_cards();
+    assert_eq!((l.ui.get_mode(), card.get_line().as_str()), (Mode::Due, "Missed"));
+    card.invoke_snooze(10); // from now, not from 3:00
+    assert_eq!(l.said(), "Submit form | 3:50 PM");
+    card.invoke_undo();
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+}

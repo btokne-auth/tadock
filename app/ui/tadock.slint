@@ -1,24 +1,38 @@
-// The notch itself: the cat, the resting pill and the open panel.
+// The notch itself: the cat, the resting pill, and the panel with every screen in it.
 import "../fonts/Geist-Regular.ttf";
 import "../fonts/Geist-Medium.ttf";
 import "../fonts/Geist-SemiBold.ttf";
 import { Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
-import { Button, Field, Tool } from "parts.slint";
+import { Spot } from "parts.slint";
+import { Card, DayCell, Heard, Item, Picker, Reminders, Settings } from "data.slint";
+import { ListScreen } from "list.slint";
+import { EditScreen } from "edit.slint";
+import { DueCard, MissedCard, SaidCard, SettingsScreen } from "cards.slint";
 
-export { Look }
+export { Card, DayCell, Heard, Item, Look, Picker, Reminders, Settings }
 
-// nap: only the cat. rest: the pill. open: the whole panel.
-export enum Mode { nap, rest, open }
+// nap: only the cat. rest: the pill. open, edit and settings take the keyboard.
+// due, missed and said are cards that come up by themselves, and never take it.
+export enum Mode { nap, rest, open, edit, settings, due, missed, said }
 
-component Result {
-    in property <string> label;
-    in property <string> value;
-    in property <bool> first;
-    height: 38px;
-    if !first: Rectangle { x: 14px; y: 0px; width: parent.width - 22px; height: 1px; background: Look.line; }
-    Text { x: 14px; text: label; color: Look.text; font-size: 15px; vertical-alignment: center; }
-    Text { x: parent.width - self.width - 14px; text: value; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+// One row per mode, from the table in DESIGN.md.
+struct Shape {
+    w: length,
+    h: length,
+    r: length,
+    top: length,
+    cat: length,
+    cat-x: length,
+    cat-y: length,
+    tail: float,
+}
+
+component Screen inherits Rectangle {
+    in property <bool> on;
+    opacity: on ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: Look.quick; }
 }
 
 export component TaDock inherits Window {
@@ -31,78 +45,98 @@ export component TaDock inherits Window {
     // From the app.
     in property <length> shift; // moves a wide panel back inside the screen
     in property <bool> sliding;
-    in property <string> memory: "0 MB";
-    in property <string> cpu: "0.0%";
-    in property <string> system: "Windows";
+    in property <bool> hidden; // behind a full screen app, or for an hour
 
     // To the app.
     in-out property <Mode> mode: Mode.nap;
     in-out property <bool> menu;
+    out property <bool> takes-keys: mode == Mode.open || mode == Mode.edit || mode == Mode.settings;
+    out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     out property <bool> on-cat: cat-area.has-hover;
-    out property <bool> on-text: field.has-hover && mode == Mode.open;
-    out property <length> goal-w: mode == Mode.nap ? 64px : mode == Mode.rest ? 272px : 424px;
-    callback refresh();
+    out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.edit && edit.on-text);
+    out property <length> goal-w: goal.w;
     callback check-mouse();
-    callback copy-results();
+    callback opening();
+    callback folded();
+    callback escaped();
+    callback look-again(); // once in a while, but only while someone is looking
+    callback card-over(); // nobody touched the card for a while
+    callback hide-for-an-hour();
     callback quit();
 
     public function open() {
         menu = false;
-        copied = false;
-        refresh();
+        opening();
         mode = Mode.open;
-        field.focus();
+        list.start();
+    }
+    public function start-edit(with-name: bool) {
+        mode = Mode.edit;
+        edit.start(with-name);
     }
     public function fold() {
         menu = false;
-        if (mode == Mode.open) {
-            field.clear-focus();
-            mode = Mode.rest; // then to sleep, if the mouse is somewhere else
+        if (!small) {
+            root.clear-focus-now();
+            mode = Mode.rest; // then to sleep, if nothing needs her
+            folded();
         }
     }
+    public function wag() { tail.wag(); }
+    function clear-focus-now() { nothing.focus(); }
+    nothing := FocusScope { width: 0px; height: 0px; }
 
-    property <string> hint: "Type here, then press Enter";
-    property <bool> copied;
+    property <Shape> goal:
+        mode == Mode.nap ? { w: 64px, h: 20px, r: 10px, top: 28px, cat: 42px, cat-x: 11px, cat-y: -23px, tail: 0.05 }
+        : mode == Mode.rest ? { w: 272px, h: 36px, r: 18px, top: 30px, cat: 42px, cat-x: 16px, cat-y: -22px, tail: 0.05 }
+        : mode == Mode.open ? { w: 424px, h: list.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.edit ? { w: 480px, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
+        : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
+        : { w: 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
+
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
-    property <Mood> mood: copied ? Mood.happy : mode == Mode.open ? Mood.awake : Mood.asleep;
+    property <bool> stays: near || menu || sliding || Reminders.pill-stays;
+    property <Mood> mood: mode == Mode.said ? Mood.happy
+        : mode == Mode.nap || (mode == Mode.rest && !Reminders.pill-stays) ? Mood.asleep : Mood.awake;
 
-    changed near => { if (near && mode == Mode.nap) { mode = Mode.rest; } }
+    changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
 
     // Goes back to sleep shortly after the mouse leaves.
     Timer {
         interval: 450ms;
-        running: mode == Mode.rest && !near && !menu && !sliding;
+        running: mode == Mode.rest && !stays;
         triggered => { mode = Mode.nap; }
     }
-    // Windows doesn't always say when the mouse left, so look for it while the pill shows.
+    // Windows doesn't always say when the mouse left, so look for it while it seems to be on the pill.
     Timer {
         interval: 300ms;
         running: mode == Mode.rest && near && !sliding;
         triggered => { check-mouse(); }
     }
-    // Keeps the numbers fresh, but only while someone is looking.
     Timer {
-        interval: 1s;
-        running: mode == Mode.open;
-        triggered => { refresh(); }
+        interval: 15s;
+        running: takes-keys;
+        triggered => { look-again(); }
     }
     Timer {
-        interval: 1600ms;
-        running: copied;
-        triggered => { copied = false; }
+        interval: mode == Mode.said ? 5s : 60s;
+        running: (mode == Mode.said || mode == Mode.due) && !panel-area.has-hover && !hidden;
+        triggered => { card-over(); }
     }
 
-    // The shape for each mode. Everything grows and shrinks together.
-    property <length> w: goal-w;
-    property <length> h: mode == Mode.nap ? 20px : mode == Mode.rest ? 36px : 300px;
-    property <length> r: mode == Mode.nap ? 10px : mode == Mode.rest ? 18px : 22px;
-    property <length> top: mode == Mode.nap ? 28px : mode == Mode.rest ? 30px : 48px;
-    property <length> cat-w: mode == Mode.open ? 68px : 42px;
-    property <length> cat-x: mode == Mode.nap ? 11px : mode == Mode.rest ? 16px : 20px;
-    property <length> cat-y: mode == Mode.nap ? -23px : mode == Mode.rest ? -22px : -37px;
-    property <float> tail-s: mode == Mode.open ? 0.81 : 0.05;
+    // Everything grows and shrinks together.
+    property <length> w: goal.w;
+    property <length> h: goal.h;
+    property <length> r: goal.r;
+    property <length> top: goal.top;
+    property <length> cat-w: goal.cat;
+    property <length> cat-x: goal.cat-x;
+    property <length> cat-y: goal.cat-y;
+    property <float> tail-s: goal.tail;
     property <length> move: shift;
-    property <float> lift: mode == Mode.open ? 1 : 0; // the big soft shadow, only when open
+    property <float> lift: small ? 0 : 1; // the big soft shadow, only when open
     animate w, h, r, top, cat-w, cat-x, cat-y, tail-s, move, lift {
         duration: Look.grow;
         easing: cubic-bezier(0.23, 1, 0.32, 1);
@@ -110,7 +144,7 @@ export component TaDock inherits Window {
     property <length> left: (root.width - w) / 2 + move;
 
     // A click on the soft shadow counts as a click outside.
-    TouchArea { enabled: mode == Mode.open; clicked => { root.fold(); } }
+    TouchArea { enabled: takes-keys; clicked => { root.fold(); } }
 
     // Shadows. At rest there is only a small one, so it never blocks clicks on the app behind.
     if lift > 0: Rectangle {
@@ -134,7 +168,7 @@ export component TaDock inherits Window {
     // out from under the mouse as the pill grows. The strip is almost see-through (1 of 255),
     // because Windows never sends the mouse to a pixel that is fully see-through.
     above-area := TouchArea {
-        visible: mode == Mode.rest;
+        visible: mode == Mode.rest && !Reminders.pill-stays;
         x: left; y: 0px; width: w; height: top;
         clicked => { root.open(); }
         pointer-event(e) => {
@@ -170,71 +204,47 @@ export component TaDock inherits Window {
         clip: true;
 
         panel-area := TouchArea {
-            clicked => { if (mode != Mode.open) { root.open(); } }
+            clicked => { if (small) { root.open(); } }
             pointer-event(e) => {
-                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && mode != Mode.open) { menu = !menu; }
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && small) { menu = !menu; }
             }
 
             // At rest.
-            Rectangle {
-                y: 0px;
-                height: 36px;
-                opacity: mode == Mode.rest ? 1 : 0;
-                visible: self.opacity > 0;
-                animate opacity { duration: Look.quick; }
-                Text { x: 16px; text: "TaDock test"; color: Look.text; font-weight: 500; vertical-alignment: center; }
-                Text { x: parent.width - self.width - 16px; text: "Click me"; color: Look.muted; vertical-alignment: center; }
+            Screen {
+                on: mode == Mode.rest;
+                x: 0px; y: 0px; width: 272px; height: 36px;
+                Text { x: 16px; width: pill-time.x - 28px; text: Reminders.pill-name; color: Look.text; font-weight: 500; vertical-alignment: center; overflow: elide; }
+                pill-time := Text { x: parent.width - self.width - 16px; text: Reminders.pill-time; color: Look.muted; vertical-alignment: center; }
             }
-
-            // Open.
-            Rectangle {
-                x: 0px; y: 0px; width: 424px; height: 300px;
-                opacity: mode == Mode.open ? 1 : 0;
-                visible: self.opacity > 0;
-                animate opacity { duration: Look.quick; }
-
-                field := Field {
-                    x: 10px; y: 10px; width: parent.width - 20px;
-                    label: "Try typing";
-                    hint: root.hint;
-                    accepted(text) => { self.text = ""; root.hint = "Got it: " + text; }
-                }
-                Rectangle {
-                    x: 10px; y: 64px; width: parent.width - 20px; height: 114px;
-                    border-radius: 14px;
-                    background: Look.field;
-                    border-width: 1px;
-                    border-color: Look.field-line;
-                    Result { y: 0px; width: parent.width; first: true; label: "Memory"; value: memory; }
-                    Result { y: 38px; width: parent.width; label: "CPU while asleep"; value: cpu; }
-                    Result { y: 76px; width: parent.width; label: "Windows"; value: system; }
-                }
-                Button {
-                    x: 10px; y: 188px; width: parent.width - 20px;
-                    main: true;
-                    text: copied ? "Copied" : "Copy results";
-                    clicked => { root.copy-results(); copied = true; tail.wag(); }
-                }
-
-                // The five tools, greyed out until each one is built.
-                Rectangle { x: 0px; y: 234px; width: parent.width; height: 1px; background: Look.line; }
-                Rectangle {
-                    x: 10px; y: 241px; width: parent.width - 20px; height: 52px;
-                    opacity: 0.45;
-                    for tool[i] in [
-                        { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
-                        { text: "Convert", icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
-                        { text: "Snippets", icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
-                        { text: "Case", icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
-                        { text: "Shelf", icon: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20" },
-                    ]: Tool {
-                        x: i * (parent.width + 2px) / 5;
-                        width: (parent.width - 8px) / 5;
-                        height: 52px;
-                        text: tool.text;
-                        icon: tool.icon;
-                    }
-                }
+            Screen {
+                on: mode == Mode.open;
+                x: 0px; y: 0px; width: 424px; height: list.full-h;
+                list := ListScreen { }
+            }
+            Screen {
+                on: mode == Mode.edit;
+                x: 0px; y: 0px; width: 480px; height: edit.full-h;
+                edit := EditScreen { }
+            }
+            Screen {
+                on: mode == Mode.settings;
+                x: 0px; y: 0px; width: 424px; height: settings.full-h;
+                settings := SettingsScreen { back => { root.open(); } }
+            }
+            Screen {
+                on: mode == Mode.due;
+                x: 0px; y: 0px; width: 392px; height: due.full-h;
+                due := DueCard { }
+            }
+            Screen {
+                on: mode == Mode.missed;
+                x: 0px; y: 0px; width: 392px; height: 146px;
+                MissedCard { }
+            }
+            Screen {
+                on: mode == Mode.said;
+                x: 0px; y: 0px; width: 384px; height: 44px;
+                SaidCard { }
             }
         }
     }
@@ -258,18 +268,18 @@ export component TaDock inherits Window {
         y: top + cat-y;
         width: cat-w;
         height: -cat-y + 4px;
-        clicked => { if (mode == Mode.open) { root.fold(); } else { root.open(); } }
+        clicked => { if (small) { root.open(); } else { root.fold(); } }
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && mode != Mode.open) { menu = !menu; }
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && small) { menu = !menu; }
         }
     }
 
     // Right-click menu.
-    if menu && mode != Mode.open: Rectangle {
+    if menu && small: Rectangle {
         x: left + 8px;
         y: top + h + 8px;
         width: 176px;
-        height: 42px;
+        height: 106px;
         border-radius: 12px;
         background: Look.popover;
         border-width: 1px;
@@ -277,16 +287,19 @@ export component TaDock inherits Window {
         drop-shadow-offset-y: 6px;
         drop-shadow-blur: 16px;
         drop-shadow-color: Look.shadow.with-alpha(0.22);
-        Rectangle {
-            x: 5px; y: 5px; width: parent.width - 10px; height: 32px;
-            border-radius: 8px;
-            background: quit-area.has-hover ? Look.button : transparent;
-            Text { x: 10px; text: "Quit TaDock"; color: Look.text; vertical-alignment: center; }
-            quit-area := TouchArea { clicked => { root.quit(); } }
+        for name[i] in ["Hide for 1 hour", "Settings", "Quit TaDock"]: Spot {
+            x: 5px; y: 5px + i * 32px; width: parent.width - 10px; height: 32px;
+            clicked => {
+                menu = false;
+                if (i == 0) { root.hide-for-an-hour(); }
+                if (i == 1) { mode = Mode.settings; }
+                if (i == 2) { root.quit(); }
+            }
+            Text { x: 10px; text: name; color: Look.text; vertical-alignment: center; }
         }
     }
 
     // How much room the window needs right now. The app keeps it as small as it can.
-    out property <length> canvas-w: goal-w + 2 * (shift < 0px ? -shift : shift) + (mode == Mode.open ? 96px : 32px);
-    out property <length> canvas-h: mode == Mode.open ? 404px : menu ? 152px : 84px;
+    out property <length> canvas-w: goal.w + 2 * (shift < 0px ? -shift : shift) + (small ? 32px : 96px);
+    out property <length> canvas-h: small ? (menu ? 204px : 84px) : goal.top + goal.h + 56px;
 }

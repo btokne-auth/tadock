@@ -1,6 +1,6 @@
 //! Copy and paste, text only.
 
-use crate::checks::wide;
+use crate::computer::wide;
 use std::ptr::null;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;

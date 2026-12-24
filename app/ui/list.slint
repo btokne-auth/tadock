@@ -1,0 +1,261 @@
+// The open panel: quick add, the list and the tools.
+import { Look } from "look.slint";
+import { Box, Button, Chip, Drawings, Icon, Ring, Spot, Tool, Typing } from "parts.slint";
+import { Heard, Item, Reminders } from "data.slint";
+
+// A time like 3:00 PM, with a smaller PM.
+export component Time inherits Rectangle {
+    in property <string> time;
+    in property <string> half;
+    in property <length> size: 15px;
+    in property <length> half-size: 12px;
+    width: big.preferred-width + small.preferred-width + 3px;
+    big := Text {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        text: time;
+        color: Look.text;
+        font-size: size;
+        font-weight: 500;
+        letter-spacing: size * -0.02;
+        vertical-alignment: center;
+    }
+    small := Text {
+        x: big.preferred-width + 3px;
+        // Sits on the same line as the big number. Geist's letters start 1.005 of their size down.
+        y: big.y + (size - half-size) * 1.005;
+        text: half;
+        color: Look.muted;
+        font-size: half-size;
+        font-weight: 500;
+    }
+}
+
+component RowText inherits Text {
+    in property <bool> crossed;
+    color: crossed ? Look.muted : Look.text;
+    vertical-alignment: center;
+    overflow: elide;
+    if crossed: Rectangle {
+        x: 0px;
+        y: parent.height / 2 + 1px;
+        width: min(parent.width, parent.preferred-width);
+        height: 1px;
+        background: Look.muted;
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <Item> item;
+    in property <bool> first;
+    height: first ? 56px : 40px;
+    Rectangle {
+        border-radius: 10px;
+        background: item.fresh ? Look.chip : transparent;
+        animate background { duration: 4 * Look.quick; }
+    }
+    // Tick
+    Ring { x: 10px; y: (parent.height - 20px) / 2; on: item.done; hot: tick.has-hover; visible: !item.gone; }
+    tick := TouchArea { x: 0px; width: 40px; visible: !item.gone; clicked => { Reminders.tick(item.id); } }
+
+    // Name
+    name-spot := Spot {
+        x: 40px;
+        y: first ? 6px : 4px;
+        width: parent.width - 40px - side.width - 14px;
+        height: parent.height - 2 * self.y;
+        off: item.done || item.gone;
+        clicked => { Reminders.change(item.id, true); }
+        if first: RowText {
+            x: 4px; y: 1px; width: parent.width - 8px; height: 23px;
+            text: item.name;
+            crossed: item.done || item.gone;
+            font-size: 17px;
+            font-weight: 600;
+        }
+        if first: RowText {
+            x: 4px; y: 24px; width: parent.width - 8px; height: 18px;
+            text: item.when;
+            color: Look.muted;
+            font-size: 13px;
+        }
+        if !first: small-name := RowText {
+            x: 4px;
+            width: min(self.preferred-width, parent.width - 8px - (item.repeats ? 20px : 0px) - (item.noted ? 20px : 0px));
+            text: item.name;
+            crossed: item.done || item.gone;
+            font-size: 15px;
+        }
+        if !first && item.repeats: Icon {
+            x: 4px + min(measure.preferred-width, parent.width - 8px - 20px - (item.noted ? 20px : 0px)) + 6px;
+            y: (parent.height - 14px) / 2;
+            size: 14px; tint: Look.muted; commands: Drawings.repeat;
+        }
+        if !first && item.noted: Icon {
+            x: 4px + min(measure.preferred-width, parent.width - 28px - (item.repeats ? 20px : 0px)) + 6px + (item.repeats ? 20px : 0px);
+            y: (parent.height - 14px) / 2;
+            size: 14px; tint: Look.muted; commands: Drawings.note;
+        }
+        measure := Text { text: item.name; font-size: 15px; visible: false; }
+    }
+
+    // Day and time, or Undo
+    side := Rectangle {
+        x: parent.width - self.width - 4px;
+        width: item.gone ? undo.min-width + 64px : time.width + 12px + (first ? 0px : when.preferred-width + 10px);
+        Spot {
+            y: first ? 8px : 5px;
+            height: parent.height - 2 * self.y;
+            visible: !item.gone;
+            off: item.done;
+            clicked => { Reminders.change(item.id, false); }
+        }
+        when := Text {
+            x: 6px;
+            visible: !first && !item.gone;
+            text: item.when;
+            color: Look.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        time := Time {
+            x: parent.width - self.width - 6px;
+            visible: !item.gone;
+            time: item.time;
+            half: item.half;
+            size: first ? 26px : 15px;
+            half-size: first ? 14px : 12px;
+        }
+        Text { x: 0px; visible: item.gone; text: "Deleted"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+        undo := Button {
+            x: parent.width - self.width;
+            y: (parent.height - 32px) / 2;
+            width: self.min-width;
+            height: 32px;
+            pad: 10px;
+            visible: item.gone;
+            link: true;
+            text: "Undo";
+            clicked => { Reminders.undo-delete(item.id); }
+        }
+    }
+}
+
+export component ListScreen inherits Rectangle {
+    property <int> count: Reminders.items.length;
+    property <length> all-h: count == 0 ? 56px : 56px + 40px * (count - 1);
+    property <length> list-h: count > 4 ? 194px : all-h;
+    property <bool> with-line: count > 0 && Reminders.finished != "";
+    out property <length> full-h: 62px + list-h + (with-line ? 37px : 5px) + 67px;
+    out property <bool> on-text: input.has-hover;
+    public function start() { input.to-end(); }
+
+    box := Box {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: 44px;
+        active: input.active;
+        input := Typing {
+            x: 11px;
+            width: parent.width - 11px - side.width - 14px;
+            hint: "Pasa report bukas 3pm";
+            label: "Quick add a reminder";
+            text <=> Reminders.typed;
+            edited(text) => { Reminders.hear(text); }
+            accepted => { Reminders.add(); }
+        }
+        side := HorizontalLayout {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: self.preferred-width;
+            height: 32px;
+            spacing: 6px;
+            if Reminders.heard == Heard.gone: Text {
+                text: Reminders.chip;
+                color: Look.muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            if Reminders.heard == Heard.ready: Chip { text: Reminders.chip; clicked => { Reminders.pick(); } }
+            if Reminders.heard == Heard.asks: Chip {
+                text: Reminders.guess;
+                nudge: Reminders.nudge;
+                clicked => { Reminders.add-guess(0); input.to-end(); }
+            }
+            if Reminders.heard == Heard.asks: Chip {
+                text: Reminders.second-guess;
+                nudge: Reminders.nudge;
+                clicked => { Reminders.add-guess(1); input.to-end(); }
+            }
+            if Reminders.heard == Heard.asks || Reminders.heard == Heard.gone: Chip {
+                icon: Drawings.calendar;
+                nudge: Reminders.nudge;
+                clicked => { Reminders.pick(); }
+            }
+            if Reminders.heard == Heard.nothing || Reminders.heard == Heard.ready: Button {
+                height: 32px;
+                radius: 8px;
+                text: "Add";
+                main: Reminders.heard == Heard.ready;
+                clicked => { Reminders.add(); input.to-end(); }
+            }
+        }
+    }
+
+    if count == 0: Rectangle {
+        x: 6px; y: 62px; width: parent.width - 12px; height: 56px;
+        Text { x: 12px; text: "Nothing left to do"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        Text { x: parent.width - self.width - 14px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    }
+    list := Flickable {
+        x: 6px;
+        y: 62px;
+        width: parent.width - 12px;
+        height: list-h;
+        content-width: self.width;
+        content-height: all-h;
+        interactive: false;
+        for item[i] in Reminders.items: RowView {
+            y: i == 0 ? 0px : 16px + 40px * i;
+            width: list.width;
+            item: item;
+            first: i == 0;
+        }
+    }
+    if count > 4: Rectangle {
+        x: parent.width - 8px;
+        y: list.y - list.content-y * list-h / all-h;
+        width: 4px;
+        height: max(24px, list-h * list-h / all-h);
+        border-radius: 2px;
+        background: Look.button;
+    }
+
+    if with-line: Rectangle {
+        x: 6px; y: 62px + list-h + 3px; width: parent.width - 12px; height: 30px;
+        Icon { x: 11px; y: 6px; size: 18px; tint: Look.muted; commands: Drawings.done; }
+        Text { x: 44px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    }
+
+    // The five tools, greyed out until each one is built.
+    Rectangle { x: 0px; y: full-h - 67px; width: parent.width; height: 1px; background: Look.line; }
+    Rectangle {
+        x: 10px; y: full-h - 60px; width: parent.width - 20px; height: 52px;
+        opacity: 0.45;
+        for tool[i] in [
+            { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
+            { text: "Convert", icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
+            { text: "Snippets", icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
+            { text: "Case", icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
+            { text: "Shelf", icon: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20" },
+        ]: Tool {
+            x: i * (parent.width + 2px) / 5;
+            width: (parent.width - 8px) / 5;
+            height: 52px;
+            text: tool.text;
+            icon: tool.icon;
+        }
+    }
+}

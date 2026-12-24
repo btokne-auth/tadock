@@ -1,0 +1,120 @@
+// What the screens show, and what they ask for. `reminders.rs` fills these in and answers.
+
+export struct Item {
+    id: int,
+    name: string,
+    when: string, // "in 45 min", "Today", "Missed"
+    time: string, // "3:00"
+    half: string, // "PM"
+    repeats: bool,
+    noted: bool,
+    done: bool, // just ticked
+    gone: bool, // just deleted
+    fresh: bool, // just added or changed
+}
+
+// nothing: the field is empty. ready: it has a time. asks: no time yet. gone: that time has passed.
+export enum Heard { nothing, ready, asks, gone }
+
+// The list, quick add and the resting pill.
+export global Reminders {
+    in property <[Item]> items;
+    in property <string> finished; // "3 done today"
+    in property <string> pill-name: "Nothing left to do";
+    in property <string> pill-time;
+    in property <bool> pill-stays; // something is late, or due within the hour
+
+    in-out property <string> typed;
+    in property <Heard> heard;
+    in property <string> chip; // the time it understood
+    in property <string> guess; // two quick times when none was typed
+    in property <string> second-guess;
+    in property <bool> nudge;
+
+    callback hear(string);
+    callback add();
+    callback add-guess(int);
+    callback pick(); // the calendar button
+    callback tick(int); // press again to take it back
+    callback undo-delete(int);
+    callback change(int, bool); // true: start with the name
+}
+
+export struct DayCell {
+    weekday: string,
+    number: string,
+    dots: int,
+    picked: bool,
+    today: bool,
+    off: bool,
+}
+
+// The edit screen with the date picker.
+export global Picker {
+    in-out property <string> name;
+    in-out property <string> note;
+    in-out property <string> when; // the big line, "Tomorrow, 5:00 PM"
+    in property <string> hint; // "in 23 h 45 min", or what's wrong
+    in property <bool> bad;
+    in property <string> month;
+    in property <bool> whole-month;
+    in property <bool> can-go-back;
+    in property <[DayCell]> cells;
+    in property <float> spot; // where the paw is on the day bar, from 0 to 1
+    in property <float> past;
+    in property <[float]> others; // reminders already set that day
+    in property <int> hour: -1; // which of the six hours under the bar is picked
+    in property <string> repeat;
+    in property <[string]> repeats;
+    in property <int> repeat-picked;
+    in property <bool> can-repeat;
+    in property <bool> can-delete;
+    in property <string> ok; // "Save", "Remind me" or "Snooze"
+
+    callback type(string);
+    callback stop-typing();
+    callback step(int); // minutes
+    callback slide(float);
+    callback pick-day(int);
+    callback pick-hour(int);
+    callback page(int);
+    callback flip(); // 7 days or the whole month
+    callback pick-repeat(int);
+    callback save();
+    callback delete();
+    callback back();
+}
+
+// Cards that come up by themselves: due, missed, and "saved" with Undo.
+export global Card {
+    in property <string> name;
+    in property <string> note;
+    in property <string> line; // "Due now", "Missed", or "Due now, and 2 more"
+    in property <string> time;
+    in property <string> half;
+    callback done();
+    callback snooze(int); // minutes
+    callback until();
+
+    in property <string> missed; // "3 missed"
+    in property <string> missed-why; // "While your laptop was off"
+    in property <string> missed-names;
+    callback later();
+    callback see();
+
+    in property <string> said-name;
+    in property <string> said; // "Tomorrow, 9 AM"
+    in property <bool> can-undo;
+    callback undo();
+}
+
+export global Settings {
+    in property <bool> start: true;
+    in property <bool> sound: true;
+    in property <int> look; // 0: like Windows, 1: light, 2: dark
+    in property <string> shortcut: "Ctrl + Alt + Q";
+    in property <string> version;
+    callback set-start(bool);
+    callback set-sound(bool);
+    callback set-look(int);
+}

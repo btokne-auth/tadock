@@ -14,66 +14,212 @@ export component Icon inherits Path {
     stroke-line-join: round;
 }
 
+// The drawings used in more than one place.
+export global Drawings {
+    out property <string> calendar: "M6.5 5.5H17.5A2.5 2.5 0 0 1 20 8V17A2.5 2.5 0 0 1 17.5 19.5H6.5A2.5 2.5 0 0 1 4 17V8A2.5 2.5 0 0 1 6.5 5.5ZM4 10H20M8.5 3.5V7M15.5 3.5V7";
+    out property <string> left: "M14 7L9 12L14 17";
+    out property <string> right: "M10 7L15 12L10 17";
+    out property <string> up: "M8 14L12 10L16 14";
+    out property <string> down: "M8 10L12 14L16 10";
+    out property <string> more: "M8 10.5L12 14.5L16 10.5";
+    out property <string> check: "M5 13L10 18L19 7";
+    out property <string> done: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M8.7 12.3L11 14.6L15.4 9.8";
+    out property <string> repeat: "M5 11V10A3.5 3.5 0 0 1 8.5 6.5H18.5M15.5 3.5L18.5 6.5L15.5 9.5M19 13V14A3.5 3.5 0 0 1 15.5 17.5H5.5M8.5 14.5L5.5 17.5L8.5 20.5";
+    out property <string> note: "M5 7H19M5 12H19M5 17H13";
+    out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
+    out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
+}
+
 export component Button {
     in property <string> text;
     in property <bool> main;
+    in property <bool> off; // shown, but does nothing yet
+    in property <bool> link; // only green text
+    in property <string> icon; // sits after the text
     in property <length> radius: 10px;
-    callback clicked <=> area.clicked;
+    in property <length> pad: 14px;
+    callback clicked();
     height: 36px;
-    min-width: label.preferred-width + 28px;
+    min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px);
 
     Rectangle {
         border-radius: radius;
-        background: main ? Look.accent : Look.button;
+        background: link ? transparent : main && !off ? Look.accent : Look.button;
     }
     Rectangle {
         border-radius: radius;
-        background: area.pressed ? Look.pressed : area.has-hover ? Look.hover : transparent;
+        background: off ? transparent : area.pressed ? Look.pressed : area.has-hover ? (link ? Look.button : Look.hover) : transparent;
     }
     label := Text {
+        x: icon == "" ? 0px : pad;
+        width: icon == "" ? parent.width : self.preferred-width;
         text: root.text;
-        color: main ? Look.on-accent : Look.text;
+        color: off ? Look.muted : link ? Look.accent-text : main ? Look.on-accent : Look.text;
         font-size: 14px;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    if icon != "": Icon {
+        x: label.x + label.width + 2px;
+        y: (parent.height - self.height) / 2;
+        size: 18px;
+        commands: root.icon;
+    }
+    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
+}
+
+// A small green button with a time on it, or with an icon.
+export component Chip {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> nudge;
+    callback clicked <=> area.clicked;
+    height: 32px;
+    width: icon != "" ? 36px : label.preferred-width + 22px;
+    Rectangle {
+        border-radius: 8px;
+        background: Look.chip;
+        border-width: 2px;
+        border-color: nudge ? Look.accent : transparent;
+        animate border-color { duration: Look.quick; }
+    }
+    Rectangle { border-radius: 8px; background: area.pressed ? Look.pressed : area.has-hover ? Look.hover : transparent; }
+    label := Text {
+        text: root.text;
+        color: Look.chip-text;
+        font-size: 14px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if icon != "": Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 20px;
+        tint: Look.chip-text;
+        commands: root.icon;
+    }
     area := TouchArea { }
 }
 
-export component Field {
+// A plain area that turns grey under the mouse. Whatever goes on it is drawn on top.
+export component Spot inherits Rectangle {
+    in property <bool> off;
+    in property <length> radius: 8px;
+    out property <bool> has-hover: area.has-hover;
+    callback clicked();
+    Rectangle { border-radius: radius; background: !off && area.has-hover ? Look.button : transparent; }
+    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
+    @children
+}
+
+export component IconButton inherits Spot {
+    in property <string> icon;
+    in property <length> size: 20px;
+    in property <color> tint: Look.text;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: root.size;
+        tint: root.off ? Look.off : root.tint;
+        commands: root.icon;
+    }
+}
+
+// The round box in front of a reminder.
+export component Ring {
+    in property <bool> on;
+    in property <bool> hot;
+    width: 20px;
+    height: 20px;
+    Rectangle {
+        border-radius: 10px;
+        border-width: 1.5px;
+        border-color: on || hot ? Look.accent : Look.ring;
+        background: on ? Look.accent : Look.ring-fill;
+    }
+    if on: Icon {
+        x: 4px;
+        y: 4px;
+        size: 12px;
+        stroke-width: 1.8px;
+        tint: Look.on-accent;
+        commands: Drawings.check;
+    }
+}
+
+export component Switch {
+    in property <bool> on;
+    callback clicked <=> area.clicked;
+    width: 38px;
+    height: 22px;
+    Rectangle {
+        border-radius: 11px;
+        background: on ? Look.accent : Look.switch-off;
+        animate background { duration: Look.quick; }
+    }
+    Rectangle {
+        x: on ? 18px : 2px;
+        y: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Look.knob;
+        animate x { duration: Look.quick; easing: ease-out; }
+    }
+    area := TouchArea { }
+}
+
+// A few choices side by side. With picked at -1 they are plain buttons.
+export component Choices {
+    in property <[string]> names;
+    in property <int> picked: -1;
+    in property <length> each: 60px;
+    in property <length> size: 14px;
+    callback pick(int);
+    width: names.length * each + 4px;
+    Rectangle { border-radius: 10px; background: Look.button; }
+    for name[i] in names: Rectangle {
+        x: 2px + i * each;
+        y: 2px;
+        width: each;
+        height: parent.height - 4px;
+        border-radius: 8px;
+        background: i == picked || area.pressed ? Look.segment : area.has-hover ? Look.ring-fill : transparent;
+        Text {
+            text: name;
+            color: Look.text;
+            font-size: size;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        area := TouchArea { clicked => { root.pick(i); } }
+    }
+}
+
+// Where text is typed. The parent draws the box around it.
+export component Typing inherits Rectangle {
     in property <string> hint;
     in property <string> label;
+    in property <length> size: 16px;
+    in property <int> weight: 400;
+    in property <length> spacing: 0px;
+    in property <bool> all-at-once; // a click selects everything, ready to type over
     in-out property <string> text <=> input.text;
+    out property <bool> active: input.has-focus;
     out property <bool> has-hover: area.has-hover;
-    callback accepted(string);
-    height: 44px;
+    callback edited(string);
+    callback accepted();
+    callback left(); // the keyboard went somewhere else
+    callback arrow(int); // up is 1, down is -1
     forward-focus: input;
+    public function select-all() { input.focus(); input.select-all(); }
+    public function to-end() { input.focus(); input.set-selection-offsets(10000, 10000); }
 
-    // The ring around the field while typing in it.
-    Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 15px;
-        border-width: 4px; // one of them hides under the field's own border
-        border-color: input.has-focus ? Look.focus : transparent;
-        animate border-color { duration: Look.quick; }
-    }
-    Rectangle {
-        border-radius: 12px;
-        background: Look.field;
-        border-width: 1px;
-        border-color: input.has-focus ? Look.accent : Look.field-line;
-        animate border-color { duration: Look.quick; }
-    }
-    area := TouchArea {
-        clicked => { input.focus(); }
-    }
+    area := TouchArea { clicked => { input.focus(); } }
     box := Rectangle {
-        x: 11px;
-        width: parent.width - 11px - add.width - 14px;
         clip: true;
         Text {
             x: 3px;
@@ -81,7 +227,8 @@ export component Field {
             text: hint;
             visible: input.text == "";
             color: Look.placeholder;
-            font-size: 16px;
+            font-size: size;
+            font-weight: weight;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -92,7 +239,9 @@ export component Field {
             width: max(box.width - 6px, self.preferred-width + 2px);
             height: box.height;
             color: Look.text;
-            font-size: 16px;
+            font-size: size;
+            font-weight: weight;
+            letter-spacing: spacing;
             single-line: true;
             vertical-alignment: center;
             selection-background-color: Look.selection;
@@ -100,18 +249,43 @@ export component Field {
             accessible-role: text-input;
             accessible-label: root.label;
             cursor-position-changed(at) => { self.cursor-x = at.x; }
-            accepted => { if (self.text != "") { root.accepted(self.text); } }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) { root.arrow(1); return accept; }
+                if (event.text == Key.DownArrow) { root.arrow(-1); return accept; }
+                reject
+            }
+            changed has-focus => {
+                if (!self.has-focus) { root.left(); }
+                if (self.has-focus && all-at-once) { self.select-all(); }
+            }
         }
     }
-    add := Button {
-        x: parent.width - self.width - 6px;
-        y: 6px;
-        height: 32px;
-        radius: 8px;
-        text: "Add";
-        main: input.text != "";
-        clicked => { if (input.text != "") { root.accepted(input.text); } input.focus(); }
+}
+
+// The white box with a green ring while typing in it. Anything on the right goes in as a child.
+export component Box inherits Rectangle {
+    in property <bool> active;
+    in property <length> radius: 12px;
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: radius + 3px;
+        border-width: 4px; // one of them hides under the box's own border
+        border-color: active ? Look.focus : transparent;
+        animate border-color { duration: Look.quick; }
     }
+    Rectangle {
+        border-radius: radius;
+        background: Look.field;
+        border-width: 1px;
+        border-color: active ? Look.accent : Look.field-line;
+        animate border-color { duration: Look.quick; }
+    }
+    @children
 }
 
 export component Tool {

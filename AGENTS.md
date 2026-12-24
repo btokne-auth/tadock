@@ -25,16 +25,25 @@ cargo run --example pictures
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
 
-# on any computer: tests the dates, the reminders and saving
+# on any computer: tests the dates, the reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
+
+# on any computer: clicks and types in every screen. Run it before sending a change
+cargo test -p tadock
 ```
 
 ## Structure
-- `app/ui/`: the screens, in Slint. `look.slint` has every colour, `cat.slint` the cat, `parts.slint` the buttons, icons and fields, `tadock.slint` the notch.
+- `app/ui/`: the screens, in Slint.
+  - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
+  - `tadock.slint`: the notch, its sizes and what shows when.
+  - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, and settings.
+  - `data.slint`: everything the screens show and ask for.
+- `app/src/reminders.rs`: connects the screens to the saved reminders. No Windows code, so it can be tested anywhere.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding and full screen.
+- `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
 - `app/src/picture.rs`: the picture in memory that Slint draws into.
 - `app/src/clipboard.rs`: copy and paste.
-- `app/src/checks.rs`: memory, CPU and Windows version for the test panel.
+- `app/tests/screens.rs`: the click and type tests.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
@@ -49,7 +58,7 @@ cargo test -p tadock-core
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (3.2 MB of memory, 0.0% CPU asleep); D3, look F locked and `DESIGN.md` written
-- **In progress:** D4, reminders. The logic is done, the screens are next. Also waiting for Pau to check that TaDock stays on top of maximized windows
+- **In progress:** D4, reminders. Built, waiting for Pau's test on her laptop. Left for later in D4: the history screen ("3 done today" is only a number for now) and changing the shortcut
 - **Pending:** D5 to D10 (see `docs/scope.md`)
 
 ## Project rules

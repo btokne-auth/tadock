@@ -1,0 +1,128 @@
+// The cards that come up by themselves, and the settings.
+import { Look } from "look.slint";
+import { Button, Choices, Drawings, IconButton, Ring, Switch } from "parts.slint";
+import { Card, Settings } from "data.slint";
+import { Time } from "list.slint";
+
+component Title inherits Text {
+    x: 18px;
+    y: 15px;
+    height: 23px;
+    color: Look.text;
+    font-size: 17px;
+    font-weight: 600;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Under inherits Text {
+    x: 18px;
+    y: 38px;
+    height: 18px;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+// A reminder that is due.
+export component DueCard inherits Rectangle {
+    property <length> note-h: Card.note == "" ? 0px : min(note.preferred-height, 2.7 * note.font-size) + 6px;
+    out property <length> full-h: 162px + note-h;
+    Title { text: Card.name; width: parent.width - 36px - time.width - 16px; }
+    Under { text: Card.line; color: Look.accent-text; font-weight: 500; }
+    time := Time { x: parent.width - self.width - 18px; y: 16px; height: 38px; time: Card.time; half: Card.half; size: 28px; half-size: 15px; }
+    note := Text {
+        x: 18px; y: 66px; width: parent.width - 36px; height: note-h;
+        text: Card.note;
+        color: Look.text;
+        font-size: 14px;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    Text { x: 18px; y: full-h - 92px; height: 36px; text: "Snooze for"; color: Look.muted; font-size: 14px; vertical-alignment: center; }
+    Choices {
+        x: parent.width - self.width - 12px; y: full-h - 92px; height: 36px;
+        names: ["10 min", "30 min", "1 hour", "3 hours"];
+        each: 69px;
+        pick(i) => { Card.snooze(i == 0 ? 10 : i == 1 ? 30 : i == 2 ? 60 : 180); }
+    }
+    Button { x: 12px; y: full-h - 48px; width: (parent.width - 32px) / 2; text: "Snooze until…"; clicked => { Card.until(); } }
+    Button { x: parent.width / 2 + 4px; y: full-h - 48px; width: (parent.width - 32px) / 2; main: true; text: "Done"; clicked => { Card.done(); } }
+}
+
+// Missed while the laptop was off.
+export component MissedCard inherits Rectangle {
+    Title { text: Card.missed; width: parent.width - 36px; }
+    Under { text: Card.missed-why; color: Look.muted; }
+    Text { x: 18px; y: 66px; width: parent.width - 36px; height: 20px; text: Card.missed-names; color: Look.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
+    Button { x: 12px; y: parent.height - 48px; width: (parent.width - 32px) / 2; text: "Later"; clicked => { Card.later(); } }
+    Button { x: parent.width / 2 + 4px; y: parent.height - 48px; width: (parent.width - 32px) / 2; main: true; text: "See them"; clicked => { Card.see(); } }
+}
+
+// "Pasa report   Tomorrow, 9 AM | Undo"
+export component SaidCard inherits Rectangle {
+    Ring { x: 12px; y: 12px; on: true; }
+    Text { x: 42px; width: said.x - 52px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+    said := Text {
+        x: parent.width - self.width - (Card.can-undo ? 76px : 16px);
+        text: Card.said;
+        color: Look.muted;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+    if Card.can-undo: Rectangle { x: parent.width - 65px; y: 13px; width: 1px; height: 18px; background: Look.line; }
+    if Card.can-undo: Button {
+        x: parent.width - 60px; y: 6px; width: 54px; height: 32px;
+        radius: 8px;
+        pad: 8px;
+        link: true;
+        text: "Undo";
+        clicked => { Card.undo(); }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <string> name;
+    in property <bool> first;
+    height: 40px;
+    if !first: Rectangle { x: 14px; y: 0px; width: parent.width - 22px; height: 1px; background: Look.line; }
+    Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
+    @children
+}
+
+export component SettingsScreen inherits Rectangle {
+    out property <length> full-h: 52px + 160px + 40px;
+    callback back();
+    IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
+    Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    Rectangle {
+        x: 12px; y: 52px; width: parent.width - 24px; height: 160px;
+        border-radius: 14px;
+        background: Look.field;
+        border-width: 1px;
+        border-color: Look.field-line;
+        Line {
+            y: 0px; first: true; name: "Start with Windows";
+            Switch { x: parent.width - 46px; y: 9px; on: Settings.start; clicked => { Settings.set-start(!Settings.start); } }
+        }
+        Line {
+            y: 40px; name: "Sound when something is due";
+            Switch { x: parent.width - 46px; y: 9px; on: Settings.sound; clicked => { Settings.set-sound(!Settings.sound); } }
+        }
+        Line {
+            y: 80px; name: "Look";
+            Choices {
+                x: parent.width - self.width - 8px; y: 5px; height: 30px;
+                names: ["Auto", "Light", "Dark"];
+                each: 52px;
+                size: 13px;
+                picked: Settings.look;
+                pick(i) => { Settings.set-look(i); }
+            }
+        }
+        Line {
+            y: 120px; name: "Shortcut to open";
+            Text { x: parent.width - self.width - 14px; text: Settings.shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+        }
+    }
+    Text { y: full-h - 28px; height: 16px; width: parent.width; text: "TaDock " + Settings.version + ". Made with Slint."; color: Look.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+}

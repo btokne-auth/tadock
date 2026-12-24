@@ -20,6 +20,11 @@ pub fn time(minute: u32) -> String {
     format!("{} {half}", clock.trim_end_matches(":00"))
 }
 
+/// "Fri"
+pub fn weekday(day: Day) -> &'static str {
+    DAYS[day.weekday() as usize]
+}
+
 fn date(day: Day) -> String {
     let (_, month, date) = day.parts();
     format!("{} {date}", MONTHS[month as usize - 1])
@@ -35,6 +40,31 @@ pub fn full_day(day: Day, today: Day) -> String {
 /// "Fri, Dec 25, 3 PM"
 pub fn full(at: Moment, today: Day) -> String {
     format!("{}, {}", full_day(at.day(), today), time(at.minute()))
+}
+
+/// The title above the days in the picker: "December 2026", "Nov – Dec 2026" or "Dec 2026 – Jan 2027".
+pub fn months(first: Day, last: Day) -> String {
+    const WHOLE: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let ((y1, m1, _), (y2, m2, _)) = (first.parts(), last.parts());
+    let short = |month: u32| MONTHS[month as usize - 1];
+    match (y1 == y2, m1 == m2) {
+        (true, true) => format!("{} {y1}", WHOLE[m1 as usize - 1]),
+        (true, false) => format!("{} – {} {y1}", short(m1), short(m2)),
+        _ => format!("{} {y1} – {} {y2}", short(m1), short(m2)),
+    }
 }
 
 /// Today, Tomorrow, Yesterday, or "Mon, Dec 28". For the picker and the history.
@@ -65,7 +95,8 @@ fn soon_day(day: Day, today: Day) -> String {
 pub fn row(at: Moment, now: Moment) -> String {
     match now.until(at) {
         i64::MIN..=0 if at.day() == now.day() => "Missed".into(),
-        i64::MIN..=0 => format!("Missed {}", near_day(at.day(), now.day())),
+        i64::MIN..=0 if at.day().plus(1) == now.day() => "Missed yesterday".into(),
+        i64::MIN..=0 => format!("Missed {}", full_day(at.day(), now.day())),
         minutes @ 1..=59 => format!("in {minutes} min"),
         _ => soon_day(at.day(), now.day()),
     }
@@ -77,7 +108,8 @@ pub fn away(at: Moment, now: Moment) -> String {
         minutes @ ..=59 => format!("in {} min", minutes.max(0)),
         minutes @ 60..=1439 if minutes % 60 == 0 => format!("in {} h", minutes / 60),
         minutes @ 60..=1439 => format!("in {} h {} min", minutes / 60, minutes % 60),
-        minutes => match (minutes + 720) / 1440 {
+        // Counted in days on the calendar, so tomorrow is never "in 2 days".
+        _ => match now.day().until(at.day()) {
             1 => "in 1 day".into(),
             days => format!("in {days} days"),
         },
@@ -129,7 +161,7 @@ mod tests {
             ("2027-01-12 09:00", "Jan 12, 9 AM", "Jan 12", "in 19 days"),
             ("2028-01-12 09:00", "Jan 12, 2028, 9 AM", "Jan 12, 2028", "in 384 days"),
             ("2026-12-24 14:15", "Today, 2:15 PM", "Missed", "in 0 min"),
-            ("2026-12-23 14:15", "Yesterday, 2:15 PM", "Missed Yesterday", "in 0 min"),
+            ("2026-12-23 14:15", "Yesterday, 2:15 PM", "Missed yesterday", "in 0 min"),
             ("2026-12-21 09:00", "Dec 21, 9 AM", "Missed Mon, Dec 21", "in 0 min"),
         ] {
             assert_eq!(

@@ -4,20 +4,24 @@
 //! picture on the screen as a "layered" window: every pixel keeps its own transparency, and a
 //! click on a fully see-through pixel goes to the app behind it.
 
-use crate::checks::{self, wide};
 use crate::clipboard::{copy, paste};
+use crate::computer::{Alarm, Laptop, folder, say_sorry, wide};
 use crate::picture::Picture;
-use crate::{Look, Mode, TaDock};
+use crate::reminders::{Computer as _, Desk};
+use crate::{Look, Settings, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{size_of, zeroed};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use tadock_core::Moment;
+use tadock_core::store::{Opened, Store};
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -38,6 +42,8 @@ const LOOK_AGAIN: u32 = 1000;
 const LOOK_AGAIN_TIMER: usize = 1;
 /// Windows sends this when the mouse leaves the window.
 const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Ctrl + Alt + Q opens TaDock from anywhere.
+const SHORTCUT: i32 = 1;
 /// How far the mouse has to move before a click on the cat becomes a slide.
 const SLIDE_AFTER: f32 = 6.0;
 /// Space kept between TaDock and the sides of the screen.
@@ -82,6 +88,9 @@ struct Grab {
 struct Notch {
     hwnd: HWND,
     ui: TaDock,
+    desk: Rc<Desk>,
+    alarm: Alarm,
+    folder: PathBuf,
     view: Rc<MinimalSoftwareWindow>,
     picture: RefCell<Picture>,
     /// The picture is new, so everything has to be drawn once.
@@ -98,11 +107,11 @@ struct Notch {
     in_use: Cell<bool>,
     /// Out of the way of a full screen app.
     hidden: Cell<bool>,
+    /// "Hide for 1 hour": until when.
+    away: Cell<Option<Moment>>,
     /// The app that was in use before TaDock opened, to go back to it after.
     app_before: Cell<HWND>,
     first_half: Cell<Option<u16>>,
-    nap: RefCell<checks::Nap>,
-    draws: Cell<(u32, Duration)>,
     /// Messages that Windows gives a number to while running.
     wake: u32,
     taskbar_back: u32,
@@ -131,29 +140,34 @@ pub fn run() {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
+    let Some((folder, store, opened)) = open_reminders() else { return };
+
     let view = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
     let computer = Computer { view: view.clone(), started: Instant::now() };
     slint::platform::set_platform(Box::new(computer)).expect("Slint was already set up");
     let ui = TaDock::new().expect("the notch could not be made");
+    let desk = Desk::new(&ui, store, Box::new(Laptop));
 
     let notch = Rc::new(Notch {
         hwnd: make_window(),
+        place: Cell::new(desk.place()),
         ui,
+        desk,
+        alarm: Alarm::new(),
+        folder,
         view,
         picture: RefCell::new(Picture::new(2, 2)),
         fresh: Cell::new(true),
         moved: Cell::new(true),
         screen: Cell::new(unsafe { zeroed() }),
         scale: Cell::new(1.0),
-        place: Cell::new(0),
         grab: Cell::new(None),
         mouse_inside: Cell::new(false),
         in_use: Cell::new(false),
         hidden: Cell::new(false),
+        away: Cell::new(None),
         app_before: Cell::new(null_mut()),
         first_half: Cell::new(None),
-        nap: RefCell::default(),
-        draws: Cell::new((0, Duration::ZERO)),
         wake: message_named("TaDockOpen"),
         taskbar_back: message_named("TaskbarCreated"),
     });
@@ -162,8 +176,50 @@ pub fn run() {
     notch.look_around();
     notch.ui.show().expect("the notch could not be shown");
     notch.watch_full_screen(ABM_NEW);
-    unsafe { ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE) };
+    unsafe {
+        ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
+        let keys = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+        if RegisterHotKey(notch.hwnd, SHORTCUT, keys, b'Q' as u32) == 0 {
+            notch.ui.global::<Settings>().set_shortcut("Used by another app".into());
+        }
+    }
+    match opened {
+        Opened::Fine => {}
+        Opened::FromBackup => say_sorry(
+            "The file with your reminders was damaged, so TaDock went back to an earlier copy.\n\n\
+             Please check if something new is missing.",
+        ),
+        Opened::StartedOver => say_sorry(&format!(
+            "The file with your reminders was damaged, and there was no copy of it yet. The list starts empty.\n\n\
+             The damaged file is still in {}.",
+            notch.folder.display()
+        )),
+    }
+    notch.time_to_look();
     notch.keep_running();
+}
+
+/// Opens the saved reminders. Right after signing in, another program may still be holding the
+/// file, so this keeps trying for a few seconds.
+fn open_reminders() -> Option<(PathBuf, Store, Opened)> {
+    let mut why = "Windows didn't say where to save them.".to_string();
+    if let Some(folder) = folder() {
+        for _ in 0..5 {
+            match Store::open(&folder) {
+                Ok((store, opened)) => return Some((folder, store, opened)),
+                Err(problem) => why = problem.to_string(),
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    let text = format!(
+        "TaDock can't open your reminders right now, so it will close. Nothing was deleted.\n\n\
+         Please try again in a minute.\n\n{why}"
+    );
+    unsafe {
+        MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(NAME).as_ptr(), MB_ICONWARNING | MB_TOPMOST)
+    };
+    None
 }
 
 fn make_window() -> HWND {
@@ -209,14 +265,16 @@ impl Notch {
                 }
             }
         };
-        self.ui.on_refresh(with(|n| n.show_numbers()));
         self.ui.on_check_mouse(with(|n| {
             if unsafe { WindowFromPoint(mouse()) } != n.hwnd {
                 n.mouse_inside.set(false);
                 n.send(WindowEvent::PointerExited);
             }
         }));
-        self.ui.on_copy_results(with(|n| copy(n.hwnd, &n.results())));
+        self.ui.on_hide_for_an_hour(with(|n| {
+            n.away.set(Some(Laptop.now().plus(60)));
+            n.show_or_hide();
+        }));
         self.ui.on_quit(with(|n| unsafe {
             DestroyWindow(n.hwnd);
         }));
@@ -249,14 +307,37 @@ impl Notch {
             // Everything stopped moving, so give back the room it no longer needs.
             self.fit(false);
             self.draw();
-            if self.ui.get_mode() == Mode::Nap {
-                self.nap.borrow_mut().start();
+            if let Some(next) = self.desk.next_wake() {
+                self.alarm.set(self.away.get().map_or(next, |back| back.min(next)));
             }
             let wait = slint::platform::duration_until_next_timer_update()
                 .map_or(u32::MAX, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32 + 1);
-            unsafe {
-                MsgWaitForMultipleObjectsEx(0, null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            let woke = unsafe {
+                MsgWaitForMultipleObjectsEx(1, &self.alarm.0, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+            };
+            if woke == WAIT_OBJECT_0 {
+                self.time_to_look();
             }
+        }
+    }
+
+    /// The alarm rang, the laptop woke up, or its clock was changed.
+    fn time_to_look(&self) {
+        let now = Laptop.now();
+        if self.away.get().is_some_and(|back| back <= now) {
+            self.come_back();
+        }
+        if self.away.get().is_none() {
+            self.desk.check("While your laptop was off");
+        }
+        self.desk.back_up(&self.folder);
+    }
+
+    /// The hour is over, or the user wants her back sooner.
+    fn come_back(&self) {
+        if self.away.take().is_some() {
+            self.show_or_hide();
+            self.desk.check("While TaDock was hidden");
         }
     }
 
@@ -277,8 +358,8 @@ impl Notch {
             SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut animate).cast(), 0);
             let look = self.ui.global::<Look>();
             look.set_calm(animate == 0);
-            look.set_dark(checks::dark());
         }
+        self.desk.follow_look();
         self.put(self.place.get());
         self.moved.set(true);
         self.view.request_redraw();
@@ -331,7 +412,6 @@ impl Notch {
     /// Draws what changed and hands the picture to Windows.
     fn draw(&self) {
         let mut picture = self.picture.borrow_mut();
-        let began = Instant::now();
         let whole = RECT { left: 0, top: 0, right: picture.w, bottom: picture.h };
         let mut changed = whole;
         let drew = self.view.draw_if_needed(|renderer| {
@@ -382,23 +462,16 @@ impl Notch {
             prcDirty: &changed,
         };
         unsafe { UpdateLayeredWindowIndirect(self.hwnd, &news) };
-        let (count, time) = self.draws.get();
-        self.draws.set((count + 1, time + began.elapsed()));
     }
 
     /// Opening takes the keyboard. Closing gives it back to the app that had it.
     fn follow_mode(&self) {
-        if self.ui.get_mode() != Mode::Nap {
-            self.nap.borrow_mut().end();
-        }
-        let open = self.ui.get_mode() == Mode::Open;
-        let in_use = open || self.ui.get_menu();
+        let in_use = self.ui.get_takes_keys() || self.ui.get_menu();
         if in_use == self.in_use.replace(in_use) {
             return;
         }
         unsafe {
             if in_use {
-                self.show_numbers();
                 let front = GetForegroundWindow();
                 if front != self.hwnd {
                     self.app_before.set(front);
@@ -412,41 +485,6 @@ impl Notch {
                 }
             }
         }
-    }
-
-    fn show_numbers(&self) {
-        self.ui.set_memory(format!("{:.1} MB", checks::memory().0).into());
-        let nap = self.nap.borrow();
-        let enough = nap.asleep.as_secs() >= 20;
-        self.ui.set_cpu(if enough {
-            format!("{:.1}%", nap.share()).into()
-        } else {
-            "Let her nap first".into()
-        });
-        self.ui.set_system(format!("{}, {:.0}%", checks::windows().0, self.scale.get() * 100.0).into());
-    }
-
-    /// The text that "Copy results" copies.
-    fn results(&self) -> String {
-        let (now, asked) = checks::memory();
-        let (name, build) = checks::windows();
-        let screen = self.screen.get();
-        let screens = unsafe { GetSystemMetrics(SM_CMONITORS) };
-        let (count, time) = self.draws.get();
-        let nap = self.nap.borrow();
-        let (share, busy, asleep) = (nap.share(), nap.busy.as_millis(), nap.asleep.as_secs());
-        format!(
-            "TaDock test {}\nMemory: {now:.1} MB (asked for {asked:.1} MB)\n\
-             CPU while asleep: {share:.2}% (worked {busy} ms in {asleep} s)\n\
-             Drawing: {:.1} ms each time, {count} times\nWindows {name}, build {build}\n\
-             Screen: {} x {} at {:.0}%, {screens} in total\nLook: {}\n",
-            env!("CARGO_PKG_VERSION"),
-            time.as_secs_f32() * 1000.0 / count.max(1) as f32,
-            screen.right - screen.left,
-            screen.bottom - screen.top,
-            self.scale.get() * 100.0,
-            if checks::dark() { "dark" } else { "light" },
-        )
     }
 
     /// Asks Windows to tell us when an app goes full screen. No checking on a timer needed.
@@ -488,9 +526,13 @@ impl Notch {
         }
     }
 
-    /// Hides for a full screen app, and comes back on top after it.
-    fn step_aside(&self, hide: bool) {
-        self.hidden.set(hide);
+    /// Hides for a full screen app, or for an hour. Comes back on top after it.
+    fn show_or_hide(&self) {
+        let hide = self.hidden.get() || self.away.get().is_some();
+        self.ui.set_hidden(hide);
+        if !hide {
+            self.desk.show_cards();
+        }
         unsafe {
             if hide {
                 ShowWindow(self.hwnd, SW_HIDE);
@@ -531,6 +573,9 @@ impl Notch {
     /// The mouse button went up. True if that was the end of a slide.
     fn let_go(&self) -> bool {
         let slid = self.grab.take().is_some_and(|g| g.sliding);
+        if slid {
+            self.desk.remember_place(self.place.get());
+        }
         self.ui.set_sliding(false);
         slid
     }
@@ -577,7 +622,7 @@ impl Notch {
                 self.send(WindowEvent::PointerMoved { position });
                 if left {
                     unsafe { SetCapture(self.hwnd) };
-                    if self.ui.get_on_cat() || self.ui.get_mode() != Mode::Open {
+                    if self.ui.get_on_cat() || self.ui.get_small() {
                         self.grab.set(Some(Grab {
                             from: mouse().x,
                             place: self.place.get(),
@@ -631,14 +676,16 @@ impl Notch {
                 self.send(WindowEvent::WindowActiveChanged(active));
                 if !active {
                     self.app_before.set(null_mut()); // the user already picked another app
-                    self.ui.invoke_fold();
+                    if self.ui.get_takes_keys() || self.ui.get_menu() {
+                        self.ui.invoke_fold();
+                    }
                 }
             }
 
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let again = l & (1 << 30) != 0;
                 match w as u16 {
-                    VK_ESCAPE => self.ui.invoke_fold(),
+                    VK_ESCAPE => self.ui.invoke_escaped(),
                     VK_F4 if message == WM_SYSKEYDOWN => self.ui.invoke_fold(),
                     code => match key(code) {
                         Some(key) => self.press(key, again),
@@ -668,6 +715,18 @@ impl Notch {
                 self.look_around();
                 return None;
             }
+            WM_HOTKEY if w == SHORTCUT as usize => {
+                if self.ui.get_takes_keys() {
+                    self.ui.invoke_fold();
+                } else {
+                    self.come_back();
+                    self.ui.invoke_open();
+                }
+            }
+            // The laptop woke up, or someone changed the clock or the time zone.
+            WM_TIMECHANGE => self.time_to_look(),
+            WM_POWERBROADCAST if w as u32 == PBT_APMRESUMEAUTOMATIC => self.time_to_look(),
+
             FULL_SCREEN if w as u32 == ABN_FULLSCREENAPP => {
                 let maybe = l != 0;
                 unsafe {
@@ -677,14 +736,15 @@ impl Notch {
                         KillTimer(self.hwnd, LOOK_AGAIN_TIMER);
                     }
                 }
-                self.step_aside(maybe && self.covered());
+                self.hidden.set(maybe && self.covered());
+                self.show_or_hide();
             }
             // Windows only speaks up once. This catches a maximized app that goes full screen after
             // that, or leaves it.
             WM_TIMER if w == LOOK_AGAIN_TIMER => {
                 let covered = self.covered();
-                if covered != self.hidden.get() {
-                    self.step_aside(covered);
+                if covered != self.hidden.replace(covered) {
+                    self.show_or_hide();
                 }
             }
             WM_CLOSE => unsafe {
@@ -694,7 +754,10 @@ impl Notch {
                 self.watch_full_screen(ABM_REMOVE);
                 unsafe { PostQuitMessage(0) };
             }
-            other if other == self.wake => self.ui.invoke_open(),
+            other if other == self.wake => {
+                self.come_back();
+                self.ui.invoke_open();
+            }
             // The taskbar restarted, and forgot that we asked about full screen.
             other if other == self.taskbar_back => self.watch_full_screen(ABM_NEW),
             _ => return None,
