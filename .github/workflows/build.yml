@@ -80,10 +80,24 @@ jobs:
         continue-on-error: true
         run: cargo run --release --locked -p tadock --example converting
 
+      # A real mouse drags a file from a window onto the cat, and lets go on Keep. This also says if she
+      # notices that something is dragged somewhere else on the screen.
+      - name: Drag a file onto the cat
+        continue-on-error: true
+        run: cargo run --release --locked -p tadock --example dragging
+
       - name: Save the picture
         uses: actions/upload-artifact@v7
         with:
           path: screen.png
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Save the picture of the drag
+        uses: actions/upload-artifact@v7
+        with:
+          path: dragging.png
           archive: false
           if-no-files-found: ignore
           retention-days: 14
