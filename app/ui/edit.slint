@@ -245,7 +245,7 @@ export component EditScreen inherits Rectangle {
         radius: 14px;
         active: when.active;
         when := Typing {
-            x: 11px; width: parent.width - 11px - hint.width - 60px;
+            x: 11px; width: parent.width - hint.width - 58px;
             hint: "fri 4:30pm"; label: "Day and time";
             size: 24px; weight: 600; spacing: -0.7px;
             all-at-once: true;
@@ -256,8 +256,10 @@ export component EditScreen inherits Rectangle {
             arrow(way) => { Picker.step(way * 5); }
         }
         hint := Text {
-            x: parent.width - self.width - 46px;
-            width: min(156px, self.preferred-width);
+            // The time comes first, and this gets the room that is left. Unless it says what's wrong.
+            property <length> room: min(156px, Picker.bad ? 156px : parent.width - when.needs - 58px);
+            x: parent.width - self.width - 42px;
+            width: room < 40px ? 0px : min(room, self.preferred-width);
             text: Picker.hint;
             color: Look.muted;
             font-size: 14px;

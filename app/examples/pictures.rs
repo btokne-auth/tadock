@@ -248,6 +248,18 @@ fn main() {
     desk.snap(&email);
     ui.global::<Snap>().invoke_remind();
     snap("saved, a longer name");
+    desk.snap(&email);
+    ui.global::<Snap>().invoke_edit();
+    snap("edit, close to another one");
+    write("nov 22 2027 10am");
+    press(Key::Tab.into());
+    snap("edit, a far day");
+    ui.global::<Picker>().set_when("".into());
+    ui.invoke_start_edit(false);
+    write("no idea");
+    snap("edit, no time in that");
+    ui.global::<Picker>().invoke_back();
+    ui.invoke_fold();
     view.dispatch_event(WindowEvent::PointerExited);
     pass(6000);
     time.set("2026-12-28 17:00".parse().unwrap());

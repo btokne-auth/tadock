@@ -212,6 +212,7 @@ export component Typing inherits Rectangle {
     in-out property <string> text <=> input.text;
     out property <bool> active: input.has-focus;
     out property <bool> has-hover: area.has-hover;
+    out property <length> needs: input.preferred-width + 8px; // to show all of the text
     callback edited(string);
     callback accepted();
     callback left(); // the keyboard went somewhere else

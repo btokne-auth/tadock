@@ -1103,10 +1103,10 @@ impl Desk {
 }
 
 /// A note for the due card, which has room for four lines. Many short ones, like a chat, become one
-/// text, so more of it fits.
+/// text, so more of it fits. The first space never breaks, so no line starts with a dot.
 fn in_short(note: &str) -> String {
     let lines: Vec<&str> = note.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    lines.join(if lines.len() > 4 { " · " } else { "\n" })
+    lines.join(if lines.len() > 4 { "\u{a0}· " } else { "\n" })
 }
 
 /// The text of a snap, to keep with the reminder. Not if it says the same as the name.

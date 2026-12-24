@@ -430,7 +430,7 @@ fn a_long_note_has_room() {
     picker.invoke_save();
     l.ui.invoke_fold();
     l.clock("2026-12-24 15:00");
-    assert_eq!(card.get_note(), "Line 1 · Line 2 · Line 3 · Line 4 · Line 5 · Line 6");
+    assert_eq!(card.get_note().replace('\u{a0}', " "), "Line 1 · Line 2 · Line 3 · Line 4 · Line 5 · Line 6");
 }
 
 #[test]
