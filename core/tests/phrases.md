@@ -74,6 +74,49 @@ This list is also the test. Each row is typed into TaDock, and the build fails i
 | workshop 10am to 12nn bukas | Workshop 10am to 12nn | Fri, Dec 25, 10 AM | |
 | review 11-1pm bukas | Review 11-1pm | Fri, Dec 25, 11 AM | |
 
+## Times in words
+
+| You type | Name | When | Repeats |
+|---|---|---|---|
+| yo 2day eight pm | Yo | Thu, Dec 24, 8 PM | |
+| call Ana eight pm | Call Ana | Thu, Dec 24, 8 PM | |
+| meeting at nine tomorrow | Meeting | Fri, Dec 25, 9 AM | |
+| meeting eight thirty am bukas | Meeting | Fri, Dec 25, 8:30 AM | |
+| meeting eight thirty bukas | Meeting | Fri, Dec 25, 8:30 AM | |
+| sundo four forty-five pm | Sundo | Thu, Dec 24, 4:45 PM | |
+| sundo two oh five pm bukas | Sundo | Fri, Dec 25, 2:05 PM | |
+| dinner half past seven pm | Dinner | Thu, Dec 24, 7:30 PM | |
+| dinner quarter to 8 pm | Dinner | Thu, Dec 24, 7:45 PM | |
+| lunch twelve nn bukas | Lunch | Fri, Dec 25, 12 PM | |
+| lunch twelve noon bukas | Lunch | Fri, Dec 25, 12 PM | |
+| inom gamot eight ng gabi | Inom gamot | Thu, Dec 24, 8 PM | |
+| gym six o'clock | Gym | Thu, Dec 24, 6 PM | |
+| twelve thirty lunch bukas | Lunch | Fri, Dec 25, 12:30 PM | |
+| class ten to twelve pm bukas | Class ten to twelve pm | Fri, Dec 25, 10 AM | |
+| meeting two or three pm bukas | Meeting two or three pm | Fri, Dec 25, 2 PM | |
+| gising alas five ng umaga | Gising | Fri, Dec 25, 5 AM | |
+| finish the slides by five | Finish the slides | Thu, Dec 24, 5 PM | |
+| check the files one by one | Check the files one by one | asks | |
+| buy ice at seven eleven | Buy ice at seven eleven | asks | |
+| read chapter five bukas | Read chapter five | asks for Fri, Dec 25 | |
+| meet at two hands cafe 5pm | Meet at two hands cafe | Thu, Dec 24, 5 PM | |
+| book a table for eight friday 7pm | Book a table for eight | Fri, Dec 25, 7 PM | |
+| invite ten to twelve people by 5pm | Invite ten to twelve people | Thu, Dec 24, 5 PM | |
+| two reports bukas | Two reports | asks for Fri, Dec 25 | |
+
+## Text-speak
+
+| You type | Name | When | Repeats |
+|---|---|---|---|
+| pasa report 2day 5pm | Pasa report | Thu, Dec 24, 5 PM | |
+| pasa report 2moro 9am | Pasa report | Fri, Dec 25, 9 AM | |
+| gym 2nyt | Gym | Thu, Dec 24, 8 PM | |
+| kita tayo bkas 3pm | Kita tayo | Fri, Dec 25, 3 PM | |
+| call Leo tmw 10am | Call Leo | Fri, Dec 25, 10 AM | |
+| dinner tonyt 7 | Dinner | Thu, Dec 24, 7 PM | |
+| kain mmya 6pm | Kain | Thu, Dec 24, 6 PM | |
+| plan the 2day trip friday 9am | Plan the 2day trip | Fri, Dec 25, 9 AM | |
+
 ## Filipino times
 
 | You type | Name | When | Repeats |

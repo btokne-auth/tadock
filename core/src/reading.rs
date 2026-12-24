@@ -848,7 +848,67 @@ impl<'a> Reader<'a> {
     // The time.
 
     fn clock(&self, i: usize) -> Found<Clock> {
-        self.alas(i).or_else(|| self.digits(i)).or_else(|| self.time_word(i))
+        self.alas(i).or_else(|| self.digits(i)).or_else(|| self.spoken(i)).or_else(|| self.time_word(i))
+    }
+
+    /// "8" or "eight"
+    fn hour_at(&self, i: usize) -> Option<u32> {
+        let hour = self.number(i).or_else(|| english(&self.at(i)?.low));
+        hour.filter(|hour| (1..=12).contains(hour))
+    }
+
+    /// "eight pm", "eight thirty", "at eight", "half past eight", "quarter to 9"
+    fn spoken(&self, i: usize) -> Found<Clock> {
+        let first = i == 0;
+        let led = self.is(i, &["at", "by", "around", "before", "until"]);
+        // "one by one"
+        let one_by_one = self.is(i, &["by"]) && self.is(i + 1, &["one"]);
+        let i = i + usize::from(led);
+        // "half past eight"
+        let past = match self.at(i)?.low.as_str() {
+            "half" => Some(30),
+            "quarter" => Some(15),
+            word => english_tens(word).filter(|n| *n < 30),
+        };
+        // Only a quarter: "ten to twelve" is more likely from 10 to 12 than 11:50.
+        let to = self.all(i, &["quarter", "to"]);
+        if let Some(minute) = past.filter(|_| to || self.is(i + 1, &["past"]))
+            && let Some(hour) = self.hour_at(i + 2)
+        {
+            let (hour, minute) = if to { ((hour + 10) % 12 + 1, 60 - minute) } else { (hour, minute) };
+            let half = self.half(i + 3).map(|(end, half, _)| (end, half));
+            let (end, half) = half.unwrap_or((i + 3, None));
+            return Some(self.finish_clock(end, Clock::new(hour, minute, half, None)));
+        }
+        // "eight", "eight thirty", "eight forty-five", "eight oh five"
+        let hour = english(&self.at(i)?.low).filter(|hour| (1..=12).contains(hour))?;
+        let ones = |i: usize| self.at(i).and_then(|p| english(&p.low)).filter(|n| *n < 10);
+        let (end, minute) = match self.at(i + 1).and_then(|p| english_tens(&p.low)) {
+            Some(tens) => {
+                let j = self.skip_mark(i + 2, "-");
+                match ones(j).filter(|_| tens >= 20) {
+                    Some(one) => (j + 1, tens + one),
+                    None => (i + 2, tens),
+                }
+            }
+            None => match ones(i + 2).filter(|_| self.is(i + 1, &["oh", "o"])) {
+                Some(one) => (i + 3, one),
+                None => (i + 1, 0),
+            },
+        };
+        let clock = |half, part| Clock::new(hour, minute, half, part);
+        if let Some((after, half, part)) = self.half(end) {
+            return Some(self.finish_clock(after, clock(half, part)));
+        }
+        if self.is(end, &["o'clock", "oclock", "sharp"]) {
+            return Some(self.finish_clock(end + 1, clock(None, None)));
+        }
+        // Without any of those it needs a hint: "at eight" or "eight ng gabi", but not "table for eight".
+        let (after, clock) = self.finish_clock(end, clock(None, None));
+        let quarters = matches!(minute, 15 | 30 | 45);
+        let hint = (led && !one_by_one) || quarters;
+        let sure = clock.part.is_some() || (first && quarters) || (hint && self.at_end_or_time(end));
+        sure.then_some((after, clock))
     }
 
     /// "noon", "midnight", "end of day"
@@ -888,7 +948,7 @@ impl<'a> Reader<'a> {
                 Some(minute) => (j + 3, hour, minute),
                 None => (j + 1, hour, 0),
             },
-            None => (j + 1, spanish(&self.at(j)?.low)?, 0),
+            None => (j + 1, spanish(&self.at(j)?.low).or_else(|| english(&self.at(j)?.low))?, 0),
         };
         if !(1..=12).contains(&hour) {
             return None;
@@ -1061,7 +1121,7 @@ impl<'a> Reader<'a> {
     }
 
     fn hour_before_dash(&self, i: usize) -> Option<(usize, Clock, bool)> {
-        let hour = self.number(i).filter(|h| (1..=12).contains(h))?;
+        let hour = self.hour_at(i)?;
         let clock = |minute, half, part| Clock::new(hour, minute, half, part);
         let (end, minute) = match self.number(i + 2).filter(|m| self.mark(i + 1, ":") && *m < 60) {
             Some(minute) => (i + 3, minute),
@@ -1119,11 +1179,26 @@ impl<'a> Reader<'a> {
         if let Some((end, weekday)) = self.weekday_next_week(i) {
             return with_part(end, self.next_weeks(weekday));
         }
+        // "2day", "2moro" and "2nyt", but not "2day trip"
+        if self.number(i) == Some(2) && self.glued(i + 1) {
+            return match self.at(i + 1)?.low.as_str() {
+                "day" if self.time_or_small_word(i + 2) => with_part(i + 2, today),
+                "moro" | "morow" | "morrow" | "mrow" | "mrw" | "mro" => with_part(i + 2, today.plus(1)),
+                "nite" | "night" | "nyt" => {
+                    Some((i + 2, Said { part: Some(Part::Night), ..Said::on(today) }))
+                }
+                _ => None,
+            };
+        }
         let piece = self.at(i).filter(|p| p.kind == Kind::Word)?;
         match piece.low.as_str() {
-            "today" | "ngayon" => return with_part(i + 1, today),
-            "tonight" => return Some((i + 1, Said { part: Some(Part::Night), ..Said::on(today) })),
-            "mamaya" => return with_part(i + 1, today),
+            "today" | "ngayon" | "tday" | "tdy" | "ngaun" | "ngayun" | "ngyon" => {
+                return with_part(i + 1, today);
+            }
+            "tonight" | "tonite" | "tonyt" => {
+                return Some((i + 1, Said { part: Some(Part::Night), ..Said::on(today) }));
+            }
+            "mamaya" | "mamya" | "mmya" => return with_part(i + 1, today),
             "mamayang" | "ngayong" | "this" => {
                 if let Some((end, part)) = self.part(i + 1) {
                     return Some((end, Said { part: Some(part), ..Said::on(today) }));
@@ -1141,7 +1216,8 @@ impl<'a> Reader<'a> {
                 let end = self.skip(i + 1, &["today"]);
                 return if end > i + 1 || self.time_after_later(end) { with_part(end, today) } else { None };
             }
-            "bukas" | "tomorrow" | "tommorow" | "tomorow" | "tmrw" | "tmr" => {
+            "bukas" | "bkas" | "tomorrow" | "tommorow" | "tommorrow" | "tomorow" | "tmrw" | "tmr" | "tmw"
+            | "tmrrw" => {
                 return with_part(i + 1, today.plus(1));
             }
             // "Tom" with a capital T is a person.
@@ -1176,6 +1252,13 @@ impl<'a> Reader<'a> {
             return with_part(after_next + 1, self.saturday(1));
         }
         None
+    }
+
+    fn time_or_small_word(&self, i: usize) -> bool {
+        const SMALL: &[&str] = &[
+            "with", "at", "by", "for", "before", "after", "and", "na", "ng", "sa", "kay", "para", "ha", "po",
+        ];
+        self.is(i, SMALL) || self.at_end_or_time(i) || self.clock(i).is_some()
     }
 
     /// "next week", "sa susunod na linggo"
@@ -1588,6 +1671,26 @@ fn spanish(word: &str) -> Option<u32> {
         "diyes" | "dyes" | "dies" | "diez" => 10,
         "onse" | "once" => 11,
         "dose" | "doce" => 12,
+        _ => return None,
+    })
+}
+
+fn english(word: &str) -> Option<u32> {
+    const NUMBERS: [&str; 12] =
+        ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    NUMBERS.iter().position(|number| *number == word).map(|at| at as u32 + 1)
+}
+
+/// The words for minutes, like in "eight thirty".
+fn english_tens(word: &str) -> Option<u32> {
+    Some(match word {
+        "five" => 5,
+        "ten" => 10,
+        "fifteen" => 15,
+        "twenty" => 20,
+        "thirty" => 30,
+        "forty" | "fourty" => 40,
+        "fifty" => 50,
         _ => return None,
     })
 }
