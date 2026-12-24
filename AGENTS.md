@@ -25,7 +25,7 @@ cargo run --example pictures
 # the same, at 125% zoom
 cargo run --example pictures -- 1.25
 
-# on any computer: tests the dates, snaps, reminders and saving (GitHub runs this before every build)
+# on any computer: tests the dates, snaps, letter case, reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
 
 # on any computer: clicks and types in every screen. Run it before sending a change
@@ -40,9 +40,11 @@ cargo run --release --example reading
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
+  - `drawer.slint`: snippets, the screen to add or change one, and letter case.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
+- `app/src/drawer.rs`: the same for snippets and letter case.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
@@ -55,11 +57,12 @@ cargo run --release --example reading
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
-- `core/src/store.rs`: saves reminders, the history and settings, with a daily backup.
+- `core/src/store.rs`: saves reminders, snippets, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
-- `core/tests/phrases.md` and `core/tests/snaps.md`: every phrase and every kind of screenshot TaDock understands. They are also the tests, so add a row or a box to teach it something new.
+- `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
+- `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
 ## People
 | Person | Owns |
@@ -69,8 +72,8 @@ cargo run --release --example reading
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
 - **Done:** D4, reminders, and D5, snap: both work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
-- **In progress:** D6, pin a snap: built, still to check on Pau's laptop
-- **Pending:** D7 to D10 (see `docs/scope.md`)
+- **In progress:** D6, pin a snap, and D7, snippets and letter case: both built, still to check on Pau's laptop
+- **Pending:** D8 to D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

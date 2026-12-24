@@ -1,13 +1,14 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
-use crate::clipboard::copy;
+use crate::clipboard::{copy, is_secret, paste};
 use crate::reminders::Computer;
-use crate::window::{PIN_AGAIN, our_window};
+use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, our_window};
 use std::path::PathBuf;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tadock_core::{Day, Moment};
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE, HWND, SYSTEMTIME};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
@@ -41,8 +42,16 @@ impl Computer for Laptop {
         unsafe { PlaySoundW(name.as_ptr(), null_mut(), how) };
     }
 
-    fn copy(&self, text: &str) {
-        copy(our_window(), text);
+    fn copy(&self, text: &str) -> bool {
+        let copied = copy(our_window(), text);
+        if !copied {
+            say_sorry("Another app is using the clipboard, so nothing was copied. Please try again.");
+        }
+        copied
+    }
+
+    fn clipboard(&self) -> Option<String> {
+        if is_secret() { None } else { paste(our_window()).ok() }
     }
 
     fn start_with_windows(&self, on: bool) {
@@ -101,12 +110,23 @@ impl Computer for Laptop {
     }
 }
 
+/// How many messages are on the screen.
+static MESSAGES: AtomicU32 = AtomicU32::new(0);
+
 /// Shows a message without stopping TaDock.
 pub fn say_sorry(text: &str) {
     let (text, name) = (wide(text), wide(NAME));
+    let window = our_window() as usize;
+    MESSAGES.fetch_add(1, Ordering::Relaxed);
     std::thread::spawn(move || unsafe {
         MessageBoxW(null_mut(), text.as_ptr(), name.as_ptr(), MB_ICONWARNING | MB_TOPMOST);
+        MESSAGES.fetch_sub(1, Ordering::Relaxed);
+        PostMessageW(window as HWND, MESSAGE_CLOSED, 0, 0);
     });
+}
+
+pub fn message_open() -> bool {
+    MESSAGES.load(Ordering::Relaxed) > 0
 }
 
 /// A piece of text from the registry, still in Windows' own letters.

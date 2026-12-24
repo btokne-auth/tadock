@@ -1,6 +1,6 @@
 // The cards that come up by themselves, and the settings.
 import { Look } from "look.slint";
-import { Button, Choices, Drawings, IconButton, Ring, Switch } from "parts.slint";
+import { Button, Choices, Drawings, IconButton, Line, Ring, Switch } from "parts.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
 
@@ -71,7 +71,7 @@ export component SaidCard inherits Rectangle {
         font-size: 14px;
         vertical-alignment: center;
     }
-    Rectangle { x: parent.width - 65px; y: 13px; width: 1px; height: 18px; background: Look.line; }
+    Rectangle { x: parent.width - 65px; y: 13px; width: round(1px / 1phx) * 1phx; height: 18px; background: Look.line; }
     Button {
         x: parent.width - 60px; y: 6px; width: 54px; height: 32px;
         radius: 8px;
@@ -128,7 +128,7 @@ component Line inherits Rectangle {
     in property <string> name;
     in property <bool> first;
     height: 40px;
-    if !first: Rectangle { x: 14px; y: 0px; width: parent.width - 22px; height: 1px; background: Look.line; }
+    if !first: Line { x: 14px; y: 0px; width: parent.width - 22px; }
     Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
     @children
 }

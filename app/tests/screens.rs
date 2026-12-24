@@ -3,6 +3,8 @@
 
 slint::include_modules!();
 
+#[path = "../src/drawer.rs"]
+mod drawer;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
@@ -46,8 +48,12 @@ impl reminders::Computer for Pretend {
     fn sound(&self) {
         self.sounds.set(self.sounds.get() + 1);
     }
-    fn copy(&self, text: &str) {
+    fn copy(&self, text: &str) -> bool {
         *self.copied.borrow_mut() = text.into();
+        true
+    }
+    fn clipboard(&self) -> Option<String> {
+        Some(self.copied.borrow().clone())
     }
     fn start_with_windows(&self, _on: bool) {}
     fn dark(&self) -> bool {
@@ -95,7 +101,7 @@ impl Laptop {
             idle: Rc::clone(&idle),
             pins: pins.clone(),
         };
-        let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Box::new(computer));
+        let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
         let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins };
         laptop.wait(100);
@@ -196,6 +202,291 @@ impl Laptop {
         let snap = self.ui.global::<Snap>();
         format!("{} | {}", snap.get_name(), snap.get_line())
     }
+
+    /// Clicks one of the five tools along the bottom.
+    fn tool(&self, i: u32) {
+        self.click(50.0 + 81.0 * i as f32, self.ui.get_canvas_h() - 48.0 - 56.0 - 34.0);
+    }
+
+    fn add_snippet(&self, name: &str, text: &str) {
+        let s = self.ui.global::<Snippets>();
+        s.invoke_add();
+        s.set_name(name.into());
+        s.set_text(text.into());
+        s.invoke_save();
+        self.wait(100);
+    }
+
+    /// The snippets that show. The one that Enter copies has a star.
+    fn snippets(&self) -> Vec<String> {
+        let mark = |row: Snippet| match row.picked {
+            true => format!("*{}", row.name),
+            false => row.name.into(),
+        };
+        self.ui.global::<Snippets>().get_rows().iter().map(mark).collect()
+    }
+}
+
+#[test]
+fn snippets_from_the_keyboard() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Snippets>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(2);
+    assert_eq!((l.ui.get_mode(), s.get_hint().as_str()), (Mode::Snippets, "Find a snippet"));
+    assert!(s.get_can_add() && s.get_none() == "No snippets yet");
+    // A name that isn't there yet, and Enter, starts a new one.
+    l.add("Zoom link");
+    assert_eq!((l.ui.get_mode(), s.get_name().as_str()), (Mode::Snippet, "Zoom link"));
+    l.write("https://example.com/j/12");
+    l.press(Key::Return.into()); // a new line, because a snippet can have many
+    l.write("Passcode: none");
+    l.press(Key::Control.into());
+    l.view.dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+    l.press(Key::Return.into());
+    l.view.dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+    assert_eq!((l.ui.get_mode(), l.snippets()), (Mode::Snippets, vec!["Zoom link".to_string()]));
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.fresh && row.text == "https://example.com/j/12 Passcode: none");
+    assert_eq!((s.get_hint().as_str(), s.get_can_add()), ("Find in 1 snippet", false));
+
+    l.add_snippet("", "Hi! Just following up on this.");
+    l.add_snippet("Sign-off", "Best regards,\nPau");
+    assert_eq!(l.snippets(), ["Sign-off", "Hi! Just following up…", "Zoom link"]);
+    // Down and up pick one. Typing picks the first one that is found.
+    let down = || l.press(Key::DownArrow.into());
+    down();
+    down();
+    assert_eq!(l.snippets(), ["Sign-off", "*Hi! Just following up…", "Zoom link"]);
+    l.press(Key::UpArrow.into());
+    assert_eq!(l.snippets()[0], "*Sign-off");
+    l.write("lin");
+    assert_eq!(l.snippets(), ["*Zoom link"]);
+    // Enter copies all of its lines. The app from before gets the keyboard back right away.
+    l.press(Key::Return.into());
+    assert_eq!(l.copied.borrow().as_str(), "https://example.com/j/12\nPasscode: none");
+    assert!(s.get_copied() && s.get_rows().row_data(0).unwrap().copied);
+    assert!(l.ui.get_mode() == Mode::Snippets && !l.ui.get_takes_keys());
+    l.wait(900);
+    assert!(l.ui.get_small() && !l.ui.get_aside());
+    // The next time, it starts with the whole list again.
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.tool(2);
+    assert!(s.get_find().is_empty() && l.snippets().len() == 3 && l.ui.get_takes_keys());
+    // The tool that is open goes back to the reminders.
+    l.tool(2);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+}
+
+#[test]
+fn snippets_with_the_mouse() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Snippets>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(2);
+    for name in ["Email", "Address", "TIN"] {
+        l.add_snippet(name, &format!("my {name}"));
+    }
+    l.away();
+    let row = |i: usize| 62.0 + 20.0 + 40.0 * i as f32;
+    // The row under the mouse lights up, and no other one.
+    l.point(200.0, row(1));
+    assert_eq!(l.snippets(), ["TIN", "*Address", "Email"]);
+    l.point(200.0, row(2));
+    assert_eq!(l.snippets(), ["TIN", "Address", "*Email"]);
+    l.point(200.0, 30.0);
+    assert_eq!(l.snippets(), ["TIN", "Address", "Email"]);
+    // The pencil.
+    l.click(400.0, row(2));
+    assert_eq!((l.ui.get_mode(), s.get_name().as_str()), (Mode::Snippet, "Email"));
+    assert_eq!((s.get_text().as_str(), s.get_can_delete()), ("my Email", true));
+    l.write("!");
+    s.invoke_save();
+    l.wait(400);
+    // It stays where it was. One click copies it.
+    assert_eq!(l.snippets().last().unwrap(), "Email");
+    l.click(200.0, row(2));
+    assert_eq!(l.copied.borrow().as_str(), "my Email!");
+    l.wait(900);
+    assert!(l.ui.get_small());
+
+    // Delete, take it back, and delete it again.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(2);
+    l.click(400.0, row(1));
+    l.click(110.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0);
+    let second = || s.get_rows().row_data(1).unwrap();
+    assert!(l.ui.get_mode() == Mode::Snippets && second().gone);
+    assert_eq!(s.get_hint(), "Find in 2 snippets");
+    l.copied.replace(String::new());
+    l.click(200.0, row(1)); // a deleted one can't be copied
+    assert!(l.copied.borrow().is_empty() && l.ui.get_takes_keys());
+    l.wait(3000);
+    l.click(380.0, row(1));
+    assert!(!second().gone && s.get_hint() == "Find in 3 snippets");
+    s.invoke_change(second().id);
+    s.invoke_delete();
+    l.wait(3000);
+    assert!(second().gone); // the five seconds started again
+    l.wait(2200);
+    assert_eq!(l.snippets(), ["TIN", "*Email"]); // now this one is under the mouse
+    // Add takes what was typed as the name, also when it was found.
+    l.away();
+    l.write("Email");
+    assert_eq!(l.snippets(), ["*Email"]);
+    l.click(380.0, 32.0);
+    assert_eq!((l.ui.get_mode(), s.get_name().as_str(), s.get_can_delete()), (Mode::Snippet, "Email", false));
+}
+
+#[test]
+fn an_unfinished_snippet_comes_back() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Snippets>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+    };
+    let close = || {
+        l.ui.invoke_fold();
+        l.wait(400);
+    };
+    open();
+    l.tool(2);
+    l.add("Leave form");
+    // Nothing was written yet, so there is nothing to keep.
+    close();
+    open();
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.tool(2);
+    l.add("Leave form");
+    l.write("Reason: ");
+    close();
+    open();
+    assert_eq!((l.ui.get_mode(), s.get_text().as_str()), (Mode::Snippet, "Reason: "));
+    l.write("vacation");
+    s.invoke_save();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.snippets()), (Mode::Snippets, vec!["Leave form".to_string()]));
+
+    // It can also stay open while the text is copied from another window. A reminder that is due
+    // still comes up.
+    s.invoke_begin();
+    l.add("Meeting link");
+    l.ui.set_aside(true);
+    l.ui.global::<Reminders>().set_typed("drink water 3pm".into());
+    l.ui.global::<Reminders>().invoke_add();
+    l.clock("2026-12-24 14:50");
+    assert!(l.ui.get_mode() == Mode::Snippet && !l.ui.get_takes_keys());
+    open(); // the shortcut only goes back to it
+    assert!(l.ui.get_mode() == Mode::Snippet && l.ui.get_takes_keys());
+    assert_eq!(s.get_name(), "Meeting link");
+    l.ui.set_aside(true);
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 1));
+    l.click(300.0, 132.0); // Done
+    l.away();
+    l.wait(6000);
+    open();
+    assert_eq!((l.ui.get_mode(), s.get_name().as_str()), (Mode::Snippet, "Meeting link"));
+    s.invoke_back();
+    close();
+    open();
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+}
+
+#[test]
+fn a_thousand_snippets() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Snippets>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(2);
+    for i in 1..=1000 {
+        s.invoke_add();
+        s.set_name(format!("Reply {i}").into());
+        s.set_text("Noted, thank you!".into());
+        s.invoke_save();
+    }
+    l.wait(400);
+    let names = |from: i32| (0..5).map(|i| format!("Reply {}", from - i)).collect::<Vec<_>>();
+    assert_eq!((l.snippets(), s.get_hint().as_str()), (names(1000), "Find in 1000 snippets"));
+    // Scrolling goes by whole rows, and only five are ever made.
+    let position = l.point(200.0, 100.0);
+    let scroll = |delta_y: f32| {
+        l.view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y });
+        l.wait(16);
+    };
+    scroll(-60.0);
+    scroll(-60.0);
+    assert_eq!(l.snippets(), ["*Reply 997", "Reply 996", "Reply 995", "Reply 994", "Reply 993"]);
+    scroll(-1e6);
+    l.away();
+    assert_eq!((l.snippets(), s.get_above()), (names(5), 995));
+    scroll(1e6);
+    l.away();
+    assert_eq!(l.snippets(), names(1000));
+    // The arrows scroll too, and a search goes back to the top.
+    for _ in 0..7 {
+        l.press(Key::DownArrow.into());
+    }
+    assert_eq!(l.snippets(), ["Reply 998", "Reply 997", "Reply 996", "Reply 995", "*Reply 994"]);
+    l.write("77");
+    assert_eq!(l.snippets(), ["*Reply 977", "Reply 877", "Reply 779", "Reply 778", "Reply 777"]);
+    assert_eq!(s.get_found(), 19);
+}
+
+#[test]
+fn letter_case() {
+    let l = Laptop::new();
+    let c = l.ui.global::<LetterCase>();
+    let shows = || (c.get_text().to_string(), c.get_picked(), c.get_copied());
+    let pick = |i: usize| l.click(48.0 + 77.0 * i as f32, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
+    // It starts with the text that was copied last.
+    l.copied.replace("SUBMIT THE REPORT TO ANA\n".into());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(3);
+    assert_eq!(l.ui.get_mode(), Mode::Case);
+    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1, false));
+    // Picking one also copies it. The next one starts from how it was.
+    pick(1);
+    assert_eq!(shows(), ("submit the report to ana".into(), 1, true));
+    assert_eq!(l.copied.borrow().as_str(), "submit the report to ana");
+    pick(3);
+    assert_eq!(shows(), ("Submit the Report to Ana".into(), 3, true));
+    pick(3); // the same one again takes it back
+    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1, true));
+    pick(3);
+    // Typing goes on at the end.
+    l.write("!");
+    assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1, false));
+    // Typed, but not copied yet: it's still there the next time.
+    l.ui.invoke_fold();
+    l.wait(400);
+    l.copied.replace("something else".into());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(3);
+    assert_eq!(c.get_text(), "Submit the Report to Ana!");
+    // Copy closes it, and the app from before gets the keyboard right away.
+    l.click(370.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
+    assert_eq!(l.copied.borrow().as_str(), "Submit the Report to Ana!");
+    assert!(l.ui.get_mode() == Mode::Case && !l.ui.get_takes_keys());
+    l.wait(900);
+    assert!(l.ui.get_small());
+    // Everything is selected at the start, so typing replaces it.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(3);
+    l.write("ok");
+    assert_eq!(shows(), ("ok".into(), -1, false));
+    l.tool(2);
+    assert_eq!(l.ui.get_mode(), Mode::Snippets);
 }
 
 #[test]

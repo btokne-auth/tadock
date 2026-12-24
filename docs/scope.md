@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6) is built.
+Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) are built.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -253,6 +253,20 @@ As built in D6:
 - **Snippets:** click to copy, pencil to change or delete. Typing a new name and pressing Add starts a new one. The add screen stays open while the user copies text from another window. With no name, the first words of the text become the name.
 - **Shelf:** Add opens the Windows file picker, same result as dragging a file in. Click a row to copy the file itself, ready to paste into an email or a folder. The pencil renames it. Pointing at a row shows Open and Remove. Remove only takes it off the shelf and never touches the real file. Adding the same file twice moves it to the top instead of listing it twice.
 - Delete and Remove can be undone for 5 seconds.
+
+As built in D7:
+- **Finding one:** typing looks in the names and the texts, and names come first. The arrow keys move through the list, and Enter copies the one that is lit. If nothing was found, Enter starts a new snippet with that name.
+- **After copying**, the app from before gets the keyboard right away, so Ctrl + V works at once. TaDock shows "Copied" for a moment and closes by itself.
+- **The add screen** stays open next to other windows. If it gets closed before saving, what was typed is still there the next time TaDock opens. A reminder that is due goes first. In the text, Enter makes a new line and Ctrl + Enter saves.
+- The empty text field says that snippets aren't for passwords, because they're saved as plain text.
+- Tested with 1,000 snippets on a stand-in for Windows: about 0.5 MB more memory than with none, and a search takes about 10 ms per typed letter. Still to check on a real laptop.
+
+## Letter case (as built in D7)
+- It opens with the text that was copied last, ready to change or to type over. Text that a password manager marked as secret stays out.
+- UPPER, lower, Sentence or Title: picking one changes the text and copies it right away. Another one starts from the original text again, and the same one again brings the original back. Copy closes TaDock.
+- With Sentence and Title, links, emails and short forms like PDF, DTR and HR stay as they are. Names keep their capitals if the text was typed normally. In a text that is all capitals, TaDock can't know what a name is, so Sentence only keeps the ones it knows, like days and months.
+- What it understands is listed in `core/tests/cases.md`.
+- TaDock takes up to 100,000 letters at a time, which is about 40 pages. It says so if there's more.
 
 ## History of finished reminders (as designed in look F)
 - **Where it is:** a line under the list, like "3 done today", opens it. When the list is empty, that line sits beside "Nothing left to do", and the resting notch shows it too.

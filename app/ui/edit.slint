@@ -1,6 +1,6 @@
 // Change a reminder, or pick when it should come: name, note, day, time and repeat.
 import { Look } from "look.slint";
-import { Box, Button, Drawings, Icon, IconButton, Spot, Typing } from "parts.slint";
+import { Box, Button, Drawings, Icon, IconButton, Line, Note, Spot, Typing } from "parts.slint";
 import { DayCell, Picker } from "data.slint";
 
 component Week inherits Rectangle {
@@ -146,63 +146,6 @@ component DayBar inherits Rectangle {
     }
 }
 
-// The note grows with its text. When there's no more room it scrolls, always by whole lines, so
-// nothing looks cut off.
-component Note inherits Rectangle {
-    in property <int> most; // lines
-    in-out property <string> text <=> input.text;
-    out property <bool> active: input.has-focus;
-    out property <bool> has-hover: area.has-hover;
-    out property <length> line: 1.3 * input.font-size; // how far apart Geist's lines are
-    property <int> lines: max(1, round(input.preferred-height / line));
-    property <int> shown: min(lines, most);
-    property <int> above: max(0, min(lines - shown, round(pulled / line)));
-    property <length> pulled; // how far down it was scrolled
-    out property <length> full-h: ceil((shown * line + 20px) / 1px) * 1px;
-    public function to-top() { pulled = 0px; }
-
-    area := TouchArea {
-        clicked => { input.focus(); }
-        scroll-event(e) => {
-            if (lines == shown) { return reject; }
-            pulled = max(0px, min((lines - shown) * line, pulled - e.delta-y));
-            accept
-        }
-    }
-    Text { x: 14px; y: 10px; text: "Add a note"; visible: input.text == ""; color: Look.placeholder; font-size: input.font-size; }
-    Rectangle {
-        x: 14px; y: 10px; width: parent.width - 28px; height: shown * line;
-        clip: true;
-        input := TextInput {
-            x: 0px;
-            y: -above * line;
-            width: parent.width;
-            height: max(parent.height, self.preferred-height);
-            color: Look.text;
-            font-size: 14px;
-            single-line: false;
-            wrap: word-wrap;
-            selection-background-color: Look.selection;
-            selection-foreground-color: Look.text;
-            accessible-role: text-input;
-            accessible-label: "Note";
-            // The line that is being typed always shows.
-            cursor-position-changed(at) => {
-                if (at.y < above * line) { pulled = at.y; }
-                if (at.y > (above + shown - 0.5) * line) { pulled = at.y - (shown - 1) * line; }
-            }
-        }
-    }
-    if lines > shown: Rectangle {
-        x: parent.width - 9px;
-        y: 10px + above * line * shown / lines;
-        width: 4px;
-        height: shown * line * shown / lines;
-        border-radius: 2px;
-        background: Look.scroll;
-    }
-}
-
 export component EditScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     property <length> without-note: Picker.whole-month ? 254px + 32px * weeks : 390px;
@@ -231,9 +174,10 @@ export component EditScreen inherits Rectangle {
             text <=> Picker.name;
             accepted => { Picker.save(); }
         }
-        Rectangle { x: 14px; y: 41px; width: parent.width - 28px; height: 1px; background: Look.line; }
+        Line { x: 14px; y: 41px; width: parent.width - 28px; }
         note := Note {
             x: 0px; y: 42px; width: parent.width; height: note-h;
+            hint: "Add a note"; label: "Note";
             most: max(1, min(10, floor((room - without-note) / self.line)));
             text <=> Picker.note;
         }

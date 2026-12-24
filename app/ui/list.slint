@@ -1,7 +1,7 @@
-// The open panel: quick add, the list and the tools.
+// The open panel: quick add and the list.
 import { Look } from "look.slint";
-import { Box, Button, Chip, Drawings, Icon, Ring, Spot, Tool, Typing } from "parts.slint";
-import { Heard, Item, Reminders, Snap } from "data.slint";
+import { Box, Button, Chip, Drawings, Icon, More, Ring, RowText, Spot, Typing } from "parts.slint";
+import { Heard, Item, Reminders } from "data.slint";
 
 // A time like 3:00 PM, with a smaller PM.
 export component Time inherits Rectangle {
@@ -29,20 +29,6 @@ export component Time inherits Rectangle {
         color: Look.muted;
         font-size: half-size;
         font-weight: 500;
-    }
-}
-
-component RowText inherits Text {
-    in property <bool> crossed;
-    color: crossed ? Look.muted : Look.text;
-    vertical-alignment: center;
-    overflow: elide;
-    if crossed: Rectangle {
-        x: 0px;
-        y: parent.height / 2 + 1px;
-        width: min(parent.width, parent.preferred-width);
-        height: 1px;
-        background: Look.muted;
     }
 }
 
@@ -147,9 +133,20 @@ export component ListScreen inherits Rectangle {
     property <length> all-h: count == 0 ? 56px : 56px + 40px * (count - 1);
     property <length> list-h: min(all-h, 216px); // five whole rows, then it scrolls
     property <bool> with-line: count > 0 && Reminders.finished != "";
+    property <length> pulled; // how far down it was scrolled
+    property <int> above: max(0, min(count - 5, round(pulled / 40px)));
+    // The one that was just added or changed always shows.
+    property <int> new: Reminders.new;
+    changed new => {
+        if (new >= 0 && new < above) { pulled = new * 40px; }
+        if (new >= above + 5) { pulled = (new - 4) * 40px; }
+    }
     out property <length> full-h: 62px + list-h + (with-line ? 37px : 5px) + 67px;
     out property <bool> on-text: input.has-hover;
-    public function start() { input.to-end(); }
+    public function start() {
+        pulled = 0px;
+        input.to-end();
+    }
 
     box := Box {
         x: 10px;
@@ -209,55 +206,30 @@ export component ListScreen inherits Rectangle {
         Text { x: 12px; text: "Nothing left to do"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
         Text { x: parent.width - self.width - 14px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     }
-    list := Flickable {
+    // Five rows at most, and always whole ones. Scrolling changes what is on them.
+    list := TouchArea {
         x: 6px;
         y: 62px;
         width: parent.width - 12px;
         height: list-h;
-        content-width: self.width;
-        content-height: all-h;
-        interactive: false;
-        for item[i] in Reminders.items: RowView {
-            y: i == 0 ? 0px : 16px + 40px * i;
-            width: list.width;
-            item: item;
-            first: i == 0;
+        scroll-event(e) => {
+            if (count <= 5) { return reject; }
+            pulled = max(0px, min((count - 5) * 40px, pulled - e.delta-y));
+            accept
+        }
+        for i in min(count, 5): RowView {
+            x: 0px;
+            y: above > 0 ? 8px + 40px * i : i == 0 ? 0px : 16px + 40px * i;
+            width: list.width - (count > 5 ? 6px : 0px); // room for the bar
+            item: Reminders.items[above + i];
+            first: above + i == 0;
         }
     }
-    if count > 5: Rectangle {
-        x: parent.width - 8px;
-        y: list.y - list.content-y * list-h / all-h;
-        width: 4px;
-        height: max(24px, list-h * list-h / all-h);
-        border-radius: 2px;
-        background: Look.scroll;
-    }
+    More { x: parent.width - 8px; y: list.y; height: list-h; all: count; shown: 5; above: above; }
 
     if with-line: Rectangle {
         x: 6px; y: 62px + list-h + 3px; width: parent.width - 12px; height: 30px;
         Icon { x: 11px; y: 6px; size: 18px; tint: Look.muted; commands: Drawings.done; }
         Text { x: 44px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-    }
-
-    // The five tools. The ones that aren't built yet are greyed out.
-    Rectangle { x: 0px; y: full-h - 67px; width: parent.width; height: 1px; background: Look.line; }
-    Rectangle {
-        x: 10px; y: full-h - 60px; width: parent.width - 20px; height: 52px;
-        for tool[i] in [
-            { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
-            { text: "Convert", icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
-            { text: "Snippets", icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
-            { text: "Case", icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
-            { text: "Shelf", icon: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20" },
-        ]: Tool {
-            x: i * (parent.width + 2px) / 5;
-            width: (parent.width - 8px) / 5;
-            height: 52px;
-            text: tool.text;
-            icon: tool.icon;
-            off: i > 0;
-            opacity: self.off ? 0.45 : 1;
-            clicked => { Snap.start(); }
-        }
     }
 }

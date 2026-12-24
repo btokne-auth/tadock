@@ -26,6 +26,7 @@ export global Drawings {
     out property <string> done: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M8.7 12.3L11 14.6L15.4 9.8";
     out property <string> repeat: "M5 11V10A3.5 3.5 0 0 1 8.5 6.5H18.5M15.5 3.5L18.5 6.5L15.5 9.5M19 13V14A3.5 3.5 0 0 1 15.5 17.5H5.5M8.5 14.5L5.5 17.5L8.5 20.5";
     out property <string> note: "M5 7H19M5 12H19M5 17H13";
+    out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
 }
@@ -291,23 +292,179 @@ export component Box inherits Rectangle {
     @children
 }
 
-export component Tool {
+// A line between two things. Always whole pixels, so at 125% they are all equally thin.
+export component Line inherits Rectangle {
+    height: round(1px / 1phx) * 1phx;
+    background: Look.line;
+}
+
+// Shows that there's more, and how far down this is. Counts in rows or lines.
+export component More inherits Rectangle {
+    in property <int> all;
+    in property <int> shown;
+    in property <int> above;
+    width: 4px;
+    visible: all > shown;
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) * above / max(1, all - shown);
+        height: max(24px, parent.height * shown / max(1, all));
+        border-radius: 2px;
+        background: Look.scroll;
+    }
+}
+
+// Text of more than one line. It grows with what's in it. When there's no more room it scrolls, always
+// by whole lines, so nothing looks cut off.
+export component Note inherits Rectangle {
+    in property <string> hint;
+    in property <string> label;
+    in property <int> least: 1; // lines
+    in property <int> most: 10;
+    in property <length> size: 14px;
+    in property <length> pad: 10px; // above and below the text
+    in-out property <string> text <=> input.text;
+    out property <bool> active: input.has-focus;
+    out property <bool> has-hover: area.has-hover;
+    out property <length> line: 1.3 * size; // how far apart Geist's lines are
+    property <int> lines: max(1, round(input.preferred-height / line));
+    property <int> shown: max(least, min(lines, most));
+    property <int> above: max(0, min(lines - shown, round(pulled / line)));
+    property <length> pulled; // how far down it was scrolled
+    out property <length> full-h: ceil((shown * line + 2 * pad) / 1px) * 1px;
+    callback edited(string);
+    callback accepted(); // Ctrl + Enter
+    private property <length> before;
+    private property <Point> cursor;
+    public function to-top() { pulled = 0px; }
+    // The keyboard goes here, and the first lines show, however long the text is.
+    public function start(all: bool) {
+        pulled = 0px;
+        keep-view();
+        if (all) { input.set-selection-offsets(0, 2000000000); }
+        pulled = 0px;
+    }
+    // Puts the cursor at the end without scrolling there.
+    public function keep-view() {
+        before = pulled;
+        input.focus();
+        input.set-selection-offsets(2000000000, 2000000000);
+        pulled = before;
+    }
+
+    area := TouchArea {
+        clicked => { input.focus(); }
+        scroll-event(e) => {
+            if (lines <= shown) { return reject; }
+            pulled = max(0px, min((lines - shown) * line, pulled - e.delta-y));
+            accept
+        }
+    }
+    Text {
+        x: 14px; y: pad; width: parent.width - 28px;
+        text: hint;
+        visible: input.text == "";
+        color: Look.placeholder;
+        font-size: size;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        x: 14px; y: pad; width: parent.width - 28px; height: shown * line;
+        clip: true;
+        input := TextInput {
+            x: 0px;
+            y: -above * line;
+            width: parent.width;
+            height: max(parent.height, self.preferred-height);
+            color: Look.text;
+            font-size: size;
+            single-line: false;
+            wrap: word-wrap;
+            selection-background-color: Look.selection;
+            selection-foreground-color: Look.text;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            edited => { root.edited(self.text); }
+            key-pressed(event) => {
+                if (event.text == Key.Return && event.modifiers.control) { root.accepted(); return accept; }
+                reject
+            }
+            // The line that is being typed always shows. (Slint also says where the cursor is a moment
+            // after the text was set from outside. That's no reason to scroll.)
+            cursor-position-changed(at) => {
+                if (self.has-focus && (at.x != cursor.x || at.y != cursor.y)) {
+                    if (at.y < above * line) { pulled = at.y; }
+                    if (at.y > (above + shown - 0.5) * line) { pulled = at.y - (shown - 1) * line; }
+                }
+                cursor = at;
+            }
+        }
+    }
+    More { x: parent.width - 9px; y: pad; height: shown * line; all: lines; shown: shown; above: above; }
+}
+
+// The name on a row. A line goes through it when it was ticked or deleted.
+export component RowText inherits Text {
+    in property <bool> crossed;
+    color: crossed ? Look.muted : Look.text;
+    vertical-alignment: center;
+    overflow: elide;
+    if crossed: Rectangle {
+        x: 0px;
+        y: parent.height / 2 + 1px;
+        width: min(parent.width, parent.preferred-width);
+        height: 1px;
+        background: Look.muted;
+    }
+}
+
+component Tool {
     in property <string> text;
     in property <string> icon;
+    in property <bool> on;
     in property <bool> off; // not built yet
+    property <color> ink: on ? Look.accent-text : Look.text;
     callback clicked();
-    Rectangle { border-radius: 10px; background: off ? transparent : area.pressed ? Look.chip : area.has-hover ? Look.button : transparent; }
+    Rectangle { border-radius: 10px; background: off ? transparent : area.pressed ? Look.chip : on || area.has-hover ? Look.button : transparent; }
     area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
-    Icon { x: (parent.width - self.width) / 2; y: 6px; commands: icon; }
+    Icon { x: (parent.width - self.width) / 2; y: 6px; commands: icon; tint: ink; }
     Text {
         y: 31px;
         height: 16px;
         width: parent.width;
         text: root.text;
-        color: Look.text;
+        color: ink;
         font-size: 12px;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+}
+
+// The five tools along the bottom of the panel. The ones that aren't built yet are greyed out.
+export component Tools inherits Rectangle {
+    in property <int> on: -1; // the one that is open
+    callback pick(int);
+    height: 67px;
+    Line { x: 0px; y: 0px; }
+    Rectangle {
+        x: 10px; y: 7px; width: parent.width - 20px; height: 52px;
+        for tool[i] in [
+            { text: "Snap", built: true, icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
+            { text: "Convert", built: false, icon: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19" },
+            { text: "Snippets", built: true, icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
+            { text: "Case", built: true, icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
+            { text: "Shelf", built: false, icon: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20" },
+        ]: Tool {
+            x: i * (parent.width + 2px) / 5;
+            width: (parent.width - 8px) / 5;
+            height: 52px;
+            text: tool.text;
+            icon: tool.icon;
+            on: i == root.on;
+            off: !tool.built;
+            opacity: self.off ? 0.45 : 1;
+            clicked => { root.pick(i); }
+        }
     }
 }

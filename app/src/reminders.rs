@@ -2,6 +2,7 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
+use crate::drawer::Drawer;
 use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Snap, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -17,7 +18,10 @@ use tadock_core::{Day, Heard, Moment, Repeat, read, reading, say};
 pub trait Computer {
     fn now(&self) -> Moment;
     fn sound(&self);
-    fn copy(&self, text: &str);
+    /// False if it didn't work. The user already knows then.
+    fn copy(&self, text: &str) -> bool;
+    /// The text that was copied last. None if it's a password.
+    fn clipboard(&self) -> Option<String>;
     fn start_with_windows(&self, on: bool);
     /// True when the user picked dark for their apps.
     fn dark(&self) -> bool;
@@ -99,8 +103,10 @@ struct Pick {
 pub struct Desk {
     me: Weak<Desk>,
     ui: slint::Weak<TaDock>,
-    store: Store,
-    computer: Box<dyn Computer>,
+    store: Rc<Store>,
+    computer: Rc<dyn Computer>,
+    /// Snippets and letter case.
+    drawer: Rc<Drawer>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -120,6 +126,22 @@ pub struct Desk {
     /// Something was saved or removed, so the next wake-up time may be different.
     changed: Cell<bool>,
 }
+
+/// Runs a function when a button is pressed.
+macro_rules! on {
+    ($of:expr, $from:expr, $($event:ident => |$me:ident $(, $value:ident)*| $act:expr;)*) => {{
+        let from = $from;
+        $({
+            let me = $of.me.clone();
+            from.$event(move |$($value),*| {
+                if let Some($me) = me.upgrade() {
+                    $act;
+                }
+            });
+        })*
+    }};
+}
+pub(crate) use on;
 
 /// The next full hour that is at least half an hour away.
 fn next_hour(now: Moment) -> Moment {
@@ -142,12 +164,14 @@ fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 impl Desk {
-    pub fn new(ui: &TaDock, store: Store, computer: Box<dyn Computer>) -> Rc<Desk> {
+    pub fn new(ui: &TaDock, store: Store, computer: Rc<dyn Computer>) -> Rc<Desk> {
+        let store = Rc::new(store);
         let desk = Rc::new_cyclic(|me| Desk {
             me: me.clone(),
             ui: ui.as_weak(),
-            store,
-            computer,
+            store: store.clone(),
+            computer: computer.clone(),
+            drawer: Drawer::new(ui, store, computer),
             items: Rc::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -187,28 +211,14 @@ impl Desk {
     }
 
     fn connect(&self, ui: &TaDock) {
-        /// Runs a function of the desk when a button is pressed.
-        macro_rules! on {
-            ($from:expr, $($event:ident => |$desk:ident $(, $value:ident)*| $act:expr;)*) => {{
-                let from = $from;
-                $({
-                    let me = self.me.clone();
-                    from.$event(move |$($value),*| {
-                        if let Some($desk) = me.upgrade() {
-                            $act;
-                        }
-                    });
-                })*
-            }};
-        }
-        on!(ui,
+        on!(self, ui,
             on_opening => |desk| desk.refresh();
             on_folded => |desk| desk.folded();
             on_escaped => |desk| desk.escape();
             on_look_again => |desk| desk.look_again();
             on_card_over => |desk| desk.card_ignored();
         );
-        on!(ui.global::<Reminders>(),
+        on!(self, ui.global::<Reminders>(),
             on_hear => |desk, _text| desk.hear();
             on_add => |desk| desk.add();
             on_add_guess => |desk, i| desk.add_guess(i as usize);
@@ -217,7 +227,7 @@ impl Desk {
             on_undo_delete => |desk, id| desk.undo_delete(id as i64);
             on_change => |desk, id, name| desk.change(id as i64, name);
         );
-        on!(ui.global::<Picker>(),
+        on!(self, ui.global::<Picker>(),
             on_type => |desk, text| desk.type_when(&text);
             on_stop_typing => |desk| desk.stop_typing();
             on_step => |desk, minutes| desk.step(minutes as i64);
@@ -231,7 +241,7 @@ impl Desk {
             on_delete => |desk| desk.delete();
             on_back => |desk| desk.back();
         );
-        on!(ui.global::<Card>(),
+        on!(self, ui.global::<Card>(),
             on_done => |desk| desk.done();
             on_snooze => |desk, minutes| desk.snooze(minutes as i64);
             on_until => |desk| desk.snooze_until();
@@ -239,12 +249,12 @@ impl Desk {
             on_see => |desk| desk.see_missed();
             on_undo => |desk| desk.undo();
         );
-        on!(ui.global::<Snap>(),
+        on!(self, ui.global::<Snap>(),
             on_remind => |desk| desk.remind_snap();
             on_edit => |desk| desk.edit_snap();
             on_copy => |desk| desk.copy_snap();
         );
-        on!(ui.global::<Settings>(),
+        on!(self, ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
             on_set_sound => |desk, on| desk.set("sound", if on { "on" } else { "off" });
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
@@ -408,6 +418,7 @@ impl Desk {
             item.when = line.into();
         }
         let rows: Vec<Item> = rows.into_iter().map(|(_, item)| item).collect();
+        let new = rows.iter().position(|row| row.fresh).map_or(-1, |i| i as i32);
         if rows.len() == self.items.row_count() {
             for (i, row) in rows.into_iter().enumerate() {
                 if self.items.row_data(i).as_ref() != Some(&row) {
@@ -417,6 +428,7 @@ impl Desk {
         } else {
             self.items.set_vec(rows);
         }
+        screen.set_new(new);
 
         let late = waiting.iter().take_while(|r| r.when() <= now).count();
         let next = waiting.get(late).filter(|_| screen.get_peek());
@@ -820,7 +832,7 @@ impl Desk {
                     self.light_up(saved);
                     ui.invoke_wag();
                 }
-                ui.invoke_open();
+                ui.invoke_open_list();
             }
         }
     }
@@ -830,14 +842,14 @@ impl Desk {
         if let Some(Some(gone)) = id.and_then(|id| self.saved(self.store.remove(id))) {
             self.leave(How::Was(gone));
         }
-        self.ui().invoke_open();
+        self.ui().invoke_open_list();
     }
 
     fn back(&self) {
         match self.pick.take() {
             Some(pick) if pick.snoozing => self.show_due(),
             Some(pick) if pick.snapped => self.show_snap(),
-            _ => self.ui().invoke_open(),
+            _ => self.ui().invoke_open_list(),
         }
     }
 
@@ -846,13 +858,15 @@ impl Desk {
     fn escape(&self) {
         match self.ui().get_mode() {
             Mode::Edit => self.back(),
-            Mode::Settings => self.ui().invoke_open(),
+            Mode::Settings => self.ui().invoke_open_list(),
+            _ if self.drawer.escape() => {}
             _ => self.ui().invoke_fold(),
         }
     }
 
     /// The panel or a card was closed.
     fn folded(&self) {
+        self.drawer.folded();
         self.leaving.take();
         self.refresh();
         // Closed without picking a time: the card comes back.
@@ -892,8 +906,15 @@ impl Desk {
                 ui.set_mode(Mode::Missed);
             }
             Mode::Nap | Mode::Rest if !self.due.borrow().is_empty() => self.show_due(),
+            // She was left open to get text for a snippet. It's still there the next time, and the
+            // card comes up as soon as this is closed.
+            Mode::Snippet if ui.get_aside() && !self.nothing_waits() => ui.invoke_fold(),
             _ => {}
         }
+    }
+
+    fn nothing_waits(&self) -> bool {
+        self.due.borrow().is_empty() && self.missed.borrow().is_empty()
     }
 
     /// Shows the first reminder that is due, and says how many more there are.
@@ -951,7 +972,7 @@ impl Desk {
 
     fn see_missed(&self) {
         self.missed.take();
-        self.ui().invoke_open();
+        self.ui().invoke_open_list();
     }
 
     /// The small card that says what happened, with Undo.
@@ -1115,8 +1136,8 @@ impl Desk {
 
     fn copy_snap(&self) {
         if let Some(found) = self.snapped.borrow().as_ref() {
-            self.computer.copy(&found.text);
-            Snap::get(&self.ui()).set_copied(true);
+            let copied = self.computer.copy(&found.text);
+            Snap::get(&self.ui()).set_copied(copied);
         }
     }
 }

@@ -24,6 +24,7 @@ export global Reminders {
     in property <string> pill-time;
     in property <bool> late; // something was missed, so she keeps her eyes open
     in property <bool> peek; // something is coming up, so the pill comes out for a few seconds
+    in property <int> new: -1; // the row that was just added or changed
 
     in-out property <string> typed;
     in property <Heard> heard;
@@ -121,6 +122,61 @@ export global Snap {
     callback pin(); // the picture stays on the screen
     callback remind();
     callback edit();
+    callback copy();
+}
+
+// One row in the list of snippets. The text is only its start, on one line.
+export struct Snippet {
+    id: int,
+    name: string,
+    text: string,
+    picked: bool, // what Enter copies
+    copied: bool,
+    fresh: bool, // just added or changed
+    gone: bool, // just deleted
+}
+
+// Text to copy again and again.
+export global Snippets {
+    in property <[Snippet]> rows; // only the ones that show
+    in property <int> all;
+    in property <int> found;
+    in property <int> above; // how many are scrolled away
+    in property <string> hint; // "Find in 8 snippets"
+    in property <string> none; // "No snippets yet"
+    in property <bool> can-add; // nothing has this name yet, so Add is the main button
+    in property <bool> copied;
+    in-out property <string> find;
+    callback begin();
+    callback search();
+    callback enter();
+    callback arrow(int); // up is -1, down is 1
+    callback scroll(int); // to this many rows above
+    callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
+    callback copy(int);
+    callback add();
+    callback change(int);
+    callback undo-delete(int);
+
+    // The screen to add or change one.
+    in-out property <string> name;
+    in-out property <string> text;
+    in property <bool> can-delete;
+    in-out property <bool> unfinished; // closed before it was saved, so it comes back the next time
+    pure callback blank(string) -> bool; // empty, or only spaces
+    callback save();
+    callback delete();
+    callback back();
+}
+
+// Changes the case of letters.
+export global LetterCase {
+    in-out property <string> text;
+    in property <int> picked: -1;
+    in property <bool> copied;
+    callback begin();
+    callback edited();
+    callback pick(int);
     callback copy();
 }
 

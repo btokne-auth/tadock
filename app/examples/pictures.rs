@@ -4,6 +4,8 @@
 
 slint::include_modules!();
 
+#[path = "../src/drawer.rs"]
+mod drawer;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
@@ -43,8 +45,12 @@ impl reminders::Computer for Pretend {
     fn sound(&self) {
         println!("(sound)");
     }
-    fn copy(&self, text: &str) {
+    fn copy(&self, text: &str) -> bool {
         println!("(copied) {text}");
+        true
+    }
+    fn clipboard(&self) -> Option<String> {
+        Some("submit the report to Ana. thank you!".into())
     }
     fn start_with_windows(&self, _on: bool) {}
     fn dark(&self) -> bool {
@@ -91,7 +97,7 @@ fn main() {
     for line in ["call the supplier 3pm", "send the invoice 3pm"] {
         store.tick(add(&store, line), time.get()).unwrap();
     }
-    let desk = reminders::Desk::new(&ui, store, Box::new(Pretend(time.clone())));
+    let desk = reminders::Desk::new(&ui, store, Rc::new(Pretend(time.clone())));
     desk.check("While your laptop was off");
 
     let count = Cell::new(1);
@@ -155,6 +161,7 @@ fn main() {
         let _ = note;
     }
     snap("six reminders");
+    ui.invoke_open(); // back to the first one
     click(30.0, 48.0 + 62.0 + 28.0);
     snap("ticked");
     click(30.0, 48.0 + 62.0 + 28.0);
@@ -272,6 +279,77 @@ fn main() {
     desk.check("While your laptop was off");
     ui.global::<Card>().invoke_later();
     let card = snap("due, with a whole email");
+
+    // Snippets and letter case.
+    ui.global::<Look>().set_dark(false);
+    let tool = |i: f32| click(50.0 + 81.0 * i, ui.get_canvas_h() - 90.0);
+    let row = |i: f32| 48.0 + 62.0 + 20.0 + 40.0 * i;
+    pass(6000);
+    ui.invoke_open();
+    pass(700);
+    tool(2.0);
+    snap("snippets, none yet");
+    write("Address");
+    snap("snippets, a new name");
+    press(Key::Return.into());
+    snap("add a snippet");
+    write("2F Sample Building, 123 Rizal St, Makati City 1200");
+    snap("add a snippet, typed");
+    ui.global::<Snippets>().invoke_save();
+    snap("snippets, the first one");
+    for (name, text) in [
+        ("Follow up", "Hi, just following up on this. Thank you!"),
+        ("Zoom room", "https://example.com/j/123456789"),
+        ("Company TIN", "000-123-456-000"),
+        ("Out of office", "Hi! I'm away until Monday, Dec 28. For anything urgent, please message Ana."),
+        ("Sign-off", "Best regards,\nPau Estira"),
+        ("Office number", "+63 2 8123 4567"),
+        ("Email", "pau@example.com"),
+    ] {
+        ui.global::<Snippets>().invoke_add();
+        ui.global::<Snippets>().set_name(name.into());
+        ui.global::<Snippets>().set_text(text.into());
+        ui.global::<Snippets>().invoke_save();
+    }
+    snap("snippets, eight");
+    pass(1500);
+    point(200.0, row(1.0));
+    snap("snippets, mouse on one");
+    write("of");
+    snap("snippets, searching");
+    ui.invoke_escaped();
+    write("wifi");
+    snap("snippets, not found");
+    ui.invoke_escaped();
+    click(200.0, row(0.0));
+    snap("snippets, copied");
+    ui.invoke_open();
+    pass(700);
+    tool(2.0);
+    pass(700);
+    let position = at(&ui, 200.0, row(2.0));
+    view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -60.0 });
+    snap("snippets, scrolled");
+    click(400.0, row(3.0));
+    snap("change a snippet");
+    click(120.0, ui.get_canvas_h() - 56.0 - 30.0); // Delete
+    snap("snippets, deleted");
+    tool(3.0);
+    snap("case");
+    for (i, name) in ["upper", "lower", "sentence", "title"].into_iter().enumerate() {
+        click(48.0 + 77.0 * i as f32, ui.get_canvas_h() - 56.0 - 67.0 - 28.0);
+        snap(&format!("case, {name}"));
+    }
+    ui.global::<LetterCase>().set_text("Reports\nMinutes of the meeting\nPhotos from the site visit".into());
+    snap("case, three lines");
+    ui.global::<Look>().set_dark(true);
+    snap("case, dark");
+    tool(2.0);
+    snap("snippets, dark");
+    ui.global::<Snippets>().invoke_add();
+    snap("add a snippet, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.invoke_fold();
 
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     for (name, size, dark) in

@@ -5,8 +5,8 @@
 //! when to stay out of the way.
 
 use crate::aim::{self, AIM, Aim};
-use crate::clipboard::{copy, paste};
-use crate::computer::{Alarm, Laptop, folder, say_sorry, wide};
+use crate::clipboard::{TooLong, copy, paste};
+use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, wide};
 use crate::full_screen::FullScreen;
 use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
@@ -53,6 +53,8 @@ const READ_DONE: u32 = WM_APP + 4;
 /// Someone clicked Pin on the card of a snap, or Undo after Unpin. (WM_APP + 5 is Unpin.)
 const PIN: u32 = WM_APP + 6;
 pub const PIN_AGAIN: u32 = WM_APP + 7;
+/// The user closed a message from TaDock.
+pub const MESSAGE_CLOSED: u32 = WM_APP + 8;
 /// Windows sends this when the mouse leaves the window.
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
@@ -89,7 +91,18 @@ impl Platform for Computer {
         }
     }
     fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
-        matches!(clipboard, Clipboard::DefaultClipboard).then(|| paste(our_window())).flatten()
+        if !matches!(clipboard, Clipboard::DefaultClipboard) {
+            return None;
+        }
+        match paste(our_window()) {
+            Ok(text) => Some(text).filter(|text| !text.is_empty()),
+            Err(TooLong) => {
+                say_sorry(
+                    "That's too much text to paste here. TaDock takes up to 100,000 letters at a time.",
+                );
+                None
+            }
+        }
     }
 }
 
@@ -178,7 +191,7 @@ pub fn run() {
     let computer = Computer { started: Instant::now() };
     slint::platform::set_platform(Box::new(computer)).expect("Slint was already set up");
     let ui = TaDock::new().expect("the notch could not be made");
-    let desk = Desk::new(&ui, store, Box::new(Laptop));
+    let desk = Desk::new(&ui, store, Rc::new(Laptop));
 
     let notch = Rc::new(Notch {
         hwnd: make_window(),
@@ -784,6 +797,9 @@ impl Notch {
                     return Some(0);
                 }
                 if left {
+                    if self.ui.get_mode() == Mode::Snippet {
+                        self.ui.set_aside(false); // back from the other window
+                    }
                     unsafe { SetCapture(self.hwnd) };
                     if self.ui.get_on_cat() || self.ui.get_small() {
                         self.grab.set(Some(Grab {
@@ -841,9 +857,15 @@ impl Notch {
             WM_ACTIVATE => {
                 let active = w as u16 as u32 != WA_INACTIVE;
                 self.send(WindowEvent::WindowActiveChanged(active));
-                if !active {
+                if active && self.in_use.get() {
+                    unsafe { SetFocus(self.hwnd) };
+                }
+                // A message from TaDock itself never closes what someone is typing in.
+                if !active && !message_open() {
                     self.app_before.set(null_mut()); // the user already picked another app
-                    if self.ui.get_takes_keys() || self.ui.get_menu() {
+                    if self.ui.get_mode() == Mode::Snippet {
+                        self.ui.set_aside(true); // the text for it may come from there
+                    } else if self.ui.get_takes_keys() || self.ui.get_menu() {
                         self.ui.invoke_fold();
                     }
                 }
@@ -897,6 +919,9 @@ impl Notch {
             READ_DONE => self.read_done(),
             PIN => self.pin_snap(),
             UNPIN => self.unpin(w as HWND),
+            MESSAGE_CLOSED if self.in_use.get() => unsafe {
+                SetForegroundWindow(self.hwnd);
+            },
             PIN_AGAIN => {
                 self.unpinned.take().into_iter().for_each(pin::put_back);
             }

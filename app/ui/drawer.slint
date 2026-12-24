@@ -1,0 +1,191 @@
+// The drawer: snippets, the screen to add one, and letter case.
+import { Look } from "look.slint";
+import { Box, Button, Choices, Drawings, IconButton, Line, More, Note, RowText, Typing } from "parts.slint";
+import { LetterCase, Snippet, Snippets } from "data.slint";
+
+component SnippetRow inherits Rectangle {
+    in property <Snippet> item;
+    property <bool> hot: item.picked && !item.gone;
+    height: 40px;
+    Rectangle {
+        border-radius: 10px;
+        background: item.fresh ? Look.chip : hot ? Look.button : transparent;
+        animate background { duration: item.fresh ? 0ms : Look.quick; }
+    }
+    TouchArea { clicked => { if (!item.gone) { Snippets.copy(item.id); } } }
+    RowText {
+        x: 12px; width: 124px;
+        text: item.name;
+        crossed: item.gone;
+        font-size: 15px;
+        font-weight: 500;
+    }
+    Text {
+        x: 148px; width: parent.width - self.x - (item.gone ? 70px : 42px);
+        text: item.gone ? "Deleted" : item.copied ? "Copied" : item.text;
+        color: item.copied ? Look.accent-text : Look.muted;
+        font-size: 14px;
+        font-weight: item.copied ? 500 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    IconButton {
+        x: parent.width - 36px; y: 4px; width: 32px; height: 32px;
+        visible: !item.gone;
+        opacity: hot ? 1 : 0;
+        icon: Drawings.pen;
+        size: 16px;
+        tint: Look.muted;
+        clicked => { Snippets.change(item.id); }
+    }
+    if item.gone: Button {
+        x: parent.width - 62px; y: 4px; width: 58px; height: 32px;
+        radius: 8px;
+        pad: 10px;
+        link: true;
+        text: "Undo";
+        clicked => { Snippets.undo-delete(item.id); }
+    }
+}
+
+export component SnippetsScreen inherits Rectangle {
+    property <int> rows: max(1, min(5, Snippets.all)); // the same while searching, so nothing jumps
+    property <length> pulled; // how far down it was scrolled
+    out property <length> full-h: 62px + 40px * rows + 9px + 67px;
+    out property <bool> on-text: input.has-hover;
+    public function start() { input.to-end(); }
+
+    Box {
+        x: 10px; y: 10px; width: parent.width - 20px; height: 44px;
+        active: input.active;
+        input := Typing {
+            x: 11px; width: parent.width - 11px - add.width - 20px;
+            hint: Snippets.hint;
+            label: "Find a snippet";
+            text <=> Snippets.find;
+            edited => { Snippets.search(); }
+            accepted => { Snippets.enter(); }
+            arrow(way) => { Snippets.arrow(-way); }
+        }
+        add := Button {
+            x: parent.width - self.width - 6px; y: 6px; width: self.min-width; height: 32px;
+            radius: 8px;
+            text: "Add";
+            main: Snippets.can-add;
+            clicked => { Snippets.add(); }
+        }
+    }
+    list := TouchArea {
+        x: 6px; y: 62px; width: parent.width - 12px; height: 40px * rows;
+        scroll-event(e) => {
+            if (Snippets.found <= 5) { return reject; }
+            if (round(pulled / 40px) != Snippets.above) { pulled = Snippets.above * 40px; }
+            pulled = max(0px, min((Snippets.found - 5) * 40px, pulled - e.delta-y));
+            Snippets.scroll(round(pulled / 40px));
+            self.point();
+            accept
+        }
+        // The row under the mouse is also the one that Enter copies, so only one is ever lit.
+        function point() { Snippets.point(self.has-hover ? floor(self.mouse-y / 40px) : -1); }
+        changed mouse-x => { self.point(); }
+        changed mouse-y => { self.point(); }
+        changed has-hover => { self.point(); }
+
+        for item[i] in Snippets.rows: SnippetRow {
+            x: 0px;
+            y: 40px * i;
+            width: list.width - (Snippets.found > 5 ? 6px : 0px); // room for the bar
+            item: item;
+        }
+        if Snippets.found == 0: Text {
+            x: 12px; y: 0px; height: 40px; width: parent.width - 24px;
+            text: Snippets.none;
+            color: Look.muted;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    More { x: parent.width - 8px; y: list.y; height: list.height; all: Snippets.found; shown: 5; above: Snippets.above; }
+}
+
+// Add a snippet, or change one.
+export component SnippetScreen inherits Rectangle {
+    in property <length> room; // how tall this can get on this screen
+    out property <length> full-h: 114px + text.full-h;
+    out property <bool> on-text: name.has-hover || text.has-hover;
+    public function start(with-name: bool) {
+        text.start(false);
+        if (with-name) { name.to-end(); }
+    }
+    Box {
+        x: 12px; y: 12px; width: parent.width - 24px; height: 42px + text.full-h;
+        radius: 14px;
+        active: name.active || text.active;
+        name := Typing {
+            x: 11px; y: 1px; width: parent.width - 22px; height: 41px;
+            hint: "Name"; label: "Name";
+            size: 17px; weight: 600; spacing: -0.17px;
+            text <=> Snippets.name;
+            accepted => { text.start(false); }
+        }
+        Line { x: 14px; y: 41px; width: parent.width - 28px; }
+        text := Note {
+            x: 0px; y: 42px; width: parent.width; height: self.full-h;
+            hint: "Text to copy. Not for passwords, because it's saved as plain text.";
+            label: "Text to copy";
+            least: 3;
+            most: max(3, min(10, floor((room - 134px) / self.line)));
+            text <=> Snippets.text;
+            accepted => { Snippets.save(); }
+        }
+    }
+    HorizontalLayout {
+        x: 12px; y: full-h - 48px; width: parent.width - 24px; height: 36px;
+        spacing: 8px;
+        Button { text: "Back"; horizontal-stretch: 0; clicked => { Snippets.back(); } }
+        if Snippets.can-delete: Button { text: "Delete"; horizontal-stretch: 0; clicked => { Snippets.delete(); } }
+        Button { text: "Save"; main: true; off: Snippets.blank(Snippets.text); horizontal-stretch: 1; clicked => { Snippets.save(); } }
+    }
+}
+
+// Type or paste, pick a case, and it's ready to paste.
+export component CaseScreen inherits Rectangle {
+    in property <length> room;
+    out property <length> full-h: 134px + text.full-h;
+    out property <bool> on-text: text.has-hover;
+    public function start() { text.start(true); }
+    Box {
+        x: 10px; y: 10px; width: parent.width - 20px; height: text.full-h;
+        active: text.active;
+        text := Note {
+            x: 0px; y: 0px; width: parent.width; height: self.full-h;
+            hint: "Type or paste text";
+            label: "Text to change";
+            size: 16px;
+            pad: 11.6px;
+            most: max(1, min(8, floor((room - 158px) / self.line)));
+            text <=> LetterCase.text;
+            edited => { LetterCase.edited(); }
+            accepted => { LetterCase.copy(); }
+        }
+    }
+    Choices {
+        x: 10px; y: 20px + text.full-h; height: 36px;
+        names: ["UPPER", "lower", "Sentence", "Title"];
+        each: 77px;
+        picked: LetterCase.picked;
+        pick(i) => {
+            LetterCase.pick(i);
+            text.keep-view();
+        }
+    }
+    Button {
+        x: parent.width - 94px; y: 20px + text.full-h; width: 84px;
+        text: LetterCase.copied ? "Copied" : "Copy";
+        main: !LetterCase.copied;
+        good: LetterCase.copied;
+        off: Snippets.blank(LetterCase.text);
+        clicked => { LetterCase.copy(); }
+    }
+}

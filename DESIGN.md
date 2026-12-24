@@ -52,12 +52,14 @@ Sizes are in px at 100% zoom, width x height.
 | Nap (only the cat and her ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36 | 18 | 30 |
 | Open list, Convert, Snippets, Case, Shelf | 424 wide, height fits | 22 | 48 |
+| Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
 | Cards: due, missed, snap, dropped file | 372 to 392 wide | 24 | 52 to 58 |
 | One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
 | Pinned picture | the picture, plus 8 around it and 36 below | 18 | sits where the snap was |
 
 - Things sit 10 px from the panel's edge. Cards use 12, with text at 18.
+- Thin lines are always whole pixels, so they look the same at 125% as at 100%.
 - Heights: field 44, button 36, small button 32, first reminder 56, other rows 40, tools 52.
 - Corners: field 12, button 10, small button 8, group 14, menu 12.
 - A wide panel always moves back inside the screen, 8 px from the side.
@@ -67,9 +69,11 @@ Sizes are in px at 100% zoom, width x height.
 - **Tail:** only when open. Three quick wags when something is saved or done.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right.
-- **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it.
+- **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
+- **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders. Tools that aren't built yet are greyed out.
 - **Note:** grows with its text, up to ten lines, and fewer on a small screen. Then it scrolls. The due card shows four lines, and joins short ones with a dot.
-- **Never half a line or half a row.** When there's more, a thin bar on the right shows it, and it scrolls by whole lines (changed after Pau's test, Dec 24).
+- **Never half a line or half a row.** When there's more, a thin bar on the right shows it, and it scrolls by whole lines (changed after Pau's test, Dec 24). Long text always opens at its first line.
+- **Copied:** the word "Copied" in green, right where it was clicked, and she looks happy. After a snippet or the Copy button, TaDock closes by itself, and the app from before already has the keyboard. Picking a letter case keeps it open, so another one can be tried.
 - **The big time always shows completely.** The hint beside it gets the room that is left, and is cut first. Only what's wrong with a typed time comes before the time.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo for 5 seconds. No "are you sure?".
