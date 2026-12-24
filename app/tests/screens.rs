@@ -1379,6 +1379,83 @@ fn letter_case() {
     assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1));
 }
 
+#[test]
+fn how_to_use() {
+    let l = Laptop::new();
+    let tour = l.ui.global::<Tour>();
+    let at = || (tour.get_topic(), tour.get_page());
+    let next = || {
+        l.click(300.0, 332.0);
+        l.wait(400);
+    };
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    l.click(100.0, 52.0 + 20.0);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), at()), (Mode::Tour, (-1, 0)));
+    // One topic, page by page, and then the next one.
+    l.click(100.0, 52.0 + 40.0 * 3.0 + 20.0);
+    l.wait(400);
+    assert_eq!(at(), (3, 0));
+    for page in 1..4 {
+        next();
+        assert_eq!(at(), (3, page));
+    }
+    next();
+    assert_eq!(at(), (4, 0));
+    // The same with the keyboard.
+    l.press(Key::RightArrow.into());
+    assert_eq!(at(), (4, 1));
+    l.press(Key::LeftArrow.into());
+    assert_eq!(at(), (4, 0));
+    l.press(Key::LeftArrow.into());
+    assert_eq!(at(), (-1, 0));
+    // The buttons in a scene are only drawn.
+    l.click(100.0, 52.0 + 40.0 * 2.0 + 20.0);
+    next();
+    assert_eq!(at(), (2, 1));
+    let asked = l.asked.borrow().len();
+    for (x, y) in [(300.0, 180.0), (60.0, 180.0), (200.0, 120.0)] {
+        l.click(x, y);
+    }
+    assert_eq!((at(), l.asked.borrow().len()), ((2, 1), asked));
+    // The scene keeps moving, but not forever. It takes a step twice a second.
+    let moves = || {
+        (0..2).all(|_| {
+            l.wait(600);
+            slint::platform::duration_until_next_timer_update().is_some_and(|wait| wait.as_millis() < 500)
+        })
+    };
+    l.wait(20_000);
+    assert!(moves());
+    l.wait(120_000);
+    assert!(!moves() && !l.view.has_active_animations());
+
+    // Escape goes back one step at a time.
+    l.ui.invoke_escaped();
+    assert_eq!((l.ui.get_mode(), at()), (Mode::Tour, (-1, 1)));
+    l.ui.invoke_escaped();
+    assert_eq!(l.ui.get_mode(), Mode::Settings);
+    // "Try it" opens what the topic is about.
+    for (topic, mode) in
+        [(1, Mode::Open), (3, Mode::Convert), (4, Mode::Snippets), (5, Mode::Case), (6, Mode::Shelf)]
+    {
+        l.ui.invoke_open_tour();
+        tour.set_topic(topic);
+        tour.set_page([2, 2, 2, 3, 1, 0, 3][topic as usize]);
+        l.wait(400);
+        l.click(130.0, 332.0);
+        assert_eq!(l.ui.get_mode(), mode);
+    }
+    // The very last page ends at the reminders.
+    l.ui.invoke_open_tour();
+    tour.set_topic(6);
+    tour.set_page(3);
+    l.wait(400);
+    next();
+    assert_eq!((l.ui.get_mode(), at().0), (Mode::Open, -1));
+}
+
 /// For people who do this all day: one click less, if they turn it on.
 #[test]
 fn a_case_that_copies_at_once() {
@@ -1388,7 +1465,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 52.0 + 260.0);
+    l.click(390.0, 52.0 + 300.0);
     assert!(settings.get_case_copies());
     let pick = |i: usize| {
         l.click(48.0 + 77.0 * i as f32, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);

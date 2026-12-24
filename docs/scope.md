@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
-Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) work there too. Converting documents (D8), converting images and the shelf (D9) are built.
+Last updated: Dec 25, 2026
+Status: building. Look F is locked. The empty notch (D2), reminders (D4), Snap (D5), Pin (D6), snippets and letter case (D7) and converting documents (D8) work on Pau's laptop. Converting images and the shelf (D9) are built and partly checked there.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -339,6 +339,7 @@ As built in D7:
 | History | Clear, with Undo |
 
 - Built so far: Start with Windows, Sound, Look, Shelf clears after, Picking a case also copies it, and both shortcuts (they can't be changed yet). The other rows come with their features.
+- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has one to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.

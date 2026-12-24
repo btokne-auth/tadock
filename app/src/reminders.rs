@@ -927,6 +927,7 @@ impl Desk {
         match self.ui().get_mode() {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
+            Mode::Tour => self.ui().invoke_leave_page(),
             _ if self.drawer.escape() || self.converter.escape() || self.shelf.escape() => {}
             _ => self.ui().invoke_fold(),
         }

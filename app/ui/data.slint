@@ -290,6 +290,12 @@ export global Dropped {
     in property <bool> text; // it's text, so the first place is for a snippet
 }
 
+// "How to use": which topic is open, and which page of it. -1 is the list of topics.
+export global Tour {
+    in-out property <int> topic: -1;
+    in-out property <int> page;
+}
+
 export global Settings {
     in property <bool> start: true;
     in property <bool> sound: true;

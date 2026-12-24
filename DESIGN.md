@@ -54,6 +54,7 @@ Sizes are in px at 100% zoom, width x height.
 | Open list, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
+| How to use: the topics, and one page | 424 x 344, 424 x 362 | 22 | 48 |
 | Cards: due, missed, snap, dropped file, can't convert | 372 to 392 wide | 24 | 52 to 58 |
 | Making a file, and the new file | 324 x 62, 364 x 62 | 22 | 48 |
 | One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
@@ -90,6 +91,8 @@ Sizes are in px at 100% zoom, width x height.
 - **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a rename, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
 - **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
 - **Pinned picture:** a thin frame in the panel's colour, with only Unpin and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. No cat, because it can be on the screen for hours.
+- **How to use** (asked by Pau, Dec 25): a list of topics, then short pages. A page has a scene of 400 x 176, a title, at most two lines of text, and Back and Next. The last page of a topic also has Try it, and its green button names the next topic. A topic has four pages at most, so nobody gets lost in it.
+- **A scene** shows what to do, step by step: the mouse, the keys, and the same cat and panels as in the real app, only smaller. One step takes about half a second. It starts over at the end, and stops after twelve rounds. Without animations it shows its most telling step.
 - **Shadow:** soft and wide when open. Small at rest and on a pinned picture, so it never blocks clicks on the app behind.
 
 ## Motion

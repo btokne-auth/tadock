@@ -1,6 +1,6 @@
 // The cards that come up by themselves, and the settings.
 import { Look } from "look.slint";
-import { Button, Choices, Drawings, IconButton, Line, Ring, Switch } from "parts.slint";
+import { Button, Choices, Drawings, Icon, IconButton, Line, Ring, Switch } from "parts.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
 
@@ -135,26 +135,33 @@ component Line inherits Rectangle {
 }
 
 export component SettingsScreen inherits Rectangle {
-    out property <length> full-h: 52px + 280px + 40px;
+    out property <length> full-h: 52px + 320px + 40px;
     callback back();
+    callback how();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
     Rectangle {
-        x: 12px; y: 52px; width: parent.width - 24px; height: 280px;
+        x: 12px; y: 52px; width: parent.width - 24px; height: 320px;
         border-radius: 14px;
         background: Look.field;
         border-width: 1px;
         border-color: Look.field-line;
+        Rectangle { x: 5px; y: 4px; width: parent.width - 10px; height: 33px; border-radius: 9px; background: how.has-hover ? Look.button : transparent; }
         Line {
-            y: 0px; first: true; name: "Start with Windows";
+            y: 0px; first: true; name: "How to use TaDock";
+            Icon { x: parent.width - 32px; y: 11px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+            how := TouchArea { clicked => { root.how(); } }
+        }
+        Line {
+            y: 40px; name: "Start with Windows";
             Switch { x: parent.width - 46px; y: 9px; on: Settings.start; clicked => { Settings.set-start(!Settings.start); } }
         }
         Line {
-            y: 40px; name: "Sound when something is due";
+            y: 80px; name: "Sound when something is due";
             Switch { x: parent.width - 46px; y: 9px; on: Settings.sound; clicked => { Settings.set-sound(!Settings.sound); } }
         }
         Line {
-            y: 80px; name: "Look";
+            y: 120px; name: "Look";
             Choices {
                 x: parent.width - self.width - 8px; y: 5px; height: 30px;
                 names: ["Auto", "Light", "Dark"];
@@ -165,15 +172,15 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Line {
-            y: 120px; name: "Shortcut to open";
+            y: 160px; name: "Shortcut to open";
             Text { x: parent.width - self.width - 14px; text: Settings.shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
         }
         Line {
-            y: 160px; name: "Shortcut to snap";
+            y: 200px; name: "Shortcut to snap";
             Text { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
         }
         Line {
-            y: 200px; name: "Shelf clears after";
+            y: 240px; name: "Shelf clears after";
             Choices {
                 x: parent.width - self.width - 8px; y: 5px; height: 30px;
                 names: ["1 day", "7 days", "Never"];
@@ -184,7 +191,7 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Line {
-            y: 240px; name: "Picking a case also copies it";
+            y: 280px; name: "Picking a case also copies it";
             Switch { x: parent.width - 46px; y: 9px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
         }
     }

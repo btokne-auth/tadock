@@ -1,0 +1,889 @@
+// "How to use": a list of topics, and a few short pages about each. Every page has a small scene that shows
+// what to do, made of the same parts as the real screens. Nothing in a scene can be clicked.
+import { Look } from "look.slint";
+import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
+import { Box, Button, Choices, Drawings, Icon, IconButton, Line, Ring, RowText } from "parts.slint";
+import { BecomesList, Sheet } from "convert.slint";
+import { Time } from "list.slint";
+import { Tour } from "data.slint";
+
+// What the scenes are made of
+
+// A piece of the screen. It counts the steps of its scene, and starts over at the end. After a while it
+// stops, so a page that was left open doesn't keep the processor busy.
+component Stage inherits Rectangle {
+    in property <int> steps: 12;
+    in property <int> best; // the step that shows when nothing moves
+    property <int> beat;
+    property <int> rounds;
+    property <bool> still: Look.calm || rounds >= 12;
+    out property <int> tick: still ? best : beat;
+    width: 400px;
+    height: 176px;
+    border-radius: 14px;
+    background: Look.desk;
+    clip: true;
+    Timer {
+        interval: 480ms;
+        running: !still;
+        triggered => {
+            beat = beat + 1 < steps ? beat + 1 : 0;
+            if (beat == 0) { rounds += 1; }
+        }
+    }
+    @children
+    // The corners stay round, whatever is behind them.
+    for corner in [
+        { x: 0px, y: 0px, shape: "M0 0H14A14 14 0 0 0 0 14Z" },
+        { x: 386px, y: 0px, shape: "M0 0H14V14A14 14 0 0 0 0 0Z" },
+        { x: 0px, y: 162px, shape: "M0 0A14 14 0 0 0 14 14H0Z" },
+        { x: 386px, y: 162px, shape: "M14 0V14H0A14 14 0 0 0 14 0Z" },
+    ]: Path {
+        x: corner.x; y: corner.y; width: 14px; height: 14px;
+        viewbox-width: 14; viewbox-height: 14;
+        commands: corner.shape;
+        fill: Look.panel;
+    }
+    TouchArea { }
+}
+
+// The cat and her panel, as large as the scene needs. What is on the panel goes in as children.
+component Notch inherits Rectangle {
+    in property <length> w: 64px;
+    in property <length> h: 20px;
+    in property <length> top: 28px;
+    in property <length> middle: 200px;
+    in property <length> cat: 42px;
+    in property <Mood> mood: Mood.asleep;
+    in property <float> look-x;
+    in property <float> look-y;
+    in property <duration> pace: Look.grow;
+    property <length> c: cat;
+    property <length> cat-x: h < 30px ? 11px : 16px;
+    property <float> tail: h < 40px ? 0.05 : cat / 68px * 0.81;
+    x: middle - w / 2; y: top; width: w; height: h;
+    animate x, y, width, height, c, cat-x, tail { duration: pace; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    CatTail { x: root.width - 32px - 32px * self.s; y: 14px - 54px * self.s; s: tail; }
+    CatHead { x: cat-x; y: -0.545 * c; width: c; mood: root.mood; look-x: root.look-x; look-y: root.look-y; }
+    Rectangle {
+        border-radius: min(18px, root.height / 2);
+        background: Look.panel;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: Look.shadow.with-alpha(0.16);
+    }
+    Rectangle { clip: true; @children }
+    CatPaws { x: cat-x; y: -5px * c / 68px; width: c; }
+}
+
+// Something on a panel that comes and goes with a step.
+component Shown inherits Rectangle {
+    in property <bool> on;
+    x: 0px;
+    y: 0px;
+    opacity: on ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: Look.quick; }
+}
+
+// The mouse. x and y are where it points.
+component Pointer inherits Rectangle {
+    in property <length> to-x;
+    in property <length> to-y;
+    in property <bool> down;
+    in property <duration> pace: Look.calm ? 0ms : 460ms;
+    x: to-x; y: to-y; width: 0px; height: 0px;
+    animate x, y { duration: pace; easing: cubic-bezier(0.45, 0, 0.2, 1); }
+    Rectangle {
+        x: -13px; y: -13px; width: 26px; height: 26px;
+        border-radius: 13px;
+        background: #00000038;
+        border-width: 1.5px;
+        border-color: #ffffffb3;
+        opacity: down ? 1 : 0;
+        animate opacity { duration: Look.quick; }
+    }
+    Path {
+        x: -1px; y: -1px; width: 15px; height: 22px;
+        viewbox-width: 15; viewbox-height: 22;
+        commands: "M1.5 1.5V17L5.2 13.7L7.8 19.8L10.4 18.7L7.9 12.7H13Z";
+        fill: #ffffff;
+        stroke: #1b1c1e;
+        stroke-width: 1.3px;
+        stroke-line-join: round;
+    }
+}
+
+// Keys that are pressed together, like Ctrl + V.
+component Keys inherits Rectangle {
+    in property <[string]> names;
+    in property <int> down; // how many of them are held
+    height: 30px;
+    width: row.preferred-width;
+    row := HorizontalLayout {
+        spacing: 6px;
+        for name[i] in names: Rectangle {
+            width: label.preferred-width + 20px;
+            Rectangle { y: 2px; border-radius: 7px; background: Look.key-side; }
+            Rectangle {
+                y: i < down ? 2px : 0px;
+                height: 28px;
+                border-radius: 7px;
+                background: i < down ? Look.key-down : Look.key;
+                animate y, background { duration: Look.quick; }
+                label := Text {
+                    text: name;
+                    color: i < down ? Look.chip-text : Look.text;
+                    font-size: 13px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// The field at the top of a panel.
+component Field inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> cursor: true;
+    in property <length> size: 15px;
+    x: 8px; y: 8px; height: 40px;
+    Box {
+        active: true;
+        Text { x: 12px; text: root.text == "" ? hint : root.text; color: root.text == "" ? Look.placeholder : Look.text; font-size: size; vertical-alignment: center; }
+        typed := Text { text: root.text; font-size: size; visible: false; }
+        if cursor: Rectangle { x: 13px + (root.text == "" ? 0px : typed.preferred-width); y: 10px; width: 1px; height: 20px; background: Look.text; }
+        @children
+    }
+}
+
+component Task inherits Rectangle {
+    in property <string> name;
+    in property <string> when;
+    in property <string> time;
+    in property <string> half: "PM";
+    in property <bool> fresh;
+    in property <bool> done;
+    in property <bool> hot;
+    height: 38px;
+    Rectangle { border-radius: 10px; background: fresh ? Look.chip : hot ? Look.button : transparent; animate background { duration: 4 * Look.quick; } }
+    Ring { x: 10px; y: 9px; on: done; }
+    RowText { x: 40px; width: parent.width - 40px; text: name; crossed: done; font-size: 15px; }
+    Text { x: clock.x - self.width - 10px; text: when; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    clock := Time { x: parent.width - self.width - 10px; time: root.time; half: root.half; }
+}
+
+// "Pasa report   Tomorrow, 3 PM | Undo"
+component Said inherits Rectangle {
+    in property <string> name;
+    in property <string> said;
+    Ring { x: 11px; y: 11px; on: true; }
+    Text { x: 40px; text: name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+    Text { x: parent.width - self.width - 66px; text: said; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    Text { x: parent.width - self.width - 14px; text: "Undo"; color: Look.accent-text; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+}
+
+// Another app: a plain window with a title.
+component Window inherits Rectangle {
+    in property <string> title;
+    border-radius: 10px;
+    background: Look.app;
+    border-width: 1px;
+    border-color: Look.outline;
+    Text { x: 12px; y: 0px; height: 26px; text: title; color: Look.muted; font-size: 12px; vertical-alignment: center; }
+    Rectangle { x: 1px; y: 26px; width: parent.width - 2px; height: 1px; background: Look.line; }
+    @children
+}
+
+component Bubble inherits Rectangle {
+    in property <string> text;
+    in property <bool> mine;
+    in property <length> size: 13px;
+    height: 2 * size;
+    width: label.preferred-width + 1.5 * size;
+    border-radius: size;
+    background: mine ? Look.accent : Look.button;
+    label := Text { text: root.text; color: mine ? Look.on-accent : Look.text; font-size: size; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// A file in a folder, with its name below it.
+component FileThing inherits Rectangle {
+    in property <string> name;
+    in property <bool> lit;
+    width: 78px; height: 62px;
+    Rectangle { border-radius: 8px; background: lit ? Look.chip : transparent; }
+    Sheet { x: (parent.width - self.width) / 2; y: 5px; size: 34px; }
+    Text { y: 42px; height: 16px; width: parent.width; text: name; color: Look.text; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component ShelfThing inherits Rectangle {
+    in property <string> name;
+    in property <string> time: "7 days left";
+    in property <string> button: "Keep";
+    in property <bool> good;
+    in property <bool> kept;
+    in property <bool> hot;
+    in property <bool> tools; // what shows while the mouse is on it
+    height: 38px;
+    Rectangle { border-radius: 10px; background: hot ? Look.button : transparent; animate background { duration: Look.quick; } }
+    Text { x: 12px; text: name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+    if tools: Icon { x: parent.width - 202px; y: 11px; size: 16px; commands: Drawings.pen; tint: Look.muted; }
+    if tools: Text { x: parent.width - 168px; text: "Open"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    if tools: Text { x: parent.width - 122px; text: "Remove"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    if !tools: Text { x: parent.width - 66px - self.width; text: time; color: good ? Look.accent-text : Look.muted; font-size: 13px; font-weight: good ? 500 : 400; vertical-alignment: center; }
+    Rectangle { x: parent.width - 58px; y: 5px; width: 54px; height: 28px; border-radius: 8px; background: kept ? Look.chip : transparent; }
+    Text { x: parent.width - 58px; width: 54px; text: button; color: Look.accent-text; font-size: 14px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// The three places on the card for something that is over her.
+component Places inherits Rectangle {
+    in property <int> on: -1;
+    for place[i] in [{ text: "Convert", icon: Drawings.convert }, { text: "Remind me", icon: Drawings.clock }, { text: "Keep", icon: Drawings.shelf }]: Rectangle {
+        x: 8px + i * ((parent.width - 26px) / 3 + 5px);
+        y: 8px;
+        width: (parent.width - 26px) / 3;
+        height: parent.height - 16px;
+        border-radius: 12px;
+        background: on == i ? Look.accent : Look.button;
+        animate background { duration: Look.quick; }
+        Icon { x: (parent.width - self.width) / 2; y: 12px; size: 22px; commands: place.icon; tint: on == i ? Look.on-accent : Look.text; }
+        Text { y: 40px; height: 18px; width: parent.width; text: place.text; color: on == i ? Look.on-accent : Look.text; font-size: 13px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+// The scenes
+
+// Click her to open, and again to close.
+component Opening inherits Stage {
+    steps: 15; best: 7;
+    property <int> t: root.tick;
+    property <bool> open: t >= 5 && t < 12;
+    property <bool> near: t == 3 || t == 4;
+    Notch {
+        w: open ? 320px : near ? 210px : 64px;
+        h: open ? 104px : near ? 34px : 20px;
+        top: open ? 44px : 30px;
+        cat: open ? 56px : 42px;
+        mood: open || near ? Mood.awake : Mood.asleep;
+        Shown { on: near; Text { x: 16px; text: "Pasa report"; color: Look.text; font-weight: 500; vertical-alignment: center; } Text { x: parent.width - self.width - 16px; text: "3:00 PM"; color: Look.muted; vertical-alignment: center; } }
+        Shown {
+            on: open; width: 320px; height: 104px;
+            Field { width: parent.width - 16px; hint: "Pasa report bukas 3pm"; }
+            Task { x: 6px; y: 56px; width: parent.width - 12px; name: "Pasa report"; when: "Today"; time: "3:00"; }
+        }
+    }
+    Pointer {
+        to-x: t < 2 ? 306px : t < 6 ? 196px : t < 10 ? 330px : t < 13 ? 88px : 300px;
+        to-y: t < 2 ? 142px : t < 6 ? 38px : t < 10 ? 150px : t < 13 ? 30px : 142px;
+        down: t == 4 || t == 11;
+    }
+}
+
+// Drag her along the top.
+component Sliding inherits Stage {
+    steps: 12; best: 6;
+    property <int> t: root.tick;
+    property <length> place: t < 4 ? 200px : t < 6 ? 92px : t < 8 ? 316px : 252px;
+    property <duration> pace: Look.calm ? 0ms : 700ms;
+    Window { x: 24px; y: 14px; width: 352px; height: 200px; title: "Budget.xlsx"; for i in 4: Rectangle { x: 14px; y: 42px + i * 30px; width: parent.width - 28px; height: 1px; background: Look.line; } }
+    Notch { middle: place; pace: pace; mood: t < 2 || t > 9 ? Mood.asleep : Mood.awake; }
+    Pointer { pace: t > 2 && t < 9 ? pace : Look.calm ? 0ms : 460ms; to-x: t < 2 ? 300px : t < 9 ? place - 6px : 330px; to-y: t < 2 ? 130px : t < 9 ? 36px : 130px; down: t >= 3 && t < 9; }
+}
+
+// Ctrl + Alt + Q, and the menu.
+component Shortcuts inherits Stage {
+    steps: 17; best: 14;
+    property <int> t: root.tick;
+    property <bool> open: t >= 4 && t < 8;
+    property <bool> menu: t >= 11 && t < 16;
+    Notch {
+        w: open ? 300px : 64px; h: open ? 56px : 20px; top: open ? 40px : 28px; cat: open ? 50px : 42px;
+        mood: open || menu ? Mood.awake : Mood.asleep;
+        Shown { on: open; width: 300px; height: 56px; Field { width: parent.width - 16px; hint: "Pasa report bukas 3pm"; } }
+    }
+    Shown { on: t < 9; x: (parent.width - self.width) / 2; y: 124px; width: keys.width; height: 30px; keys := Keys { x: 0px; y: 0px; names: ["Ctrl", "Alt", "Q"]; down: t < 1 ? 0 : t < 6 ? t : 0; } }
+    Shown {
+        on: menu; x: 168px; y: 56px; width: 168px; height: 100px;
+        Rectangle { border-radius: 12px; background: Look.popover; border-width: 1px; border-color: Look.outline; }
+        for name[i] in ["Hide for 1 hour", "Settings", "Quit TaDock"]: Rectangle {
+            x: 5px; y: 5px + i * 30px; width: parent.width - 10px; height: 30px;
+            border-radius: 8px;
+            background: i == 0 && t >= 13 ? Look.button : transparent;
+            Text { x: 10px; text: name; color: Look.text; vertical-alignment: center; }
+        }
+    }
+    Pointer { to-x: t < 9 ? 340px : t < 12 ? 198px : 250px; to-y: t < 9 ? 128px : t < 12 ? 36px : 78px; down: t == 10; }
+}
+
+// The reminder is typed word by word, and Enter adds it.
+component Typed inherits Stage {
+    steps: 16; best: 11;
+    property <int> t: root.tick;
+    property <bool> added: t >= 9;
+    property <string> words: t < 2 || added ? "" : t == 2 ? "Pasa" : t == 3 ? "Pasa report" : t == 4 ? "Pasa report bukas" : "Pasa report bukas 3pm";
+    Notch {
+        w: 352px; h: added ? 98px : 56px; top: 42px; cat: 54px;
+        mood: added && t < 13 ? Mood.happy : Mood.awake;
+        Field {
+            width: parent.width - 16px;
+            text: words; hint: "Pasa report bukas 3pm";
+            Shown {
+                on: t >= 5 && !added; x: parent.width - 122px; y: 5px; width: 117px; height: 30px;
+                Rectangle { border-radius: 8px; background: Look.chip; }
+                Text { text: "Tomorrow, 3 PM"; color: Look.chip-text; font-size: 13px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        Shown { on: added; y: 54px; height: 38px; Task { x: 6px; width: parent.width - 12px; name: "Pasa report"; when: "Tomorrow"; time: "3:00"; fresh: t < 12; } }
+    }
+    Shown { on: t >= 6 && t < 10; x: (parent.width - self.width) / 2; y: added ? 143px : 116px; width: key.width; height: 30px; key := Keys { x: 0px; y: 0px; names: ["Enter"]; down: t == 8 ? 1 : 0; } }
+}
+
+// The card of a reminder that is due.
+component Due inherits Stage {
+    steps: 14; best: 5;
+    property <int> t: root.tick;
+    property <bool> due: t >= 2 && t < 9;
+    property <bool> said: t >= 9 && t < 12;
+    Notch {
+        w: due ? 336px : said ? 336px : 64px; h: due ? 112px : said ? 42px : 20px; top: due ? 46px : said ? 38px : 28px; cat: due ? 60px : said ? 50px : 42px;
+        mood: due ? Mood.awake : said ? Mood.happy : Mood.asleep;
+        Shown {
+            on: due; width: 336px; height: 112px;
+            Text { x: 16px; y: 12px; height: 22px; text: "Pasa report"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 16px; y: 35px; height: 17px; text: "Due now"; color: Look.accent-text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+            Time { x: parent.width - self.width - 16px; y: 13px; height: 36px; time: "3:00"; half: "PM"; size: 26px; half-size: 14px; }
+            Button { x: 10px; y: 66px; width: 154px; text: "Snooze until…"; }
+            Button { x: 172px; y: 66px; width: 154px; main: true; text: "Done"; }
+        }
+        Shown { on: said; width: 336px; height: 42px; Said { name: "Pasa report"; said: "Done"; } }
+    }
+    Pointer { to-x: t < 4 || t > 10 ? 380px : 286px; to-y: t < 4 || t > 10 ? 150px : 132px; down: t == 7 || t == 8; }
+}
+
+// A click on a reminder opens it.
+component Changed inherits Stage {
+    steps: 16; best: 11;
+    property <int> t: root.tick;
+    property <bool> open: t >= 5;
+    Notch {
+        w: 352px; h: open ? 142px : 92px; top: 42px; cat: 54px;
+        mood: Mood.awake;
+        Shown {
+            on: !open; width: 352px; height: 92px;
+            Task { x: 6px; y: 8px; width: parent.width - 12px; name: "Pasa report"; when: "Tomorrow"; time: "3:00"; hot: t >= 3; }
+            Task { x: 6px; y: 46px; width: parent.width - 12px; name: "Team lunch"; when: "Sat"; time: "12:00"; }
+        }
+        Shown {
+            on: open; width: 352px; height: 142px;
+            Box {
+                x: 10px; y: 10px; width: parent.width - 20px; height: 72px; active: t < 11;
+                Text { x: 12px; y: 0px; height: 36px; text: "Pasa report"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                Line { x: 12px; y: 36px; width: parent.width - 24px; }
+                Text { x: 12px; y: 37px; height: 34px; text: t < 7 ? "Add a note" : t < 8 ? "Room 301" : "Room 301, kay Ma’am Ana"; color: t < 7 ? Look.placeholder : Look.text; vertical-alignment: center; }
+            }
+            Box {
+                x: 10px; y: 90px; width: parent.width - 20px; height: 42px; active: t >= 11;
+                Text { x: 12px; text: t < 12 ? "Tomorrow, 3:00 PM" : "Fri, 4:30 PM"; color: Look.text; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+            }
+        }
+    }
+    Pointer { to-x: t < 2 ? 330px : t < 6 ? 130px : t < 9 ? 340px : t < 12 ? 226px : 384px; to-y: t < 2 ? 148px : t < 6 ? 72px : t < 9 ? 104px : t < 12 ? 152px : 146px; down: t == 4 || t == 10; }
+}
+
+// The screen dims, and a box is dragged around a message.
+component Boxed inherits Stage {
+    steps: 17; best: 10;
+    property <int> t: root.tick;
+    property <bool> dim: t >= 4 && t < 12;
+    property <bool> reads: t >= 12 && t < 15;
+    property <bool> drag: t >= 7 && t < 12;
+    property <length> box-w: t < 8 ? 2px : 216px;
+    property <length> box-h: t < 8 ? 2px : 38px;
+    animate box-w, box-h { duration: Look.calm ? 0ms : 700ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
+    Window {
+        x: 58px; y: 42px; width: 284px; height: 94px; title: "Work chat";
+        Bubble { x: 12px; y: 33px; text: "Team lunch bukas 12nn sa Ayala"; }
+        Bubble { x: parent.width - self.width - 12px; y: 63px; text: "Go ako diyan!"; mine: true; }
+    }
+    // Everything around the box is darker.
+    if dim: Rectangle {
+        property <length> left: drag ? 62px : 200px;
+        property <length> up: drag ? 69px : 0px;
+        property <length> w: drag ? box-w : 0px;
+        property <length> h: drag ? box-h : 0px;
+        Rectangle { x: 0px; y: 0px; width: 400px; height: up; background: Look.dim; }
+        Rectangle { x: 0px; y: up + h; width: 400px; height: 176px - up - h; background: Look.dim; }
+        Rectangle { x: 0px; y: up; width: left; height: h; background: Look.dim; }
+        Rectangle { x: left + w; y: up; width: 400px - left - w; height: h; background: Look.dim; }
+        Rectangle { x: left; y: up; width: w; height: h; border-width: 1.5px; border-color: #ffffff; visible: drag; }
+    }
+    if !drag || t < 8: Notch {
+        w: dim ? 230px : reads ? 160px : 64px; h: dim || reads ? 36px : 20px; top: 28px; cat: dim || reads ? 46px : 42px;
+        mood: dim || reads ? Mood.awake : Mood.asleep;
+        Shown { on: dim || reads; width: 230px; height: 36px; Text { x: 14px; text: reads ? "Reading the text" : "Drag a box around anything"; color: Look.text; font-size: 14px; font-weight: 500; vertical-alignment: center; } }
+    }
+    Shown { on: t < 5; x: (parent.width - self.width) / 2; y: 142px; width: keys.width; height: 30px; keys := Keys { x: 0px; y: 0px; names: ["Ctrl", "Alt", "W"]; down: t < 1 ? 0 : min(t, 3); } }
+    Pointer { pace: Look.calm ? 0ms : t >= 8 && t < 12 ? 700ms : 460ms; to-x: t < 5 ? 362px : t < 8 ? 62px : t < 12 ? 278px : 362px; to-y: t < 5 ? 140px : t < 8 ? 69px : t < 12 ? 107px : 140px; down: t >= 7 && t < 11; }
+}
+
+// What was found in the box.
+component Found inherits Stage {
+    steps: 13; best: 5;
+    property <int> t: root.tick;
+    property <bool> said: t >= 8;
+    Notch {
+        w: 372px; h: said ? 42px : 108px; top: said ? 40px : 46px; cat: said ? 50px : 60px;
+        mood: Mood.happy;
+        Shown {
+            on: !said; width: 372px; height: 108px;
+            Text { x: 16px; y: 12px; height: 22px; text: "Team lunch sa Ayala"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 16px; y: 34px; height: 18px; text: "Tomorrow, 12:00 PM"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Text { x: parent.width - self.width - 18px; y: 18px; height: 24px; text: "Edit"; color: Look.accent-text; font-weight: 500; vertical-alignment: center; }
+            Button { x: 10px; y: 62px; width: 54px; pad: 6px; text: "Pin"; }
+            Button { x: 70px; y: 62px; width: 62px; pad: 6px; text: "Keep"; }
+            Button { x: 138px; y: 62px; width: 92px; pad: 6px; text: "Copy text"; }
+            Button { x: 236px; y: 62px; width: 126px; main: true; text: "Remind me"; }
+        }
+        Shown { on: said; width: 372px; height: 42px; Said { name: "Team lunch sa Ayala"; said: "Tomorrow, 12 PM"; } }
+    }
+    Pointer { to-x: t < 3 || t > 9 ? 380px : 310px; to-y: t < 3 || t > 9 ? 148px : 128px; down: t == 6 || t == 7; }
+}
+
+// A pinned picture that is moved, and made larger.
+component Pins inherits Stage {
+    steps: 15; best: 11;
+    property <int> t: root.tick;
+    property <length> left: t < 4 ? 92px : 40px;
+    property <length> up: t < 4 ? 30px : 18px;
+    property <length> w: t < 9 ? 196px : 268px;
+    property <length> h: w * 0.24;
+    property <float> k: w / 196px;
+    property <duration> pace: Look.calm ? 0ms : 700ms;
+    animate left, up, w { duration: pace; easing: cubic-bezier(0.45, 0, 0.2, 1); }
+    Window {
+        x: 24px; y: 14px; width: 352px; height: 200px; title: "Report.docx";
+        for wide[i] in [0.6, 1.0, 0.9, 0.95, 0.4, 0.8]: Rectangle { x: 18px; y: 46px + i * 18px; width: (parent.width - 36px) * wide; height: 5px; border-radius: 2.5px; background: Look.line; }
+    }
+    Rectangle {
+        x: left; y: up; width: w + 14px; height: h + 44px;
+        border-radius: 14px;
+        background: Look.panel;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: Look.shadow.with-alpha(0.18);
+        Rectangle {
+            x: 7px; y: 7px; width: w; height: h;
+            border-radius: 8px;
+            background: Look.app;
+            Bubble { x: 9px * k; y: (parent.height - self.height) / 2; size: 11px * k; text: "Team lunch bukas 12nn sa Ayala"; }
+        }
+        Text { x: 14px; y: h + 12px; height: 26px; text: "Unpin"; color: Look.accent-text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+        Path { x: parent.width - 22px; y: h + 22px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12; commands: "M11 2L2 11M11 7L7 11"; stroke: Look.muted; stroke-width: 1.5px; stroke-line-cap: round; }
+    }
+    Pointer {
+        pace: pace;
+        to-x: t < 1 ? 340px : t < 4 ? 204px : t < 6 ? 152px : t < 9 ? 248px : t < 12 ? 320px : 356px;
+        to-y: t < 1 ? 146px : t < 4 ? 62px : t < 6 ? 50px : t < 9 ? 107px : t < 12 ? 125px : 146px;
+        down: (t >= 3 && t < 6) || (t >= 8 && t < 11);
+    }
+}
+
+// A file is pulled up to her. On Convert, the next screen opens. On Keep, it's on the shelf.
+component Dragged inherits Stage {
+    in property <int> place; // 0 is Convert, 2 is Keep
+    steps: 17; best: 9;
+    property <int> t: root.tick;
+    property <bool> held: t >= 4 && t < 12;
+    property <bool> card: t >= 7 && t < 12;
+    property <bool> after: t >= 12;
+    property <length> mouse-x: t < 2 ? 200px : t < 5 ? 78px : t == 5 ? 120px : t == 6 ? 190px : t < 13 ? (place == 0 ? 112px : 292px) : 330px;
+    property <length> mouse-y: t < 2 ? 156px : t < 5 ? 128px : t == 5 ? 92px : t == 6 ? 40px : t < 13 ? 84px : 150px;
+    Window {
+        x: 14px; y: 74px; width: 196px; height: 120px; title: "Documents";
+        FileThing { x: 24px; y: 32px; name: "Report.docx"; lit: t >= 3; }
+        FileThing { x: 108px; y: 32px; name: "Notes.txt"; }
+    }
+    Notch {
+        w: card ? 324px : after ? (place == 0 ? 344px : 336px) : 64px;
+        h: card ? 80px : after ? (place == 0 ? 100px : 42px) : 20px;
+        top: card ? 48px : after ? (place == 0 ? 44px : 38px) : 28px;
+        cat: card ? 66px : after ? (place == 0 ? 56px : 50px) : 42px;
+        mood: held ? Mood.curious : after ? (place == 0 ? Mood.awake : Mood.happy) : Mood.asleep;
+        look-x: !held || Look.calm ? 0 : t < 6 ? -0.8 : t == 6 ? 0.1 : place == 0 ? 0.3 : 0.95;
+        look-y: !held || Look.calm ? 0 : t < 7 ? 0.6 : 0.8;
+        animate look-x, look-y { duration: 300ms; }
+        Shown { on: card; width: 324px; height: 80px; Places { on: t >= 8 ? place : -1; } }
+        Shown {
+            on: after && place == 0; width: 344px; height: 100px;
+            Sheet { x: 14px; y: 12px; }
+            Text { x: 52px; y: 9px; height: 21px; text: "Report.docx"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 52px; y: 30px; height: 17px; text: "Looks the same everywhere, to send or to print"; color: Look.muted; font-size: 12px; vertical-alignment: center; }
+            Choices { x: 10px; y: 56px; height: 34px; names: ["PDF", "TXT", "MD"]; each: 52px; picked: 0; }
+            Button { x: 178px; y: 56px; height: 34px; width: parent.width - 188px; main: true; text: "Convert to PDF"; }
+        }
+        Shown { on: after && place != 0; width: 336px; height: 42px; Said { name: "Report.docx"; said: "On your shelf"; } }
+    }
+    // What the mouse holds.
+    Shown { on: held; x: carried.x - 14px; y: carried.y - 10px; width: 28px; height: 34px; Sheet { x: 0px; y: 0px; } }
+    carried := Pointer { to-x: mouse-x; to-y: mouse-y; down: held || t == 3; }
+}
+
+// Pick a kind, and press the green button.
+component Picking inherits Stage {
+    steps: 20; best: 6;
+    property <int> t: root.tick;
+    property <bool> txt: t >= 4;
+    property <bool> making: t >= 10 && t < 14;
+    property <bool> made: t >= 14;
+    property <float> part: t < 11 ? 0.05 : t < 12 ? 0.4 : t < 13 ? 0.75 : 1;
+    animate part { duration: Look.calm ? 0ms : 480ms; }
+    Notch {
+        w: making ? 280px : made ? 312px : 368px; h: making || made ? 58px : 104px; top: 46px; cat: 58px;
+        mood: making || made ? Mood.happy : Mood.awake;
+        Shown {
+            on: !making && !made; width: 368px; height: 104px;
+            Sheet { x: 16px; y: 13px; }
+            Text { x: 54px; y: 9px; height: 22px; text: "Report.docx"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 54px; y: 31px; height: 18px; text: txt ? "Only the words, without the design" : "Looks the same everywhere, to send or to print"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Choices { x: 10px; y: 58px; height: 36px; names: ["PDF", "TXT", "MD"]; each: 58px; picked: txt ? 1 : 0; }
+            Button { x: 196px; y: 58px; width: 162px; main: true; text: txt ? "Convert to TXT" : "Convert to PDF"; }
+        }
+        Shown {
+            on: making; width: 280px; height: 58px;
+            Sheet { x: 14px; y: 12px; }
+            Text { x: 53px; y: 11px; height: 20px; text: "Making Report.txt"; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+            Rectangle { x: 53px; y: 38px; width: parent.width - 71px; height: 4px; border-radius: 2px; background: Look.line; Rectangle { x: 0px; width: parent.width * part; border-radius: 2px; background: Look.accent; } }
+        }
+        Shown {
+            on: made; width: 312px; height: 58px;
+            Sheet { x: 14px; y: 12px; }
+            Text { x: 53px; y: 9px; height: 21px; text: "Report.txt"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 53px; y: 30px; height: 18px; text: "Next to the original"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Button { x: parent.width - 73px; y: 11px; width: 62px; main: true; text: "Open"; }
+        }
+    }
+    Pointer { to-x: t < 2 ? 383px : t < 6 ? 114px : t < 11 ? 300px : 370px; to-y: t < 2 ? 140px : t < 11 ? 124px : 144px; down: t == 3 || t == 4 || t == 8 || t == 9; }
+}
+
+// What can become what.
+component Becoming inherits Stage {
+    steps: 12; best: 0;
+    property <int> t: root.tick;
+    Notch {
+        w: 336px; h: 108px; top: 46px; cat: 58px;
+        mood: Mood.awake;
+        Rectangle { x: 8px; y: 8px + mod(floor(t / 3), 4) * 23px; width: parent.width - 16px; height: 23px; border-radius: 7px; background: Look.button; animate y { duration: Look.grow; easing: ease-out; } }
+        BecomesList { x: 0px; y: 8px; width: parent.width; }
+    }
+}
+
+// A picture with a hill and a sun, which is somewhere else in each of them.
+component Photo inherits Rectangle {
+    in property <int> n;
+    width: 84px; height: 60px;
+    border-radius: 7px;
+    background: Look.app;
+    border-width: 1px;
+    border-color: Look.outline;
+    Rectangle { x: 14px + n * 22px; y: n == 1 ? 8px : 15px; width: 12px; height: 12px; border-radius: 6px; background: Look.eyes; }
+    Path { x: 5px; y: 27px; width: 74px; height: 28px; viewbox-width: 74; viewbox-height: 28; commands: "M0 28V22L20 6L36 18L50 9L74 24V28Z"; fill: Look.sheet-text; }
+}
+
+// A few pictures become one that moves.
+component Together inherits Stage {
+    steps: 18; best: 11;
+    property <int> t: root.tick;
+    property <bool> one: t >= 7;
+    property <int> frame: one ? mod(t, 3) : 0;
+    for i in 3: Photo {
+        n: i;
+        visible: !one || i == frame;
+        x: t < 5 ? 57px + i * 101px : 158px;
+        y: 50px;
+        animate x { duration: Look.calm ? 0ms : 480ms; easing: cubic-bezier(0.45, 0, 0.2, 1); }
+    }
+    for i in 3: Text { x: 57px + i * 101px; y: 114px; width: 84px; height: 18px; text: "Trip " + (i + 1) + ".jpg"; visible: t < 5; color: Look.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    Shown { on: one; x: 0px; y: 114px; width: parent.width; height: 18px; Text { text: "Trip.gif"; color: Look.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; } }
+}
+
+// A new snippet.
+component Saved inherits Stage {
+    steps: 16; best: 8;
+    property <int> t: root.tick;
+    property <bool> saved: t >= 11;
+    Notch {
+        w: 344px; h: saved ? 54px : 132px; top: 40px; cat: 54px;
+        mood: saved ? Mood.happy : Mood.awake;
+        Shown {
+            on: !saved; width: 344px; height: 132px;
+            Box {
+                x: 10px; y: 10px; width: parent.width - 20px; height: 72px; active: true;
+                Text { x: 12px; y: 0px; height: 36px; text: t < 2 ? "Name" : "Zoom link"; color: t < 2 ? Look.placeholder : Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                Line { x: 12px; y: 36px; width: parent.width - 24px; }
+                Text { x: 12px; y: 37px; height: 34px; text: t < 4 ? "Text to copy" : "https://example.com/j/12"; color: t < 4 ? Look.placeholder : Look.text; vertical-alignment: center; }
+            }
+            Button { x: 10px; y: 90px; width: 60px; height: 34px; text: "Back"; }
+            Button { x: 78px; y: 90px; height: 34px; width: parent.width - 88px; main: t >= 4; off: t < 4; text: "Save"; }
+        }
+        Shown { on: saved; width: 344px; height: 54px; Rectangle { x: 6px; y: 8px; width: parent.width - 12px; height: 38px; border-radius: 10px; background: t < 14 ? Look.chip : transparent; animate background { duration: 4 * Look.quick; } Text { x: 12px; text: "Zoom link"; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; } Text { x: 124px; text: "https://example.com/j/12"; color: Look.muted; font-size: 14px; vertical-alignment: center; } } }
+    }
+    Pointer { to-x: t < 7 || t > 12 ? 383px : 230px; to-y: t < 7 || t > 12 ? 144px : 148px; down: t == 9 || t == 10; }
+}
+
+// One click copies it, and Ctrl + V puts it where it's needed.
+component Pasted inherits Stage {
+    in property <bool> a-file; // a file from the shelf, instead of a snippet
+    steps: 18; best: 14;
+    property <int> t: root.tick;
+    property <bool> open: t < 8;
+    property <bool> copied: t == 6 || t == 7;
+    property <bool> there: t >= 12;
+    Shown {
+        on: !open; x: 60px; y: 62px; width: 280px; height: 64px;
+        Window {
+            title: a-file ? "New email" : "Work chat";
+            if a-file && there: Rectangle { x: 10px; y: 32px; width: 118px; height: 26px; border-radius: 7px; background: Look.button; Sheet { x: 7px; y: 4px; size: 18px; } Text { x: 28px; text: "Report.docx"; color: Look.text; font-size: 13px; vertical-alignment: center; } }
+            if !a-file: Text { x: 12px; y: 27px; height: 36px; text: there ? "Dito po: https://example.com/j/12" : "Dito po:"; color: Look.text; vertical-alignment: center; }
+            if a-file && !there: Text { x: 12px; y: 27px; height: 36px; text: "Attach a file"; color: Look.placeholder; vertical-alignment: center; }
+        }
+    }
+    Shown { on: t >= 9 && t < 16; x: (parent.width - self.width) / 2; y: 136px; width: keys.width; height: 30px; keys := Keys { x: 0px; y: 0px; names: ["Ctrl", "V"]; down: t == 10 ? 1 : t == 11 || t == 12 ? 2 : 0; } }
+    Notch {
+        w: open ? 352px : 64px; h: open ? (a-file ? 92px : 130px) : 20px; top: open ? 42px : 28px; cat: open ? 54px : 42px;
+        mood: open ? (a-file || copied ? Mood.happy : Mood.awake) : Mood.asleep;
+        if !a-file: Shown {
+            on: open; width: 352px; height: 130px;
+            for row[i] in [{ name: "Email", text: "ana@example.com" }, { name: "Zoom link", text: "https://example.com/j/12" }, { name: "Sign-off", text: "Best regards, Ana" }]: Rectangle {
+                x: 6px; y: 8px + i * 38px; width: parent.width - 12px; height: 38px;
+                border-radius: 10px;
+                background: i == 1 && t >= 3 ? Look.button : transparent;
+                Text { x: 12px; text: row.name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+                Text { x: 124px; text: i == 1 && copied ? "Copied" : row.text; color: i == 1 && copied ? Look.accent-text : Look.muted; font-weight: i == 1 && copied ? 500 : 400; vertical-alignment: center; }
+            }
+        }
+        if a-file: Shown {
+            on: open; width: 352px; height: 92px;
+            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Report.docx"; hot: t >= 2; tools: t >= 2 && t < 6; time: copied ? "Copied" : "7 days left"; good: copied; }
+            ShelfThing { x: 6px; y: 46px; width: parent.width - 12px; name: "Notes.txt"; time: "5 days left"; }
+        }
+    }
+    Pointer { to-x: t < 2 ? 383px : t < 9 ? 150px : 362px; to-y: t < 2 ? 144px : t < 9 ? (a-file ? 70px : 108px) : 144px; down: t == 5 || t == 6; }
+}
+
+// Another case, and Copy.
+component Cases inherits Stage {
+    steps: 15; best: 7;
+    property <int> t: root.tick;
+    property <bool> nicer: t >= 5;
+    property <bool> copied: t >= 10;
+    Notch {
+        w: 368px; h: 98px; top: 46px; cat: 58px;
+        mood: copied ? Mood.happy : Mood.awake;
+        Field { width: parent.width - 16px; text: nicer ? "See you at lunch" : "SEE YOU AT LUNCH"; cursor: false; }
+        Choices { x: 8px; y: 55px; height: 35px; names: ["UPPER", "lower", "Sentence", "Title"]; each: 66px; size: 13px; picked: nicer ? 2 : -1; }
+        Button { x: 284px; y: 55px; height: 35px; width: 76px; text: copied ? "Copied" : "Copy"; main: !copied; good: copied; }
+    }
+    Pointer { to-x: t < 2 ? 383px : t < 7 ? 194px : t < 12 ? 344px : 383px; to-y: t < 2 || t > 11 ? 146px : 124px; down: t == 4 || t == 9; }
+}
+
+// What is in a text file, and what can be done with it.
+component Reading inherits Stage {
+    steps: 16; best: 7;
+    property <int> t: root.tick;
+    property <bool> open: t >= 5;
+    property <bool> copied: t >= 11;
+    Notch {
+        w: 368px; h: open ? 124px : 92px; top: 44px; cat: 56px;
+        mood: Mood.happy;
+        Shown {
+            on: !open; width: 368px; height: 92px;
+            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Notes.txt"; hot: t >= 2; tools: t >= 2; }
+            ShelfThing { x: 6px; y: 46px; width: parent.width - 12px; name: "Report.docx"; time: "5 days left"; }
+        }
+        Shown {
+            on: open; width: 368px; height: 124px;
+            Box {
+                x: 10px; y: 10px; width: parent.width - 20px; height: 66px;
+                Text { x: 12px; y: 1px; height: 31px; text: "Notes.txt"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                Line { x: 12px; y: 32px; width: parent.width - 24px; }
+                Text { x: 12px; y: 33px; height: 32px; text: "Room 301. Bring an ID and the list of names."; color: Look.text; vertical-alignment: center; }
+            }
+            Button { x: 10px; y: 82px; height: 34px; width: 56px; pad: 6px; text: "Back"; }
+            Button { x: 72px; y: 82px; height: 34px; width: 58px; pad: 6px; text: "Open"; }
+            Button { x: 136px; y: 82px; height: 34px; width: 122px; pad: 6px; text: "Add to snippets"; }
+            Button { x: 264px; y: 82px; height: 34px; width: 94px; pad: 6px; text: copied ? "Copied" : "Copy text"; main: !copied; good: copied; }
+        }
+    }
+    Pointer { to-x: t < 1 || t > 12 ? 383px : t < 7 ? 236px : 318px; to-y: t < 1 || t > 12 ? 146px : t < 7 ? 74px : 150px; down: t == 4 || t == 10; }
+}
+
+// Keep, so it doesn't clear.
+component Kept inherits Stage {
+    steps: 12; best: 7;
+    property <int> t: root.tick;
+    property <bool> kept: t >= 5;
+    Notch {
+        w: 360px; h: 92px; top: 46px; cat: 58px;
+        mood: Mood.happy;
+        ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Report.docx"; hot: t >= 2 && t < 8; time: kept ? "Stays" : "7 days left"; button: kept ? "Kept" : "Keep"; kept: kept; }
+        ShelfThing { x: 6px; y: 46px; width: parent.width - 12px; name: "Notes.txt"; time: "3 hours left"; }
+    }
+    Pointer { to-x: t < 2 || t > 7 ? 383px : 346px; to-y: t < 2 || t > 7 ? 146px : 76px; down: t == 4; }
+}
+
+// The screens
+
+struct Page {
+    title: string,
+    text: string,
+}
+
+struct Topic {
+    name: string,
+    line: string,
+    pages: [Page],
+}
+
+export component TourScreen inherits Rectangle {
+    callback back(); // to the settings
+    callback try(int); // opens what this topic is about
+    callback finish();
+    property <[Topic]> topics: [
+        { name: "The basics", line: "Open, move and hide her", pages: [
+            { title: "Click her to open", text: "She naps at the top of your screen. Click her again, or press Esc, and she goes back to sleep." },
+            { title: "Drag her along the top", text: "Put her where she isn’t in your way. She remembers the spot." },
+            { title: "Open or hide her quickly", text: "Ctrl + Alt + Q opens her from any app. Right-click her to hide her for an hour." },
+        ] },
+        { name: "Reminders", line: "Type it the way you say it", pages: [
+            { title: "Type it the way you say it", text: "English or Taglish, with a day or a time in it. Then press Enter." },
+            { title: "She tells you when it’s time", text: "Press Done, or snooze it until any day and time you like." },
+            { title: "Change it anytime", text: "Click a reminder to change its name, note, day or time. Click the ring when it’s done." },
+        ] },
+        { name: "Snap", line: "Grab anything on your screen", pages: [
+            { title: "Drag a box around anything", text: "Press Snap, or Ctrl + Alt + W. The screen dims, and you drag a box over the part you want." },
+            { title: "She reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
+            { title: "Pin it, or keep it", text: "Pin leaves the picture on top of your other windows. Keep puts it on your shelf." },
+        ] },
+        { name: "Convert", line: "Turn a file into another kind", pages: [
+            { title: "Pull a file up to her", text: "Press on the file, keep holding the button, and let go on Convert. Or open Convert and press Choose file." },
+            { title: "Pick a kind, then press the green button", text: "Nothing starts before that. The new file goes next to your own, which stays as it is." },
+            { title: "What can become what", text: "She only shows the kinds that work for your file." },
+            { title: "A few pictures, one file", text: "Choose or drop more than one picture to make a GIF that moves, or a PDF with all of them." },
+        ] },
+        { name: "Snippets", line: "Text you use again and again", pages: [
+            { title: "Save text you use a lot", text: "An email address, a meeting link, a greeting. Not passwords, because it’s saved as plain text." },
+            { title: "Click it, then paste", text: "One click copies it and closes her. Then press Ctrl + V where you need it." },
+        ] },
+        { name: "Case", line: "UPPER, lower, Sentence, Title", pages: [
+            { title: "Change the case of any text", text: "Copy the text, open Case, pick one, and press Copy. Settings can make it copy as soon as you pick." },
+        ] },
+        { name: "Shelf", line: "Files, links and text for later", pages: [
+            { title: "Put it on the shelf", text: "Pull a file, a link or some text up to her, and let go on Keep. Snaps can go there, too." },
+            { title: "Click it to copy it again", text: "Point at one for more. The pencil renames the real file. Remove never deletes your file." },
+            { title: "Read a text file right there", text: "Open shows what’s in it. From there you can copy all of it, or make it a snippet." },
+            { title: "It clears by itself", text: "Things stay for 7 days, unless you change that in Settings. Press Keep for what should stay." },
+        ] },
+    ];
+    property <Topic> topic: topics[max(0, Tour.topic)];
+    property <bool> list: Tour.topic < 0;
+    property <int> last: topic.pages.length - 1;
+    property <bool> end: Tour.page >= last;
+
+    function next() {
+        if (list) { return; }
+        if (!end) {
+            Tour.page += 1;
+        } else if (Tour.topic + 1 < topics.length) {
+            Tour.topic += 1;
+            Tour.page = 0;
+        } else {
+            Tour.topic = -1;
+            finish();
+        }
+    }
+    function before() {
+        if (list) { return; }
+        if (Tour.page > 0) {
+            Tour.page -= 1;
+        } else {
+            Tour.topic = -1;
+        }
+    }
+
+    init => { keys.focus(); }
+    keys := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.Return) { next(); return accept; }
+            if (event.text == Key.LeftArrow) { before(); return accept; }
+            reject
+        }
+    }
+
+    IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { if (list) { root.back(); } else { Tour.topic = -1; } } }
+    Text { x: 46px; y: 10px; height: 36px; text: list ? "How to use TaDock" : topic.name; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    if !list && last > 0: Text { x: parent.width - self.width - 18px; y: 10px; height: 36px; text: (Tour.page + 1) + " of " + topic.pages.length; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+
+    // The topics.
+    if list: Rectangle {
+        x: 12px; y: 52px; width: parent.width - 24px; height: 280px;
+        border-radius: 14px;
+        background: Look.field;
+        border-width: 1px;
+        border-color: Look.field-line;
+        for topic[i] in topics: Rectangle {
+            y: i * 40px; height: 40px;
+            if i > 0: Line { x: 14px; y: 0px; width: parent.width - 28px; }
+            Rectangle { x: 5px; y: 4px; width: parent.width - 10px; height: 33px; border-radius: 9px; background: area.has-hover ? Look.button : transparent; }
+            Text { x: 14px; text: topic.name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+            Text { x: 128px; text: topic.line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Icon { x: parent.width - 32px; y: 11px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+            area := TouchArea { clicked => { Tour.topic = i; Tour.page = 0; } }
+        }
+    }
+
+    // One page.
+    if !list: Rectangle {
+        property <int> at: Tour.topic * 10 + Tour.page;
+        Rectangle {
+            x: 12px; y: 52px; width: 400px; height: 176px;
+            if at == 0: Opening { }
+            if at == 1: Sliding { }
+            if at == 2: Shortcuts { }
+            if at == 10: Typed { }
+            if at == 11: Due { }
+            if at == 12: Changed { }
+            if at == 20: Boxed { }
+            if at == 21: Found { }
+            if at == 22: Pins { }
+            if at == 30: Dragged { place: 0; }
+            if at == 31: Picking { }
+            if at == 32: Becoming { }
+            if at == 33: Together { }
+            if at == 40: Saved { }
+            if at == 41: Pasted { }
+            if at == 50: Cases { }
+            if at == 60: Dragged { place: 2; }
+            if at == 61: Pasted { a-file: true; }
+            if at == 62: Reading { }
+            if at == 63: Kept { }
+        }
+        Text { x: 16px; y: 238px; height: 24px; text: topic.pages[Tour.page].title; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        Text { x: 16px; y: 264px; height: 40px; width: parent.width - 32px; text: topic.pages[Tour.page].text; color: Look.muted; font-size: 14px; wrap: word-wrap; }
+        Button { x: 12px; y: 314px; width: 72px; text: "Back"; clicked => { before(); } }
+        if end && Tour.topic > 0: Button { x: 92px; y: 314px; width: 78px; text: "Try it"; clicked => { root.try(Tour.topic); } }
+        Button {
+            x: end && Tour.topic > 0 ? 178px : 92px; y: 314px; width: parent.width - self.x - 12px;
+            main: true;
+            text: !end ? "Next" : Tour.topic + 1 < topics.length ? "Next: " + topics[Tour.topic + 1].name : "Done";
+            clicked => { next(); }
+        }
+    }
+}

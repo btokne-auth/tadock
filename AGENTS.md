@@ -48,6 +48,7 @@ cargo run --release --example dragging
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on her.
+  - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
@@ -100,8 +101,8 @@ cargo run --release --example dragging
   - Dragging: while Convert is open she takes everything, and a picture from a web page is kept as the picture itself
   - Undo for a new name stays for 2 minutes, also on the card of a new file
   - A setting that copies a case as soon as it's picked. Off at first
+  - "How to use TaDock" in Settings: a tour in seven topics, one to four short pages each, with a small scene that moves on every page (Pau's idea)
   - Better files: code and titles stay in order, and a wide Excel sheet fits on the page
-- **Next:** "How to use" in Settings: a short tour with a small moving picture for every step, grouped by feature (Pau's idea, Dec 25)
 - **Pending:** D10 (see `docs/scope.md`)
 
 ## Project rules
