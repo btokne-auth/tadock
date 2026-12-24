@@ -19,6 +19,9 @@ pub struct Fonts<'a> {
 }
 
 const BODY: f32 = 11.0;
+/// The size of code. Long lines can make it smaller, but not smaller than the second one.
+const CODE: f32 = 9.5;
+const SMALLEST_CODE: f32 = 7.0;
 const SIDE: f32 = 64.0;
 /// How far a list goes in, for every level.
 const STEP: f32 = 21.0;
@@ -253,12 +256,22 @@ impl Pdf<'_> {
             }
             Block::Code { text, inside } => {
                 let left = lists.iter().take(*inside).sum::<f32>();
-                let (size, line) = (9.5, 13.0);
-                let look = Look { size, ..look };
+                let room = full - left - 18.0;
+                let lines: Vec<[Run; 1]> = text.split('\n').map(|one| [super::doc::plain(one)]).collect();
+                // Long lines get smaller letters, so they stay in one piece. Even longer ones go on below.
+                let usual = Look { size: CODE, ..look };
+                let mut longest = room;
+                for one in &lines {
+                    let long: f32 = self.letters(one, usual, Weight::Code).iter().map(|l| l.wide).sum();
+                    if long * SMALLEST_CODE / CODE <= room {
+                        longest = longest.max(long);
+                    }
+                }
+                let (size, line) = (CODE * room / longest, 13.0 * room / longest);
+                let look = Look { size: size * if longest > room { 0.999 } else { 1.0 }, ..look };
                 let mut rows = Vec::new();
-                for one in text.split('\n') {
-                    let words = [super::doc::plain(one)];
-                    let some = self.rows(&words, look, Weight::Code, full - left - 18.0);
+                for one in &lines {
+                    let some = self.rows(one, look, Weight::Code, room);
                     rows.extend(if some.is_empty() { vec![Row::new()] } else { some });
                 }
                 self.need(line * rows.len().min(3) as f32 + 14.0);
@@ -421,6 +434,15 @@ impl Pdf<'_> {
     /// One row of letters. `y` is its top.
     fn draw(&mut self, row: &[Letter], x: f32, y: f32, line: f32) {
         let page = self.pages.len() - 1;
+        // The grey boxes behind code come first, so they never cover the letter beside them.
+        let mut at = x;
+        for part in row.chunk_by(|a, b| a.look.shade == b.look.shade) {
+            let long: f32 = part.iter().map(|l| l.wide).sum();
+            if part[0].look.shade && line > 13.5 {
+                self.fill(at - 1.5, y + 1.0, long + 3.0, line - 2.0, SHADE);
+            }
+            at += long;
+        }
         let mut x = x;
         let mut rest = row;
         while let Some(first) = rest.first() {
@@ -433,9 +455,6 @@ impl Pdf<'_> {
             let look = first.look;
             // Geist's letters are 1.3 of their size high, with 1.005 of it above the line they stand on.
             let base = self.high - (y + (line - 1.3 * look.size) / 2.0 + 1.005 * look.size);
-            if look.shade && line > 13.5 {
-                self.fill(x - 1.5, y + 1.0, long + 3.0, line - 2.0, SHADE);
-            }
             let ink = &mut self.pages[page].ink;
             if first.c != '\t' {
                 let [r, g, b] = look.color.map(|c| c as f32 / 255.0);

@@ -32,8 +32,9 @@ pub fn read(bytes: &[u8], eyes: Eyes) -> Result<Vec<Block>, Trouble> {
     without_repeats(&mut pages);
     let look = Usual::new(&pages);
     let mut out: Vec<Block> = Vec::new();
+    let mut code = None;
     for page in pages {
-        let blocks = page.blocks(&look);
+        let blocks = page.blocks(&look, &mut code);
         join(&mut out, blocks, &look);
     }
     Ok(out)
@@ -166,6 +167,21 @@ impl Row {
         self.parts.iter().all(|part| part.ink.iter().all(|(ink, _)| what(ink)))
     }
 
+    /// Lined up with spaces: every letter is as wide as the others, and so is every gap. This says how
+    /// wide that is. In a table, the columns start anywhere.
+    fn grid(&self) -> Option<f32> {
+        if self.table.is_some() || !self.all(|ink| ink.mono) {
+            return None;
+        }
+        let ink = || self.parts.iter().flat_map(|part| &part.ink).map(|(ink, _)| ink);
+        let one = ink().next().map(|ink| ink.end - ink.x)?;
+        let fits = |ink: &Ink| {
+            let at = (ink.x - self.x) / one;
+            (ink.end - ink.x - one).abs() < one * 0.04 && (at - at.round()).abs() < 0.15
+        };
+        (one > 0.0 && ink().all(fits)).then_some(one)
+    }
+
     /// The row as one part, with wide gaps as tabs.
     fn joined(&self) -> Vec<(Ink, bool)> {
         let mut out: Vec<(Ink, bool)> = Vec::new();
@@ -218,16 +234,18 @@ impl Page {
         Page { rows: first, others: rows, links: sheet.links, high, seen }
     }
 
-    fn blocks(self, look: &Usual) -> Vec<Block> {
+    /// `code` is where the lines of code start, if the page before ended with some. It may go on here.
+    fn blocks(self, look: &Usual, code: &mut Option<f32>) -> Vec<Block> {
         let mut out = Vec::new();
         for column in columns(self.rows) {
-            Writer { look, links: &self.links, seen: self.seen, out: &mut out }.column(&column);
+            Writer { look, links: &self.links, seen: self.seen, out: &mut out, code }.column(&column);
         }
         for rows in self.others.into_iter().filter(|rows| !rows.is_empty()) {
             for column in columns(rows) {
-                Writer { look, links: &self.links, seen: true, out: &mut out }.column(&column);
+                Writer { look, links: &self.links, seen: true, out: &mut out, code }.column(&column);
             }
         }
+        code.take_if(|_| !matches!(out.last(), Some(Block::Code { .. })));
         out
     }
 }
@@ -469,8 +487,14 @@ fn grid(ink: &mut Vec<Ink>, across: &[Rule], down: &[Rule], sheet: &Sheet) -> Op
                 .find(|(_, c)| *c == wide || home[r * wide + c] != i)
                 .map_or(xs[wide], |(x, _)| *x);
             for (n, line) in rows.iter().enumerate() {
-                let more = Writer { look: &look, links: &sheet.links, seen: false, out: &mut Vec::new() }
-                    .words(&line.joined());
+                let writer = Writer {
+                    look: &look,
+                    links: &sheet.links,
+                    seen: false,
+                    out: &mut Vec::new(),
+                    code: &mut None,
+                };
+                let more = writer.words(&line.joined());
                 if n > 0 {
                     // The line was only full, or it was meant to end there.
                     let fits = rows[n - 1].end + first_word(line) + line.size() * 0.3 < right - 5.0;
@@ -582,7 +606,7 @@ struct Usual {
 impl Usual {
     fn new(pages: &[Page]) -> Usual {
         let mut sizes: HashMap<i32, usize> = HashMap::new();
-        let mut mono = (0, 0);
+        let (mut mono, mut long) = ((0, 0), 0);
         let mut words = HashSet::new();
         for page in pages {
             for row in &page.rows {
@@ -593,6 +617,8 @@ impl Usual {
                 }
                 mono.0 += count;
                 mono.1 += if row.all(|ink| ink.mono) { count } else { 0 };
+                let others = row.parts.iter().flat_map(|p| &p.ink).filter(|(ink, _)| !ink.mono).count();
+                long += usize::from(others > 45);
                 for word in row.text().split(|c: char| !c.is_alphanumeric() && c != '-') {
                     if word.len() > 3 {
                         words.insert(word.to_lowercase());
@@ -608,7 +634,10 @@ impl Usual {
             sizes.keys().map(|s| *s as f32 / 2.0).filter(|s| *s >= size * 1.17).collect();
         larger.sort_by(|a, b| b.total_cmp(a));
         larger.dedup_by(|b, a| *b > *a * 0.93);
-        Usual { size, larger, mono: mono.1 * 2 > mono.0, words }
+        // Typed on a typewriter, or by an old program: then nearly everything looks like code. With a few
+        // whole lines of other text, it's a document with code in it.
+        let typed = mono.1 * 2 > mono.0 && (long < 3 || mono.1 * 20 > mono.0 * 17);
+        Usual { size, larger, mono: typed, words }
     }
 
     fn level(&self, size: f32) -> u8 {
@@ -665,7 +694,9 @@ fn split(rows: Vec<Row>, out: &mut Vec<Vec<Row>>, deep: usize) {
 fn gutter(rows: &[Row]) -> Option<(usize, usize, f32, f32)> {
     let mut best: Option<(usize, (usize, usize, f32, f32))> = None;
     let mut tried: Vec<(usize, f32)> = Vec::new();
-    for start in 0..rows.len() {
+    // Code is often lined up with spaces, like a name and what it does. That's one text, not two columns.
+    let code: Vec<bool> = rows.iter().map(|row| row.grid().is_some()).collect();
+    for start in (0..rows.len()).filter(|start| !code[*start]) {
         // Lines in two columns aren't always at the same height, so the next rows count as well.
         let row = &rows[start];
         let mut gaps: Vec<(f32, f32)> = row.parts.windows(2).map(|two| (two[0].end, two[1].x)).collect();
@@ -700,8 +731,8 @@ fn gutter(rows: &[Row]) -> Option<(usize, usize, f32, f32)> {
                     break;
                 }
                 (from, to) = (low, top);
-                lefts += left as usize;
-                rights += right as usize;
+                lefts += usize::from(left && !code[i]);
+                rights += usize::from(right && !code[i]);
                 last = i;
             }
             tried.push((last, (from + to) / 2.0));
@@ -762,6 +793,7 @@ struct Writer<'a> {
     links: &'a [String],
     seen: bool,
     out: &'a mut Vec<Block>,
+    code: &'a mut Option<f32>,
 }
 
 /// The paragraph or the row of a list that is going on.
@@ -795,6 +827,16 @@ impl Writer<'_> {
                 continue;
             }
             let size = row.size();
+            let one = if self.look.mono { None } else { row.grid() };
+            if let Some(one) = one.filter(|_| row.parts.iter().map(|p| p.ink.len()).sum::<usize>() > 1) {
+                self.end(&mut now);
+                lists.clear();
+                let same = |row: &&Row| row.grid().is_some_and(|other| (other - one).abs() < one * 0.04);
+                let count = rows[i..].iter().take_while(same).count();
+                self.code(&rows[i..i + count]);
+                i += count;
+                continue;
+            }
             let (count, table) = self.aligned(&rows[i..], step);
             if let Some(table) = table {
                 self.end(&mut now);
@@ -1061,7 +1103,12 @@ impl Writer<'_> {
 
     /// Code keeps its spaces, so every letter goes back to its own column.
     fn code(&mut self, rows: &[Row]) {
-        let left = rows.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        let first = rows.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        // On a new page, every line can be one that starts further in.
+        let goes_on =
+            |before: &f32| self.out.is_empty() && (0.0..rows[0].size() * 20.0).contains(&(first - before));
+        let left = self.code.filter(goes_on).unwrap_or(first);
+        *self.code = Some(left);
         let mut lines = String::new();
         let mut last: Option<&Row> = None;
         for row in rows {
@@ -1074,9 +1121,17 @@ impl Writer<'_> {
             last = Some(row);
             let mut line = String::new();
             let mut at = 0;
-            for (ink, _) in row.parts.iter().flat_map(|p| &p.ink) {
+            for (ink, space) in row.joined() {
                 let one = (ink.end - ink.x).max(ink.size * 0.3);
                 let column = ((ink.x - left) / one).round().max(0.0) as usize;
+                if ink.c == '\t' {
+                    continue;
+                }
+                // Some letters are wider than the others. Two words never become one.
+                if space && column <= at && !line.is_empty() && !line.ends_with(' ') {
+                    line.push(' ');
+                    at += 1;
+                }
                 while at < column.min(400) {
                     line.push(' ');
                     at += 1;
@@ -1265,6 +1320,15 @@ fn join(out: &mut Vec<Block>, mut next: Vec<Block>, look: &Usual) {
         // The same table, with the names of its columns again.
         rows.remove(0);
         all.extend(rows);
+    }
+    if let (Some(Block::Code { inside: i, .. }), Some(Block::Code { inside: j, .. })) =
+        (out.last(), next.first())
+        && i == j
+        && let Block::Code { text: more, .. } = next.remove(0)
+        && let Some(Block::Code { text, .. }) = out.last_mut()
+    {
+        text.push('\n');
+        text.push_str(&more);
     }
     out.extend(next);
 }

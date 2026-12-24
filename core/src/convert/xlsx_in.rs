@@ -51,9 +51,77 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Block>, Trouble> {
         }
         let name = sheet.get("name").unwrap_or_default().into_owned();
         out.push(Block::Heading(2, vec![plain(name)]));
-        out.push(Block::Table(rows));
+        blocks(&rows, &mut out);
     }
     Ok(out)
+}
+
+/// One row of a sheet that has something in it.
+struct Row {
+    /// Which row it is, so empty ones above it can be noticed.
+    number: usize,
+    cells: Vec<Cell>,
+}
+
+struct Cell {
+    column: usize,
+    text: String,
+    /// It's a word, not a number or a date.
+    word: bool,
+}
+
+impl Row {
+    /// The names of the columns are words, and there's more than one.
+    fn is_head(&self) -> bool {
+        self.cells.len() > 1 && self.cells.iter().all(|cell| cell.word)
+    }
+}
+
+/// Most of a sheet is a table. But there can be a title above it, a note below it, or another table with
+/// its own title. Those stand alone in their row.
+fn blocks(rows: &[Row], out: &mut Vec<Block>) {
+    let mut table = 0;
+    let mut i = 0;
+    while i < rows.len() {
+        let after_gap = i > 0 && rows[i].number > rows[i - 1].number + 1;
+        let alone = rows[i..].iter().take_while(|row| row.cells.len() == 1).count();
+        let next = rows.get(i + alone);
+        let beside = next.map_or(after_gap, |next| (i == 0 || after_gap) && next.is_head());
+        if alone == 0 || !beside {
+            i += 1;
+            continue;
+        }
+        out.extend(to_table(&rows[table..i]));
+        for (n, row) in rows[i..i + alone].iter().enumerate() {
+            let text = &row.cells[0].text;
+            let title = n == 0 && next.is_some() && text.chars().count() < 100 && !text.contains('\n');
+            let words = vec![plain(text.as_str())];
+            out.push(match title {
+                true => Block::Heading(3, words),
+                false => Block::Text { words, inside: 0, quote: false, close: false },
+            });
+        }
+        i += alone;
+        table = i;
+    }
+    out.extend(to_table(&rows[table..]));
+}
+
+/// Only with the columns that have something in them.
+fn to_table(rows: &[Row]) -> Option<Block> {
+    let mut used: Vec<usize> = rows.iter().flat_map(|row| &row.cells).map(|cell| cell.column).collect();
+    used.sort_unstable();
+    used.dedup();
+    let one = |row: &Row| {
+        let mut line = vec![Words::new(); used.len()];
+        for cell in &row.cells {
+            if let Ok(at) = used.binary_search(&cell.column) {
+                line[at] = vec![plain(cell.text.as_str())];
+            }
+        }
+        line
+    };
+    (!rows.is_empty()).then(|| Block::Table(rows.iter().map(one).collect()))
 }
 
 /// Texts that are used in cells. Excel keeps each one once.
@@ -149,8 +217,8 @@ fn cells(
     looks: &[Look],
     old_mac: bool,
     left: &mut usize,
-) -> Result<Vec<Vec<Words>>, Trouble> {
-    let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+) -> Result<Vec<Row>, Trouble> {
+    let mut rows: Vec<Row> = Vec::new();
     let mut hidden: Vec<(usize, usize)> = Vec::new();
     let (mut row, mut column) = (0, 0);
     let (mut kind, mut look) = (String::new(), 0);
@@ -173,7 +241,7 @@ fn cells(
                         xml.leave_out();
                         row += 1;
                     } else {
-                        rows.push((row, Vec::new()));
+                        rows.push(Row { number: row, cells: Vec::new() });
                     }
                 }
                 "c" => {
@@ -217,9 +285,10 @@ fn cells(
                     },
                 };
                 let text = text.replace("_x000D_", "").replace("\r\n", "\n");
-                if let Some((_, cells)) = rows.last_mut().filter(|_| !text.trim().is_empty()) {
+                if let Some(row) = rows.last_mut().filter(|_| !text.trim().is_empty()) {
                     *left = left.checked_sub(1).ok_or(Trouble::TooBig)?;
-                    cells.push((column, text.trim().to_string()));
+                    let word = matches!(kind.as_str(), "s" | "str" | "inlineStr");
+                    row.cells.push(Cell { column, text: text.trim().into(), word });
                 }
                 column += 1;
             }
@@ -227,30 +296,11 @@ fn cells(
             _ => {}
         }
     }
-    // Only the part of the sheet that has something in it.
-    let is_hidden = |c: usize| hidden.iter().any(|(from, to)| (*from..*to).contains(&c));
-    rows.iter_mut().for_each(|(_, cells)| cells.retain(|(c, _)| !is_hidden(*c)));
-    let mut used: Vec<usize> = rows.iter().flat_map(|(_, cells)| cells.iter().map(|(c, _)| *c)).collect();
-    used.sort_unstable();
-    used.dedup();
-    let some = |(_, cells): &(usize, Vec<_>)| !cells.is_empty();
-    let (first, last) = (rows.iter().position(some), rows.iter().rposition(some));
-    let (Some(first), Some(last)) = (first, last) else { return Ok(Vec::new()) };
-    let mut out = Vec::new();
-    for (_, cells) in &mut rows[first..=last] {
-        // Empty rows only make it longer.
-        if cells.is_empty() {
-            continue;
-        }
-        let mut line = vec![Words::new(); used.len()];
-        for (c, text) in cells.drain(..) {
-            if let Ok(at) = used.binary_search(&c) {
-                line[at] = vec![plain(text)];
-            }
-        }
-        out.push(line);
-    }
-    Ok(out)
+    let is_hidden = |column: usize| hidden.iter().any(|(from, to)| (*from..*to).contains(&column));
+    rows.iter_mut().for_each(|row| row.cells.retain(|cell| !is_hidden(cell.column)));
+    // Empty rows only make it longer.
+    rows.retain(|row| !row.cells.is_empty());
+    Ok(rows)
 }
 
 /// A number the way Excel writes it when nobody chose how.
@@ -607,6 +657,48 @@ mod tests {
         ] {
             assert_eq!(write(code, n), wanted, "{code} {n}");
         }
+    }
+
+    /// Rows written like "Item, Price". A number is a number, and an empty line is an empty row.
+    fn sheet(text: &str) -> Vec<Block> {
+        let cell = |(column, text): (usize, &str)| {
+            let text = text.trim().to_string();
+            Cell { column, word: text.parse::<f64>().is_err(), text }
+        };
+        let row = |(number, line): (usize, &str)| {
+            let cells = line.split(',').enumerate().filter(|(_, text)| !text.trim().is_empty());
+            Row { number, cells: cells.map(cell).collect() }
+        };
+        let rows: Vec<Row> = text.lines().enumerate().map(row).filter(|row| !row.cells.is_empty()).collect();
+        let mut out = Vec::new();
+        blocks(&rows, &mut out);
+        out
+    }
+
+    #[test]
+    fn titles() {
+        let look = |text: &str| {
+            let blocks = sheet(text);
+            let one = |block: &Block| match block {
+                Block::Heading(_, words) => format!("title {}", super::super::doc::letters(words)),
+                Block::Text { words, .. } => format!("text {}", super::super::doc::letters(words)),
+                Block::Table(rows) => format!("table {} x {}", rows.len(), rows[0].len()),
+                _ => "?".into(),
+            };
+            blocks.iter().map(one).collect::<Vec<_>>().join(", ")
+        };
+        assert_eq!(look("Item,Price\nPaper,120\nInk,300"), "table 3 x 2");
+        // The title, a line under it, and a note at the end.
+        let sheet = "Budget 2027\nMade by Ana\n\nItem,Price\nPaper,120\nTotal,120\n\nPrices can change.";
+        assert_eq!(look(sheet), "title Budget 2027, text Made by Ana, table 3 x 2, text Prices can change.");
+        // Two tables, each with its own title. The second one starts in another column.
+        let two = "Rooms\nName,Size\nA,20\n\n,,People\n,,Name,Age\n,,Leo,30";
+        assert_eq!(look(two), "title Rooms, table 2 x 2, title People, table 2 x 2");
+        // These are part of the table: names of groups, a gap, and a total.
+        assert_eq!(look("Food\nRice,50\nFish,90\n\nTotal,140"), "table 4 x 2");
+        assert_eq!(look("Item,Price\nFood\nRice,50\nFish,90"), "table 4 x 2");
+        // A list has only one column.
+        assert_eq!(look("Name\nAna\nLeo"), "table 3 x 1");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use std::fs::read as file;
 use tadock_core::convert::{
-    Fonts, Gif, Inside, Kind, Paper, look_at_jpg, picture_to_pdf, read, to_docx, to_md, to_pdf, to_txt,
+    Block, Fonts, Gif, Inside, Kind, Paper, look_at_jpg, picture_to_pdf, read, to_docx, to_md, to_pdf, to_txt,
 };
 use tadock_core::snap::Piece;
 
@@ -61,6 +61,32 @@ fn there_and_back() {
 }
 
 /// A page that is only a picture has no words, so Windows reads them from the picture.
+/// Code that is lined up with spaces isn't two columns of text, and it goes on on the next page.
+#[test]
+fn code_stays_in_order() {
+    let mut code = String::from("for each request:\n");
+    for i in 1..=70 {
+        code += &format!("  {i:2}. step_{i}.py     Reads the notes and writes answer {i},\n");
+        code += "                     then it waits for the next one\n";
+    }
+    let words = "It reads every note once, and it says `why` when it leaves something out. ".repeat(30);
+    let text = format!("{words}\n\n```\n{}\n```\n\nThat's all.\n", code.trim_end());
+    let blocks = read(Kind::Md, text.as_bytes(), &mut blind).unwrap();
+    let font = |name: &str| file(format!("{}/../app/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let (normal, bold) = (font("Geist-Regular.ttf"), font("Geist-SemiBold.ttf"));
+    let pdf = |blocks: &[Block]| {
+        let fonts = Fonts { normal: &normal, bold: &bold, code: None, more: &|_| None };
+        to_pdf(blocks, "Notes", Paper::A4, fonts)
+    };
+    let back = markdown(Kind::Pdf, &pdf(&blocks));
+    assert!(back.contains(code.trim_end()), "{back}");
+
+    // A line that is a little too long gets smaller letters, instead of going on below.
+    let text = format!("{}\n\n```\n{}end\n```\n", words.trim_end(), "word ".repeat(20));
+    let blocks = read(Kind::Md, text.as_bytes(), &mut blind).unwrap();
+    assert_eq!(markdown(Kind::Pdf, &pdf(&blocks)), text);
+}
+
 #[test]
 fn a_scanned_page() {
     let pdf = file(path("scanned.pdf")).unwrap();
