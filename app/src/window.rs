@@ -397,6 +397,7 @@ impl Notch {
             GetMonitorInfoW(main, &mut screen);
             self.screen.set(screen.rcWork);
             let scale = GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+            self.ui.set_screen_h((screen.rcWork.bottom - screen.rcWork.top) as f32 / scale);
             if scale != self.scale.replace(scale) || self.fresh.get() {
                 self.fresh.set(true);
                 self.view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });

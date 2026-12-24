@@ -25,7 +25,7 @@ component Under inherits Text {
 
 // A reminder that is due.
 export component DueCard inherits Rectangle {
-    property <length> note-h: Card.note == "" ? 0px : min(note.preferred-height, 2.7 * note.font-size) + 6px;
+    property <length> note-h: Card.note == "" ? 0px : min(note.preferred-height, 4 * 1.3 * note.font-size + 1px) + 6px;
     out property <length> full-h: 162px + note-h;
     Title { text: Card.name; width: parent.width - 36px - time.width - 16px; }
     Under { text: Card.line; color: Look.accent-text; font-weight: 500; }
@@ -60,8 +60,10 @@ export component MissedCard inherits Rectangle {
 
 // "Pasa report   Tomorrow, 9 AM | Undo"
 export component SaidCard inherits Rectangle {
+    // As wide as the name and the time need.
+    out property <length> full-w: max(384px, min(480px, 128px + name.preferred-width + said.preferred-width + 1px));
     Ring { x: 12px; y: 12px; on: true; }
-    Text { x: 42px; width: said.x - 52px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+    name := Text { x: 42px; width: said.x - 52px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
     said := Text {
         x: parent.width - self.width - 76px;
         text: Card.said;

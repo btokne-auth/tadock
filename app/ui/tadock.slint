@@ -45,6 +45,7 @@ export component TaDock inherits Window {
 
     // From the app.
     in property <length> shift; // moves a wide panel back inside the screen
+    in property <length> screen-h: 800px;
     in property <bool> sliding;
     in property <bool> hidden; // behind a full screen app, or for an hour
 
@@ -97,7 +98,7 @@ export component TaDock inherits Window {
         : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
-        : { w: 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
+        : { w: mode == Mode.said ? said.full-w : 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
     property <bool> stays: near || menu || sliding || Reminders.peek;
@@ -227,7 +228,7 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.edit;
                 x: 0px; y: 0px; width: 480px; height: edit.full-h;
-                edit := EditScreen { }
+                edit := EditScreen { room: screen-h - 48px - 12px; }
             }
             Screen {
                 on: mode == Mode.settings;
@@ -246,8 +247,8 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.said;
-                x: 0px; y: 0px; width: 384px; height: 44px;
-                SaidCard { }
+                x: 0px; y: 0px; width: said.full-w; height: 44px;
+                said := SaidCard { }
             }
             Screen {
                 on: mode == Mode.aim;

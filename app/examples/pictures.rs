@@ -222,6 +222,39 @@ fn main() {
     ui.global::<Look>().set_dark(false);
     desk.snap(&[]);
     snap("snap without text");
+
+    ui.global::<Look>().set_dark(true);
+    let email = words(&[
+        "Timesheets before the break",
+        "Payroll, payroll@example.com",
+        "Dec 23, 2026, 4:12 PM",
+        "Hi all,",
+        "Please submit your timesheets by Monday, December 28, 5:00 PM",
+        "so everyone gets paid on time.",
+        "Thank you!",
+    ]);
+    desk.snap(&email);
+    ui.global::<Snap>().invoke_edit();
+    snap("snap, all of its text");
+    let long: Vec<String> = (1..15).map(|i| format!("{i}. One more thing to bring")).collect();
+    ui.global::<Picker>().set_note(long.join("\n").into());
+    snap("a very long note");
+    let scroll = |delta_y: f32| {
+        let position = at(&ui, 200.0, 48.0 + 120.0);
+        view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y });
+    };
+    scroll(-60.0);
+    snap("a very long note, scrolled");
+    desk.snap(&email);
+    ui.global::<Snap>().invoke_remind();
+    snap("saved, a longer name");
+    view.dispatch_event(WindowEvent::PointerExited);
+    pass(6000);
+    time.set("2026-12-28 17:00".parse().unwrap());
+    desk.check("While your laptop was off");
+    ui.global::<Card>().invoke_later();
+    snap("due, with a whole email");
+    ui.global::<Look>().set_dark(false);
 }
 
 /// Lines the way they are read from a screenshot.

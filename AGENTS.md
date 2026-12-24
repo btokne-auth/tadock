@@ -65,8 +65,8 @@ cargo run --release --example reading
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **In progress:** D4, reminders: works on Pau's laptop. Still to check there: starting with Windows, and the sound. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
-- **In progress:** D5, snap: built, waits for Pau's test on her laptop
+- **In progress:** D4, reminders: works on Pau's laptop, also after a restart. Still to check there: the sound. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **In progress:** D5, snap: works on Pau's laptop. A few more kinds of screenshots are still to check there
 - **Pending:** D6 to D10 (see `docs/scope.md`)
 
 ## Project rules

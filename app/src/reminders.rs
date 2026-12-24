@@ -902,7 +902,7 @@ impl Desk {
         let card = Card::get(&ui);
         let (time, half) = say::clock(reminder.when().minute());
         card.set_name(reminder.name.as_str().into());
-        card.set_note(reminder.note.as_str().into());
+        card.set_note(in_short(&reminder.note).into());
         let line = if reminder.when().until(self.computer.now()) <= ON_TIME { "Due now" } else { "Missed" };
         card.set_line(if more == 0 { line.into() } else { format!("{line}, and {more} more").into() });
         card.set_time(time.into());
@@ -1100,6 +1100,13 @@ impl Desk {
             Snap::get(&self.ui()).set_copied(true);
         }
     }
+}
+
+/// A note for the due card, which has room for four lines. Many short ones, like a chat, become one
+/// text, so more of it fits.
+fn in_short(note: &str) -> String {
+    let lines: Vec<&str> = note.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    lines.join(if lines.len() > 4 { " · " } else { "\n" })
 }
 
 /// The text of a snap, to keep with the reminder. Not if it says the same as the name.

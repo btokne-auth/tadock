@@ -400,6 +400,40 @@ fn due_snoozed_and_ignored() {
 }
 
 #[test]
+fn a_long_note_has_room() {
+    let l = Laptop::new();
+    let (picker, card) = (l.ui.global::<Picker>(), l.ui.global::<Card>());
+    let lines = |count: i32| (1..=count).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+    l.ui.invoke_open();
+    l.add("pack for the trip 3pm");
+    l.ui.global::<Reminders>().invoke_change(1, true);
+    l.wait(400);
+    // The panel without the room for the cat above it and the shadow below it.
+    let height = || (l.ui.get_canvas_h() - 48.0 - 56.0).round();
+    let empty = height();
+    picker.set_note(lines(7).into());
+    l.wait(400);
+    assert_eq!(height() - empty, 109.0); // six more lines
+    // Ten lines at most, and fewer on a small screen, so the buttons never fall off it.
+    picker.set_note(lines(30).into());
+    l.wait(400);
+    assert_eq!(height() - empty, 163.0);
+    for (screen, whole_month) in [(614.0, false), (614.0, true), (512.0, true), (512.0, false)] {
+        l.ui.set_screen_h(screen);
+        if picker.get_whole_month() != whole_month {
+            picker.invoke_flip();
+        }
+        l.wait(400);
+        assert!(48.0 + height() <= screen - 12.0, "{} on {screen}", height());
+    }
+    picker.set_note(lines(6).into());
+    picker.invoke_save();
+    l.ui.invoke_fold();
+    l.clock("2026-12-24 15:00");
+    assert_eq!(card.get_note(), "Line 1 · Line 2 · Line 3 · Line 4 · Line 5 · Line 6");
+}
+
+#[test]
 fn missed_while_the_laptop_was_off() {
     let l = Laptop::new();
     let card = l.ui.global::<Card>();
@@ -502,6 +536,14 @@ fn a_snap_without_a_time_asks_for_one() {
     l.now.set("2026-12-24 14:21".parse().unwrap());
     snap.invoke_remind();
     assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Today, 6:00 PM"));
+
+    // Only what's under the title was in the box. With the title, that's the name.
+    let notice =
+        "Date: January 11, 2027\nTime: 9:00 AM - 12:00 PM\nRoom: 305\nBring your ID and a calculator.";
+    l.snap(notice);
+    assert_eq!(l.found(), "Bring your ID and a calculator | Mon, Jan 11, 2027, 9:00 AM");
+    l.snap(&format!("Midterm exam schedule\n{notice}"));
+    assert_eq!(l.found(), "Midterm exam schedule | Mon, Jan 11, 2027, 9:00 AM");
 
     // Only a picture.
     l.snap("");

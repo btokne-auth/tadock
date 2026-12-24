@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2) and reminders (D4) work on Pau's laptop. Snap (D5) is built and waits for her test.
+Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -117,7 +117,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 **Credit:** Slint's free licence asks for a visible credit, so Settings says "Made with Slint". Check the exact wording before any public release.
 
 ## Risks to test first
-- **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer), but Microsoft's own PowerToys uses it without one. Filipino isn't one of its languages, so Taglish is read with English. Both are still to confirm on Pau's laptop.
+- **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer), but Microsoft's own PowerToys uses it without one. Filipino isn't one of its languages, so Taglish is read with English. It works on Pau's laptop, and read a Taglish chat without a mistake (Dec 24).
 - **Memory:** fine so far, but that is the empty notch. Check again after each stage.
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
@@ -217,7 +217,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - Check the clock again when the laptop wakes up or its time changes.
 
 ## Editing names, notes and files (as designed in look F)
-- **Reminder name and note:** both sit at the top of the same screen as the date and time. Clicking a name opens it with the name selected. A cleared name goes back to the old one. The note shows in the list and in full (up to two lines) when the reminder is due.
+- **Reminder name and note:** both sit at the top of the same screen as the date and time. Clicking a name opens it with the name selected. A cleared name goes back to the old one. The note shows in the list, and up to four lines of it when the reminder is due. Opening the reminder shows all of it, up to ten lines before it scrolls.
 - **Snap:** the text it read is saved as the note, so the original message stays with the reminder.
 - **Converted file:** click its name to rename the new file. The original is never renamed.
 - **Shelf:** renaming a file renames the real file on the laptop (decided by Pau, Dec 24). "File renamed" and Undo show for a few seconds. If Windows refuses because the file is open in another app, or a file with that name already exists, say so and change nothing. Renaming a web link changes only its label.
@@ -237,7 +237,7 @@ As built in D5:
 - What it understands is listed in `core/tests/snaps.md`.
 
 ## How many snippets and shelf items (as designed in look F)
-- **No limit on either.** Both lists show about four rows, then scroll, and both can be searched.
+- **No limit on either.** Both lists show about five rows, then scroll, and both can be searched.
 - **Keeping it light:** snippets are only text, and files on the shelf are only links, so they take almost no space. Draw only the rows on screen. Test with 1,000 snippets (D7) and 500 shelf items (D9) and check the memory target still holds.
 - **Screenshots that exist only on the shelf are real pictures**, so they do take space. They clear after 7 days unless kept. If the kept ones pass 500 MB in total, TaDock says so and lets the user choose what to remove. It never deletes them by itself. (Proposed)
 - **Snippets:** click to copy, pencil to change or delete. Typing a new name and pressing Add starts a new one. The add screen stays open while the user copies text from another window. With no name, the first words of the text become the name.

@@ -145,7 +145,7 @@ component RowView inherits Rectangle {
 export component ListScreen inherits Rectangle {
     property <int> count: Reminders.items.length;
     property <length> all-h: count == 0 ? 56px : 56px + 40px * (count - 1);
-    property <length> list-h: count > 4 ? 194px : all-h;
+    property <length> list-h: min(all-h, 216px); // five whole rows, then it scrolls
     property <bool> with-line: count > 0 && Reminders.finished != "";
     out property <length> full-h: 62px + list-h + (with-line ? 37px : 5px) + 67px;
     out property <bool> on-text: input.has-hover;
@@ -224,13 +224,13 @@ export component ListScreen inherits Rectangle {
             first: i == 0;
         }
     }
-    if count > 4: Rectangle {
+    if count > 5: Rectangle {
         x: parent.width - 8px;
         y: list.y - list.content-y * list-h / all-h;
         width: 4px;
         height: max(24px, list-h * list-h / all-h);
         border-radius: 2px;
-        background: Look.button;
+        background: Look.scroll;
     }
 
     if with-line: Rectangle {
