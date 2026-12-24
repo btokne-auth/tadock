@@ -127,7 +127,8 @@ pub fn repeats(repeat: Repeat, day: Day, date: u32) -> String {
     }
 }
 
-fn ordinal(n: u32) -> String {
+/// "25th"
+pub fn ordinal(n: u32) -> String {
     let end = match (n % 100, n % 10) {
         (11..=13, _) => "th",
         (_, 1) => "st",

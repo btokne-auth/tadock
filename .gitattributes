@@ -1,3 +1,6 @@
 * text=auto
 *.ttf binary
 *.ico binary
+*.pdf binary
+*.docx binary
+*.xlsx binary

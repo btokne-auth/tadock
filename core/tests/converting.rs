@@ -1,0 +1,96 @@
+//! Reads the documents in the folder "files" and compares what comes out. They were made with Word-like
+//! programs, a browser and Excel-like programs, because each of them writes the same thing differently.
+
+use std::fs::read as file;
+use tadock_core::convert::{Fonts, Kind, Paper, read, to_docx, to_md, to_pdf, to_txt};
+
+fn path(name: &str) -> String {
+    format!("{}/tests/files/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn blind(_page: usize) -> Option<Vec<Vec<tadock_core::snap::Piece>>> {
+    None
+}
+
+/// The document as Markdown.
+fn markdown(kind: Kind, bytes: &[u8]) -> String {
+    let blocks = read(kind, bytes, &mut blind).unwrap_or_else(|why| panic!("{kind:?}: {why:?}"));
+    String::from_utf8(to_md(&blocks)).unwrap()
+}
+
+#[test]
+fn every_file() {
+    for name in ["certificate.docx", "certificate.pdf", "minutes.pdf", "columns.pdf", "budget.xlsx"] {
+        let got = markdown(Kind::of(name).unwrap(), &file(path(name)).unwrap());
+        // Git may have changed how the lines end.
+        let wanted =
+            String::from_utf8(file(path(&format!("{name}.md"))).unwrap()).unwrap().replace("\r\n", "\n");
+        assert!(got == wanted, "{name} is different now:\n\n{got}");
+    }
+}
+
+/// A document that is converted and read again still says the same.
+#[test]
+fn there_and_back() {
+    let text = file(path("certificate.docx.md")).unwrap();
+    let text = String::from_utf8(text).unwrap().replace("\r\n", "\n");
+    let blocks = read(Kind::Md, text.as_bytes(), &mut blind).unwrap();
+    assert_eq!(markdown(Kind::Docx, &to_docx(&blocks, "Test", Paper::Letter)), text);
+
+    let font = |name: &str| file(format!("{}/../app/fonts/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let (normal, bold) = (font("Geist-Regular.ttf"), font("Geist-SemiBold.ttf"));
+    let fonts = || Fonts { normal: &normal, bold: &bold, code: None, more: &|_| None };
+    assert_eq!(markdown(Kind::Pdf, &to_pdf(&blocks, "Test", Paper::A4, fonts())), text);
+
+    // Many pages: every line is there once, and a table goes on.
+    let mut long: String = (1..400).map(|n| format!("Line number {n} of a long document.\n\n")).collect();
+    long += "| No. | Name |\n| --- | ---- |\n";
+    long.extend((1..150).map(|n| format!("| {n} | Row {n} |\n")));
+    let blocks = read(Kind::Md, long.as_bytes(), &mut blind).unwrap();
+    let pdf = to_pdf(&blocks, "Long", Paper::A4, fonts());
+    assert!(pdf.len() < 60_000, "{} bytes", pdf.len());
+    let back = markdown(Kind::Pdf, &pdf);
+    for n in 1..400 {
+        assert_eq!(back.matches(&format!("Line number {n} of")).count(), 1, "line {n}");
+    }
+    assert_eq!(back.matches("Row ").count(), 149);
+    assert_eq!(back.matches("No.").count(), 1, "the names of the columns are only there once");
+}
+
+#[test]
+fn plain_text() {
+    let blocks = read(Kind::Txt, "Dear Ana,\r\n\r\nLine one\r\nLine two\r\n".as_bytes(), &mut blind).unwrap();
+    assert_eq!(String::from_utf8(to_txt(&blocks)).unwrap(), "Dear Ana,\r\n\r\nLine one\r\nLine two\r\n");
+    let table = read(Kind::Xlsx, &file(path("budget.xlsx")).unwrap(), &mut blind).unwrap();
+    let table = String::from_utf8(to_txt(&table)).unwrap();
+    assert!(
+        table.contains("Ink, black            Dec 24, 2026      ₱13,000.00  50.0%  FALSE\r\n"),
+        "{table}"
+    );
+}
+
+/// Files that are damaged, empty or something else than their name says. None of them may stop TaDock.
+#[test]
+fn damaged_files() {
+    for name in ["certificate.docx", "certificate.pdf", "minutes.pdf", "budget.xlsx"] {
+        let kind = Kind::of(name).unwrap();
+        let whole = file(path(name)).unwrap();
+        for part in 0..12 {
+            let _ = read(kind, &whole[..whole.len() * part / 12], &mut blind);
+            let mut broken = whole.clone();
+            broken.iter_mut().skip(part * 7).step_by(211 + part * 31).for_each(|b| *b = b.wrapping_add(77));
+            let _ = read(kind, &broken, &mut blind);
+        }
+        for other in ["certificate.docx", "minutes.pdf", "budget.xlsx"] {
+            let same = Kind::of(other) == Some(kind);
+            assert_eq!(
+                read(kind, &file(path(other)).unwrap(), &mut blind).is_ok(),
+                same,
+                "{other} as {kind:?}"
+            );
+        }
+    }
+    for kind in [Kind::Docx, Kind::Xlsx, Kind::Pdf, Kind::Md, Kind::Txt] {
+        assert!(read(kind, b"", &mut blind).is_err());
+    }
+}

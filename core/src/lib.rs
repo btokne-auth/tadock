@@ -2,6 +2,8 @@
 
 pub mod case;
 pub mod clock;
+pub mod convert;
+pub mod files;
 pub mod reading;
 pub mod repeat;
 pub mod resize;
