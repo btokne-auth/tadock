@@ -444,47 +444,99 @@ fn a_thousand_snippets() {
 fn letter_case() {
     let l = Laptop::new();
     let c = l.ui.global::<LetterCase>();
-    let shows = || (c.get_text().to_string(), c.get_picked(), c.get_copied());
-    let pick = |i: usize| l.click(48.0 + 77.0 * i as f32, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
-    // It starts with the text that was copied last.
+    let shows = || (c.get_text().to_string(), c.get_picked());
+    let bottom = || l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0;
+    let pick = |i: usize| l.click(48.0 + 77.0 * i as f32, bottom());
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(3);
+        assert_eq!(l.ui.get_mode(), Mode::Case);
+    };
+    // An empty field starts with the text that was copied last.
     l.copied.replace("SUBMIT THE REPORT TO ANA\n".into());
-    l.ui.invoke_open();
-    l.wait(400);
-    l.tool(3);
-    assert_eq!(l.ui.get_mode(), Mode::Case);
-    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1, false));
-    // Picking one also copies it. The next one starts from how it was.
+    open();
+    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1));
+    // Each case starts from how it was. Picking the same one again takes it back.
     pick(1);
-    assert_eq!(shows(), ("submit the report to ana".into(), 1, true));
-    assert_eq!(l.copied.borrow().as_str(), "submit the report to ana");
+    assert_eq!(shows(), ("submit the report to ana".into(), 1));
     pick(3);
-    assert_eq!(shows(), ("Submit the Report to Ana".into(), 3, true));
-    pick(3); // the same one again takes it back
-    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1, true));
+    assert_eq!(shows(), ("Submit the Report to Ana".into(), 3));
     pick(3);
+    assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA".into(), -1));
+    pick(3);
+    // None of that copies anything, or says so.
+    assert!(!c.get_copied() && l.copied.borrow().as_str() == "SUBMIT THE REPORT TO ANA\n");
     // Typing goes on at the end.
     l.write("!");
-    assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1, false));
-    // Typed, but not copied yet: it's still there the next time.
-    l.ui.invoke_fold();
-    l.wait(400);
-    l.copied.replace("something else".into());
-    l.ui.invoke_open();
-    l.wait(400);
-    l.tool(3);
-    assert_eq!(c.get_text(), "Submit the Report to Ana!");
-    // Copy closes it, and the app from before gets the keyboard right away.
-    l.click(370.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
-    assert_eq!(l.copied.borrow().as_str(), "Submit the Report to Ana!");
-    assert!(l.ui.get_mode() == Mode::Case && !l.ui.get_takes_keys());
+    assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1));
+    pick(0);
+
+    // Only Copy does. TaDock closes, and the app from before gets the keyboard right away.
+    l.click(370.0, bottom());
+    assert_eq!(l.copied.borrow().as_str(), "SUBMIT THE REPORT TO ANA!");
+    assert!(c.get_copied() && l.ui.get_mode() == Mode::Case && !l.ui.get_takes_keys());
     l.wait(900);
     assert!(l.ui.get_small());
-    // Everything is selected at the start, so typing replaces it.
-    l.ui.invoke_open();
+    // The text stays, whatever was copied in the meantime. Also after a screenshot, which isn't text.
+    for copied in ["something else", ""] {
+        l.copied.replace(copied.into());
+        open();
+        assert_eq!(shows(), ("SUBMIT THE REPORT TO ANA!".into(), 0));
+        assert!(!c.get_copied());
+        l.ui.invoke_fold();
+        l.wait(400);
+    }
+    open();
+    pick(0);
+    assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1));
+}
+
+#[test]
+fn clearing_the_text_in_case() {
+    let l = Laptop::new();
+    let c = l.ui.global::<LetterCase>();
+    let again = || {
+        l.ui.invoke_fold();
+        l.wait(400);
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(3);
+        c.get_text().to_string()
+    };
+    let button = || l.click(378.0, 32.0); // the x, and then "Paste" in the same place
+    l.copied.replace("first".into());
+    assert_eq!(again(), "first");
+    button();
+    assert_eq!(c.get_text(), "");
+    // It doesn't come back by itself, but one click brings it back.
+    assert_eq!(again(), "");
+    assert!(c.get_can_paste());
+    button();
+    assert_eq!(c.get_text(), "first");
+    // A double click on the x only clears it.
+    let position = l.point(378.0, 32.0);
+    let button = PointerEventButton::Left;
+    for _ in 0..2 {
+        l.view.dispatch_event(WindowEvent::PointerPressed { position, button });
+        l.view.dispatch_event(WindowEvent::PointerReleased { position, button });
+        l.wait(100);
+    }
+    assert!(c.get_text().is_empty() && !c.get_can_paste());
     l.wait(400);
-    l.tool(3);
+    assert!(c.get_can_paste());
+    // Something new was copied, so an empty field starts with that.
+    l.copied.replace("second".into());
+    assert_eq!(again(), "second");
+    // Everything is selected at the start, so typing replaces it. Taking it away by hand counts too.
     l.write("ok");
-    assert_eq!(shows(), ("ok".into(), -1, false));
+    assert_eq!(c.get_text(), "ok");
+    l.press(Key::Backspace.into());
+    l.press(Key::Backspace.into());
+    assert_eq!((c.get_text().as_str(), again().as_str()), ("", ""));
+    // Only a picture was copied, or nothing at all: nothing to paste.
+    l.copied.replace(String::new());
+    assert!(again().is_empty() && !c.get_can_paste());
     l.tool(2);
     assert_eq!(l.ui.get_mode(), Mode::Snippets);
 }

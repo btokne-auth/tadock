@@ -19,6 +19,8 @@ const UNDO: Duration = Duration::from_secs(5);
 const FRESH: Duration = Duration::from_millis(1200);
 /// "Copied" shows this long. Then TaDock closes, so it can be pasted right away.
 const COPIED: Duration = Duration::from_millis(800);
+/// "Paste" shows up a moment after the text was cleared, so a double click doesn't bring it right back.
+const PASTE_AGAIN: Duration = Duration::from_millis(400);
 
 pub struct Drawer {
     me: Weak<Drawer>,
@@ -37,10 +39,10 @@ pub struct Drawer {
     count: Cell<u32>,
     /// The add screen is open, or was closed halfway. This is what it started with.
     adding: RefCell<Option<Snippet>>,
-    /// The text to change was typed here, so the clipboard doesn't replace it.
-    typed: Cell<bool>,
     /// The text before a case was picked. Another case starts from this one again.
     original: RefCell<Option<String>>,
+    /// What was on the clipboard when the text was cleared, so it doesn't come back by itself.
+    cleared: RefCell<String>,
 }
 
 impl Drawer {
@@ -58,8 +60,8 @@ impl Drawer {
             leaving: RefCell::default(),
             count: Cell::new(0),
             adding: RefCell::default(),
-            typed: Cell::new(false),
             original: RefCell::default(),
+            cleared: RefCell::default(),
         });
         drawer.connect(ui);
         drawer
@@ -101,6 +103,8 @@ impl Drawer {
         crate::reminders::on!(self, ui.global::<LetterCase>(),
             on_begin => |drawer| drawer.begin_case();
             on_edited => |drawer| drawer.edited();
+            on_clear => |drawer| drawer.clear_case();
+            on_paste => |drawer| drawer.paste_case();
             on_pick => |drawer, i| drawer.pick_case(i);
             on_copy => |drawer| drawer.copy_case();
         );
@@ -345,17 +349,27 @@ impl Drawer {
 
     // Letter case
 
-    /// Starts with the text that was copied last, ready to change or to type over.
+    /// The text stays until the user clears it. An empty field starts with what was copied last.
     fn begin_case(&self) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
-        if !self.typed.get() {
-            let copied = self.computer.clipboard().unwrap_or_default();
-            screen.set_text(copied.trim_matches('\n').into());
+        screen.set_copied(false);
+        let copied = self.clipboard();
+        if screen.get_text().is_empty() && copied != *self.cleared.borrow() {
+            screen.set_text(copied.as_str().into());
             self.start_over();
         }
     }
 
+    /// The text that was copied last. Empty if there isn't any, and then there's no "Paste" either.
+    fn clipboard(&self) -> String {
+        let text = self.computer.clipboard().unwrap_or_default();
+        let text = if text.trim().is_empty() { "" } else { text.trim_matches('\n') };
+        LetterCase::get(&self.ui()).set_can_paste(!text.is_empty());
+        text.into()
+    }
+
+    /// This is a new text, and no case was picked for it yet.
     fn start_over(&self) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
@@ -365,11 +379,30 @@ impl Drawer {
     }
 
     fn edited(&self) {
-        self.typed.set(!LetterCase::get(&self.ui()).get_text().trim().is_empty());
+        self.start_over();
+        let ui = self.ui();
+        let screen = LetterCase::get(&ui);
+        if screen.get_text().is_empty() {
+            self.cleared.replace(self.clipboard());
+            screen.set_can_paste(false);
+            self.later(PASTE_AGAIN, |drawer| {
+                drawer.clipboard();
+            });
+        }
+    }
+
+    fn clear_case(&self) {
+        LetterCase::get(&self.ui()).set_text("".into());
+        self.edited();
+    }
+
+    fn paste_case(&self) {
+        let text = self.clipboard();
+        LetterCase::get(&self.ui()).set_text(text.as_str().into());
         self.start_over();
     }
 
-    /// Changes the text and copies it. The same one again brings back how it was typed.
+    /// Changes the text. The same one again brings back how it was. Only the Copy button copies it.
     fn pick_case(&self, i: i32) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
@@ -379,22 +412,17 @@ impl Drawer {
         }
         let again = i == screen.get_picked();
         let text = if again { original.clone() } else { Case::ALL[i as usize % 4].of(&original) };
+        self.original.replace(Some(original));
         screen.set_picked(if again { -1 } else { i });
         screen.set_text(text.as_str().into());
-        self.original.replace(Some(original));
-        let copied = self.computer.copy(&text);
-        self.typed.set(!copied);
-        screen.set_copied(copied);
+        screen.set_copied(false);
     }
 
     fn copy_case(&self) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
-        if screen.get_text().trim().is_empty() {
-            return;
-        }
-        if self.computer.copy(&screen.get_text()) {
-            self.typed.set(false);
+        let text = screen.get_text();
+        if !text.trim().is_empty() && self.computer.copy(&text) {
             screen.set_copied(true);
             self.done();
             self.later(COPIED, |drawer| {

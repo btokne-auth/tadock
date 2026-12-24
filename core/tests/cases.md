@@ -38,6 +38,9 @@ When only some words have a capital, those are names.
 | send the pdf by dec 28 | Send the PDF by Dec 28 | Send the PDF by Dec 28 |
 | you may go in 1 hr | You may go in 1 hr | You May Go in 1 Hr |
 | OJT DTR FOR HR | OJT DTR for HR | OJT DTR for HR |
+| tadock starts. memory: 2.4 mb. size of the app: 8.4 mb. | TaDock starts. Memory: 2.4 MB. Size of the app: 8.4 MB. | TaDock Starts. Memory: 2.4 MB. Size of the App: 8.4 MB. |
+| SEND THE 25MB FILE ON GITHUB, NOT THE 2GB ONE | Send the 25MB file on GitHub, not the 2GB one | Send the 25MB File on GitHub, Not the 2GB One |
+| 300 kb is ok, mb is not | 300 KB is ok, mb is not | 300 KB Is Ok, Mb Is Not |
 
 ## Taglish
 

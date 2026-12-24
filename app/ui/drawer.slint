@@ -149,7 +149,7 @@ export component SnippetScreen inherits Rectangle {
     }
 }
 
-// Type or paste, pick a case, and it's ready to paste.
+// Type or paste text, pick a case, and copy it.
 export component CaseScreen inherits Rectangle {
     in property <length> room;
     out property <length> full-h: 134px + text.full-h;
@@ -164,10 +164,31 @@ export component CaseScreen inherits Rectangle {
             label: "Text to change";
             size: 16px;
             pad: 11.6px;
+            right: 46px;
             most: max(1, min(8, floor((room - 158px) / self.line)));
             text <=> LetterCase.text;
             edited => { LetterCase.edited(); }
             accepted => { LetterCase.copy(); }
+        }
+        if LetterCase.text != "": IconButton {
+            x: parent.width - 42px; y: 6px; width: 32px; height: 32px;
+            icon: Drawings.clear;
+            size: 18px;
+            tint: Look.muted;
+            clicked => {
+                LetterCase.clear();
+                text.start(false);
+            }
+        }
+        if LetterCase.text == "" && LetterCase.can-paste: Button {
+            x: parent.width - self.width - 6px; y: 6px; width: self.min-width; height: 32px;
+            radius: 8px;
+            text: "Paste";
+            main: true;
+            clicked => {
+                LetterCase.paste();
+                text.start(false);
+            }
         }
     }
     Choices {

@@ -44,6 +44,21 @@ const INITIALS: &[&str] = &[
     "api", "asap", "ceo", "css", "cv", "dtr", "faq", "fyi", "gif", "hr", "html", "jpg", "nda", "ojt", "pdf",
     "png", "qr", "sql", "tv", "url", "usb",
 ];
+/// Units, when they come after a number: "2.4 MB".
+const UNITS: &[&str] = &["kb", "mb", "gb", "tb"];
+/// Names with a capital in the middle.
+const BRANDS: &[&str] = &[
+    "GCash",
+    "GitHub",
+    "iPad",
+    "iPhone",
+    "LinkedIn",
+    "PowerPoint",
+    "TaDock",
+    "TikTok",
+    "WhatsApp",
+    "YouTube",
+];
 /// The dot after these isn't the end of a sentence.
 const SHORT: &[&str] = &[
     "approx", "atty", "bldg", "dept", "dr", "engr", "ext", "jr", "mr", "mrs", "ms", "no", "prof", "rm", "sr",
@@ -192,15 +207,18 @@ fn capital_inside(core: &str) -> bool {
 fn known(word: &str, before: &str, after: &str) -> Option<String> {
     let after_number = inside(before).ends_with(|c: char| c.is_ascii_digit());
     let before_number = after.starts_with(|c: char| c.is_ascii_digit());
+    let unit = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
     match word {
         "i" | "i'm" | "i'll" | "i've" | "i'd" | "i’m" | "i’ll" | "i’ve" | "i’d" => {
             Some(capital(word))
         }
         "am" | "pm" => after_number.then(|| word.to_uppercase()),
         "hr" if after_number => None,
+        _ if UNITS.contains(&unit) => (unit != word || after_number).then(|| word.to_uppercase()),
         _ if NAMES.contains(&word) => Some(capital(word)),
         _ if MAYBE_MONTHS.contains(&word) => before_number.then(|| capital(word)),
-        _ => INITIALS.contains(&word).then(|| word.to_uppercase()),
+        _ if INITIALS.contains(&word) => Some(word.to_uppercase()),
+        _ => BRANDS.iter().find(|brand| brand.to_lowercase() == word).map(|brand| brand.to_string()),
     }
 }
 

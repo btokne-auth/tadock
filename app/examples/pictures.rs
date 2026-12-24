@@ -340,10 +340,21 @@ fn main() {
         click(48.0 + 77.0 * i as f32, ui.get_canvas_h() - 56.0 - 67.0 - 28.0);
         snap(&format!("case, {name}"));
     }
+    click(378.0, 48.0 + 32.0); // the x
+    snap("case, cleared");
+    let list: Vec<String> =
+        (1..=20).map(|i| format!("{i}. minutes of the meeting with the sales team")).collect();
+    ui.global::<LetterCase>().set_text(list.join("\n").into());
+    snap("case, a long list");
     ui.global::<LetterCase>().set_text("Reports\nMinutes of the meeting\nPhotos from the site visit".into());
-    snap("case, three lines");
     ui.global::<Look>().set_dark(true);
     snap("case, dark");
+    click(378.0, 48.0 + 32.0);
+    snap("case, cleared, dark");
+    ui.global::<LetterCase>().invoke_paste();
+    ui.global::<LetterCase>().invoke_copy();
+    snap("case, copied, dark");
+    ui.set_aside(false);
     tool(2.0);
     snap("snippets, dark");
     ui.global::<Snippets>().invoke_add();

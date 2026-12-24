@@ -169,13 +169,16 @@ export global Snippets {
     callback back();
 }
 
-// Changes the case of letters.
+// Changes the case of letters. The text stays until the user clears it.
 export global LetterCase {
     in-out property <string> text;
     in property <int> picked: -1;
     in property <bool> copied;
+    in property <bool> can-paste; // there is text on the clipboard
     callback begin();
     callback edited();
+    callback clear();
+    callback paste();
     callback pick(int);
     callback copy();
 }

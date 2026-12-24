@@ -26,6 +26,7 @@ export global Drawings {
     out property <string> done: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M8.7 12.3L11 14.6L15.4 9.8";
     out property <string> repeat: "M5 11V10A3.5 3.5 0 0 1 8.5 6.5H18.5M15.5 3.5L18.5 6.5L15.5 9.5M19 13V14A3.5 3.5 0 0 1 15.5 17.5H5.5M8.5 14.5L5.5 17.5L8.5 20.5";
     out property <string> note: "M5 7H19M5 12H19M5 17H13";
+    out property <string> clear: "M7 7L17 17M17 7L7 17";
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
@@ -323,6 +324,7 @@ export component Note inherits Rectangle {
     in property <int> most: 10;
     in property <length> size: 14px;
     in property <length> pad: 10px; // above and below the text
+    in property <length> right: 14px; // kept free, so a button can sit there
     in-out property <string> text <=> input.text;
     out property <bool> active: input.has-focus;
     out property <bool> has-hover: area.has-hover;
@@ -361,7 +363,7 @@ export component Note inherits Rectangle {
         }
     }
     Text {
-        x: 14px; y: pad; width: parent.width - 28px;
+        x: 14px; y: pad; width: parent.width - 14px - right;
         text: hint;
         visible: input.text == "";
         color: Look.placeholder;
@@ -369,7 +371,7 @@ export component Note inherits Rectangle {
         wrap: word-wrap;
     }
     Rectangle {
-        x: 14px; y: pad; width: parent.width - 28px; height: shown * line;
+        x: 14px; y: pad; width: parent.width - 14px - right; height: shown * line;
         clip: true;
         input := TextInput {
             x: 0px;
