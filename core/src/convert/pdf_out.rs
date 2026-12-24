@@ -745,7 +745,7 @@ fn hex(c: char) -> String {
 }
 
 /// Text in a PDF that isn't on a page, like the title.
-fn wide(text: &str) -> String {
+pub fn wide(text: &str) -> String {
     format!("<FEFF{}>", text.chars().map(hex).collect::<String>())
 }
 
@@ -769,36 +769,40 @@ fn ascii(link: &str) -> String {
 
 /// The numbered parts that a PDF file is made of.
 #[derive(Default)]
-struct File {
+pub struct File {
     parts: Vec<Vec<u8>>,
 }
 
 impl File {
     /// A number for a part that comes later.
-    fn next(&mut self) -> usize {
+    pub fn next(&mut self) -> usize {
         self.parts.push(Vec::new());
         self.parts.len()
     }
 
-    fn set(&mut self, id: usize, text: String) {
+    pub fn set(&mut self, id: usize, text: String) {
         self.parts[id - 1] = text.into_bytes();
     }
 
-    fn add(&mut self, text: String) -> usize {
+    pub fn add(&mut self, text: String) -> usize {
         self.parts.push(text.into_bytes());
         self.parts.len()
     }
 
-    fn stream(&mut self, about: &str, bytes: &[u8]) -> usize {
-        let packed = pack(bytes, true);
-        let mut part = format!("<</Length {}/Filter/FlateDecode{about}>>stream\n", packed.len()).into_bytes();
-        part.extend(packed);
+    pub fn stream(&mut self, about: &str, bytes: &[u8]) -> usize {
+        self.raw(&format!("/Filter/FlateDecode{about}"), &pack(bytes, true))
+    }
+
+    /// Bytes that are packed already, like a photo.
+    pub fn raw(&mut self, about: &str, bytes: &[u8]) -> usize {
+        let mut part = format!("<</Length {}{about}>>stream\n", bytes.len()).into_bytes();
+        part.extend(bytes);
         part.extend(b"\nendstream");
         self.parts.push(part);
         self.parts.len()
     }
 
-    fn finish(self, main: usize, about: usize) -> Vec<u8> {
+    pub fn finish(self, main: usize, about: usize) -> Vec<u8> {
         let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
         let mut places = String::new();
         for (i, part) in self.parts.iter().enumerate() {

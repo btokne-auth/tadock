@@ -12,7 +12,13 @@ mod drawer;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
+#[path = "../src/rows.rs"]
+mod rows;
+#[path = "../src/shelf.rs"]
+#[allow(dead_code)]
+mod shelf;
 
+use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{Image, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
@@ -68,7 +74,7 @@ impl reminders::Computer for Pretend {
         Duration::ZERO
     }
     fn pin_again(&self) {}
-    fn choose(&self) {}
+    fn choose(&self, _for_shelf: bool) {}
     fn has(&self, _way: Way) -> bool {
         true
     }
@@ -78,6 +84,20 @@ impl reminders::Computer for Pretend {
     fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
         Ok(())
     }
+    fn open_link(&self, _address: &str) {}
+    fn copy_file(&self, _path: &Path) -> bool {
+        true
+    }
+    fn there(&self, path: &Path) -> bool {
+        !path.ends_with("Old invoice.pdf")
+    }
+    fn size(&self, _path: &Path) -> u64 {
+        0
+    }
+    fn save_snap(&self, name: &str) -> Option<PathBuf> {
+        Some(format!("{name}.png").into())
+    }
+    fn clean_up(&self, _except: &[PathBuf]) {}
 }
 
 fn pass(ms: u64) {
@@ -379,15 +399,15 @@ fn main() {
 
     // Converting files.
     pass(6000);
-    let file = |name: &str| vec![PathBuf::from(name)];
+    let file = |name: &str| Load::Files(vec![PathBuf::from(name)]);
     ui.invoke_open();
     pass(700);
     tool(1.0);
     view.dispatch_event(WindowEvent::PointerExited);
     snap("convert, no file yet");
-    desk.files_over(&file("Report.docx"));
+    desk.over(&file("Report.docx"));
     snap("convert, a file over it");
-    desk.files_dropped(&file("Report.docx"), 200.0, 60.0);
+    desk.dropped(&file("Report.docx"), 200.0, 60.0);
     snap("convert, choose a type");
     desk.file_chosen(Some(Path::new("Minutes of the meeting with the sales team, final version.pdf")));
     snap("convert, a long name");
@@ -419,10 +439,10 @@ fn main() {
         snap(if dark { "not converted, dark" } else { "not converted" });
         ui.global::<Convert>().invoke_close();
         pass(1000);
-        desk.files_over(&file("Report.docx"));
-        desk.files_move(60.0, 40.0);
+        desk.over(&file("Report.docx"));
+        desk.moved(60.0, 40.0);
         snap(if dark { "a file over her, dark" } else { "a file over her" });
-        desk.files_left();
+        desk.left();
         pass(1000);
     }
     ui.global::<Convert>().invoke_begin();
@@ -438,10 +458,77 @@ fn main() {
     snap("converted, a folder, dark");
     ui.global::<Look>().set_dark(false);
     ui.invoke_fold();
-    desk.files_over(&file("song.mp3"));
-    desk.files_move(190.0, 40.0);
+    desk.over(&file("song.mp3"));
+    desk.moved(190.0, 40.0);
     snap("an unknown file over her");
-    desk.files_left();
+    desk.left();
+
+    // The shelf.
+    pass(1000);
+    ui.invoke_open();
+    pass(700);
+    tool(4.0);
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("shelf, empty");
+    ui.invoke_fold();
+    let day = |day: &str| time.set(format!("2026-12-{day} 09:30").parse().unwrap());
+    let link = Load::Link { address: "https://meet.example.com/abc".into(), name: "Team call".into() };
+    day("19");
+    desk.files_added(&["Notes.txt".into(), "Old invoice.pdf".into()]);
+    day("20");
+    desk.over(&link);
+    desk.dropped(&link, 320.0, 50.0);
+    pass(6000);
+    day("22");
+    desk.snap(&[]);
+    ui.global::<Snap>().invoke_keep();
+    snap("kept on the shelf");
+    pass(6000);
+    time.set("2026-12-24 14:15".parse().unwrap());
+    desk.files_added(&["Budget.xlsx".into()]);
+    ui.invoke_fold();
+    desk.files_added(&["Report.docx".into()]);
+    snap("shelf, just added");
+    pass(1500);
+    point(200.0, row(1.0));
+    snap("shelf, mouse on one");
+    click(385.0, row(1.0));
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("shelf, kept");
+    point(200.0, row(1.0));
+    click(330.0, row(1.0));
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("shelf, removed");
+    pass(6000);
+    point(200.0, row(0.0));
+    click(222.0, row(0.0));
+    write("Report for Ana");
+    snap("shelf, a new name");
+    press(Key::Return.into());
+    snap("shelf, renamed");
+    pass(6000);
+    click(100.0, row(0.0));
+    snap("shelf, copied");
+    ui.invoke_open();
+    pass(700);
+    tool(4.0);
+    write("photo");
+    snap("shelf, not found");
+    ui.invoke_escaped();
+    ui.global::<Look>().set_dark(true);
+    point(200.0, row(2.0));
+    snap("shelf, dark");
+    point(200.0, row(0.0));
+    click(222.0, row(0.0));
+    snap("shelf, a new name, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.invoke_escaped();
+    ui.invoke_fold();
+    let more: Vec<PathBuf> = (1..=20).map(|n| format!("Site visit, photo {n}.jpg").into()).collect();
+    desk.files_added(&more);
+    pass(1500);
+    snap("shelf, a long list");
+    ui.invoke_fold();
 
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     for (name, size, dark) in

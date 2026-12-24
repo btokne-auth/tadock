@@ -1,6 +1,6 @@
 // The drawer: snippets, the screen to add one, and letter case.
 import { Look } from "look.slint";
-import { Box, Button, Choices, Drawings, IconButton, Line, More, Note, RowText, Typing } from "parts.slint";
+import { Box, Button, Choices, Drawings, Finder, IconButton, Line, Note, RowText, Typing } from "parts.slint";
 import { LetterCase, Snippet, Snippets } from "data.slint";
 
 component SnippetRow inherits Rectangle {
@@ -49,64 +49,31 @@ component SnippetRow inherits Rectangle {
 }
 
 export component SnippetsScreen inherits Rectangle {
-    property <int> rows: max(1, min(5, Snippets.all)); // the same while searching, so nothing jumps
-    property <length> pulled; // how far down it was scrolled
-    out property <length> full-h: 62px + 40px * rows + 9px + 67px;
-    out property <bool> on-text: input.has-hover;
-    public function start() { input.to-end(); }
-
-    Box {
-        x: 10px; y: 10px; width: parent.width - 20px; height: 44px;
-        active: input.active;
-        input := Typing {
-            x: 11px; width: parent.width - 11px - add.width - 20px;
-            hint: Snippets.hint;
-            label: "Find a snippet";
-            text <=> Snippets.find;
-            edited => { Snippets.search(); }
-            accepted => { Snippets.enter(); }
-            arrow(way) => { Snippets.arrow(-way); }
-        }
-        add := Button {
-            x: parent.width - self.width - 6px; y: 6px; width: self.min-width; height: 32px;
-            radius: 8px;
-            text: "Add";
-            main: Snippets.can-add;
-            clicked => { Snippets.add(); }
-        }
-    }
-    list := TouchArea {
-        x: 6px; y: 62px; width: parent.width - 12px; height: 40px * rows;
-        scroll-event(e) => {
-            if (Snippets.found <= 5) { return reject; }
-            if (round(pulled / 40px) != Snippets.above) { pulled = Snippets.above * 40px; }
-            pulled = max(0px, min((Snippets.found - 5) * 40px, pulled - e.delta-y));
-            Snippets.scroll(round(pulled / 40px));
-            self.point();
-            accept
-        }
-        // The row under the mouse is also the one that Enter copies, so only one is ever lit.
-        function point() { Snippets.point(self.has-hover ? floor(self.mouse-y / 40px) : -1); }
-        changed mouse-x => { self.point(); }
-        changed mouse-y => { self.point(); }
-        changed has-hover => { self.point(); }
-
+    out property <length> full-h: finder.full-h;
+    out property <bool> on-text: finder.on-text;
+    public function start() { finder.start(); }
+    finder := Finder {
+        hint: Snippets.hint;
+        label: "Find a snippet";
+        text <=> Snippets.find;
+        can-add: Snippets.can-add;
+        all: Snippets.all;
+        found: Snippets.found;
+        above: Snippets.above;
+        none: Snippets.none;
+        search => { Snippets.search(); }
+        enter => { Snippets.enter(); }
+        arrow(way) => { Snippets.arrow(way); }
+        scroll(above) => { Snippets.scroll(above); }
+        point(i) => { Snippets.point(i); }
+        add => { Snippets.add(); }
         for item[i] in Snippets.rows: SnippetRow {
             x: 0px;
             y: 40px * i;
-            width: list.width - (Snippets.found > 5 ? 6px : 0px); // room for the bar
+            width: finder.row-w;
             item: item;
         }
-        if Snippets.found == 0: Text {
-            x: 12px; y: 0px; height: 40px; width: parent.width - 24px;
-            text: Snippets.none;
-            color: Look.muted;
-            font-size: 14px;
-            vertical-alignment: center;
-            overflow: elide;
-        }
     }
-    More { x: parent.width - 8px; y: list.y; height: list.height; all: Snippets.found; shown: 5; above: Snippets.above; }
 }
 
 // Add a snippet, or change one.

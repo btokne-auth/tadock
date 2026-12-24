@@ -296,7 +296,7 @@ pub fn has(way: Way) -> bool {
     let name = match way {
         Way::Word => r"Word.Application\CLSID",
         Way::Excel => r"Excel.Application\CLSID",
-        Way::Here | Way::Pages => return true,
+        Way::Here | Way::Pages | Way::Pictures => return true,
     };
     let (path, mut size) = (wide(name), 0);
     let (root, kind) = (HKEY_CLASSES_ROOT, RRF_RT_REG_SZ);

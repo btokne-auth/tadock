@@ -1,22 +1,23 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
-use crate::clipboard::{copy, is_secret, paste};
+use crate::clipboard::{copy, copy_file, is_secret, paste};
 use crate::reminders::Computer;
-use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, our_window};
+use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, our_window};
 use crate::{office, workshop};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use tadock_core::convert::{Kind, Way};
-use tadock_core::{Day, Moment};
+use tadock_core::convert::{Kind, Picture, Way};
+use tadock_core::{Day, Moment, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
     ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND,
     SYSTEMTIME,
 };
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
-use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, MoveFileExW};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
     RegSetKeyValueW,
@@ -50,11 +51,7 @@ impl Computer for Laptop {
     }
 
     fn copy(&self, text: &str) -> bool {
-        let copied = copy(our_window(), text);
-        if !copied {
-            say_sorry("Another app is using the clipboard, so nothing was copied. Please try again.");
-        }
-        copied
+        or_sorry(copy(our_window(), text))
     }
 
     fn clipboard(&self) -> Option<String> {
@@ -116,8 +113,8 @@ impl Computer for Laptop {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
     }
 
-    fn choose(&self) {
-        workshop::choose();
+    fn choose(&self, for_shelf: bool) {
+        workshop::choose(for_shelf);
     }
 
     fn has(&self, way: Way) -> bool {
@@ -136,6 +133,14 @@ impl Computer for Laptop {
         workshop::open(path);
     }
 
+    /// Only the kinds that go to a browser or a mail program. Anything else could start any program.
+    fn open_link(&self, address: &str) {
+        let kind = address.split_once(':').map(|(kind, _)| kind.to_lowercase());
+        if matches!(kind.as_deref(), Some("http" | "https" | "mailto")) {
+            workshop::open(Path::new(address));
+        }
+    }
+
     fn rename(&self, old: &Path, new: &Path) -> Result<(), &'static str> {
         let (old, new) = (wide(&old.to_string_lossy()), wide(&new.to_string_lossy()));
         // Without any wishes, Windows never puts it on top of another file.
@@ -149,6 +154,70 @@ impl Computer for Laptop {
             _ => "Windows doesn’t allow that.",
         })
     }
+
+    fn copy_file(&self, path: &Path) -> bool {
+        or_sorry(copy_file(our_window(), path))
+    }
+
+    /// A folder on another computer counts as there. Asking could take half a minute if that one is off.
+    fn there(&self, path: &Path) -> bool {
+        const REMOTE: u32 = 4;
+        let root =
+            path.components().next().map(|drive| Path::new(&drive).to_string_lossy().into_owned() + "\\");
+        let root = root.unwrap_or_default();
+        root.starts_with(r"\\") || unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == REMOTE || path.exists()
+    }
+
+    fn size(&self, path: &Path) -> u64 {
+        std::fs::metadata(path).map_or(0, |about| about.len())
+    }
+
+    fn save_snap(&self, name: &str) -> Option<PathBuf> {
+        let (shot, folder) = (last_shot()?, shelf_folder()?);
+        let (path, file) = std::fs::create_dir_all(&folder)
+            .and_then(|()| files::start(&folder, name, "png"))
+            .inspect_err(|why| self.trouble(&why.to_string()))
+            .ok()?;
+        // Packing a large picture takes a moment, so it goes on beside everything else.
+        let (new, window) = (path.clone(), our_window() as usize);
+        std::thread::spawn(move || {
+            let pixels = shot.pixels.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+            let bytes = Picture { w: shot.w, h: shot.h, pixels }.to_png();
+            if let Err(why) = files::finish(&new, file, &bytes) {
+                say_sorry_to(window, &format!("TaDock couldn't save that.\n\n{why}"));
+            }
+        });
+        Some(path)
+    }
+
+    /// Only the names of the files count, because Windows can write the same folder in more than one way.
+    fn clean_up(&self, except: &[PathBuf]) {
+        let name = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+        let still: HashSet<Option<String>> = except.iter().map(name).collect();
+        let old: Vec<PathBuf> =
+            shelf_pictures().into_iter().filter(|path| !still.contains(&name(path))).collect();
+        if !old.is_empty() {
+            workshop::recycle(&old);
+        }
+    }
+}
+
+fn or_sorry(copied: bool) -> bool {
+    if !copied {
+        say_sorry("Another app is using the clipboard, so nothing was copied. Please try again.");
+    }
+    copied
+}
+
+/// Where screenshots are that only exist on the shelf.
+fn shelf_folder() -> Option<PathBuf> {
+    folder().map(|folder| folder.join("shelf"))
+}
+
+pub fn shelf_pictures() -> Vec<PathBuf> {
+    let files = shelf_folder().and_then(|folder| std::fs::read_dir(folder).ok());
+    let paths = files.into_iter().flatten().flatten().map(|file| file.path());
+    paths.filter(|path| path.extension().is_some_and(|ending| ending == "png")).collect()
 }
 
 /// How many messages are on the screen.
@@ -156,8 +225,12 @@ static MESSAGES: AtomicU32 = AtomicU32::new(0);
 
 /// Shows a message without stopping TaDock.
 pub fn say_sorry(text: &str) {
+    say_sorry_to(our_window() as usize, text);
+}
+
+/// The same from another thread, which has to know TaDock's window.
+fn say_sorry_to(window: usize, text: &str) {
     let (text, name) = (wide(text), wide(NAME));
-    let window = our_window() as usize;
     MESSAGES.fetch_add(1, Ordering::Relaxed);
     std::thread::spawn(move || unsafe {
         MessageBoxW(null_mut(), text.as_ptr(), name.as_ptr(), MB_ICONWARNING | MB_TOPMOST);

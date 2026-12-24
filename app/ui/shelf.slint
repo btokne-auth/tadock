@@ -1,0 +1,109 @@
+// The shelf: files, links, text and screenshots to copy again later.
+import { Look } from "look.slint";
+import { Box, Button, Drawings, Finder, IconButton, RowText, Typing } from "parts.slint";
+import { Shelf, Shelved } from "data.slint";
+
+// Plain text that is also a button, for what a row can do.
+component Small inherits Rectangle {
+    in property <string> text;
+    callback clicked <=> area.clicked;
+    y: 6px;
+    height: 28px;
+    width: label.preferred-width + 12px;
+    border-radius: 7px;
+    background: area.has-hover ? Look.button : transparent;
+    label := Text { x: 6px; text: root.text; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    area := TouchArea { }
+}
+
+component ShelfRow inherits Rectangle {
+    in property <Shelved> item;
+    property <bool> hot: item.picked && !item.gone;
+    property <bool> busy: item.quiet || item.renaming;
+    callback done(); // the new name was typed
+    height: 40px;
+    Rectangle {
+        border-radius: 10px;
+        background: item.fresh ? Look.chip : hot ? Look.button : transparent;
+        animate background { duration: item.fresh ? 0ms : Look.quick; }
+    }
+    TouchArea { clicked => { if (!item.gone && !item.renaming) { Shelf.copy(item.id); } } }
+    if !item.renaming: RowText {
+        x: 12px; width: min(parent.width - 225px, line.x - 22px);
+        text: item.name;
+        crossed: item.gone;
+        font-size: 15px;
+        font-weight: 500;
+    }
+    if item.renaming: Box {
+        x: 12px; y: 3px; width: parent.width - 170px; height: 34px;
+        radius: 9px;
+        active: input.active;
+        input := Typing {
+            x: 7px; width: parent.width - self.x - ending.width - 14px;
+            label: "New name";
+            size: 15px;
+            weight: 500;
+            text <=> Shelf.new-name;
+            accepted => {
+                Shelf.rename(item.id);
+                root.done();
+            }
+            left => { Shelf.rename(item.id); }
+            init => { self.select-all(); }
+        }
+        ending := Text { x: parent.width - self.width - 10px; text: Shelf.new-ending; color: Look.muted; font-size: 15px; vertical-alignment: center; }
+    }
+    line := Text {
+        x: parent.width - self.width - 68px;
+        visible: !hot || busy;
+        text: item.line;
+        color: item.good ? Look.accent-text : Look.muted;
+        font-size: 13px;
+        font-weight: item.good ? 500 : 400;
+        vertical-alignment: center;
+    }
+    if hot && !busy: Rectangle {
+        IconButton { x: parent.width - 207px; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; clicked => { Shelf.start-rename(item.id); } }
+        if item.opens: Small { x: remove.x - self.width; text: "Open"; clicked => { Shelf.open(item.id); } }
+        remove := Small { x: parent.width - self.width - 62px; text: "Remove"; clicked => { Shelf.remove(item.id); } }
+    }
+    Rectangle { x: parent.width - 62px; y: 5px; width: 58px; height: 30px; border-radius: 8px; background: item.kept ? Look.chip : transparent; }
+    Button {
+        x: parent.width - 62px; y: 5px; width: 58px; height: 30px;
+        radius: 8px;
+        pad: 6px;
+        link: true;
+        text: item.button;
+        clicked => { Shelf.keep(item.id); }
+    }
+}
+
+export component ShelfScreen inherits Rectangle {
+    out property <length> full-h: finder.full-h;
+    out property <bool> on-text: finder.on-text;
+    public function start() { finder.start(); }
+    finder := Finder {
+        hint: Shelf.hint;
+        label: "Find on your shelf";
+        text <=> Shelf.find;
+        can-add: Shelf.all == 0;
+        all: Shelf.all;
+        found: Shelf.found;
+        above: Shelf.above;
+        none: Shelf.none;
+        search => { Shelf.search(); }
+        enter => { Shelf.enter(); }
+        arrow(way) => { Shelf.arrow(way); }
+        scroll(above) => { Shelf.scroll(above); }
+        point(i) => { Shelf.point(i); }
+        add => { Shelf.add(); }
+        for item[i] in Shelf.rows: ShelfRow {
+            x: 0px;
+            y: 40px * i;
+            width: finder.row-w;
+            item: item;
+            done => { finder.start(); }
+        }
+    }
+}

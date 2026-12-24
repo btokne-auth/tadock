@@ -7,6 +7,8 @@ use crate::computer::{folder, say_sorry, wide};
 use crate::convert::{News, Why};
 use crate::office;
 use crate::pages::Pages;
+use crate::photos::Tools;
+use crate::reader::{Shot, read as read_words};
 use crate::window::{CHOSEN, NEWS, our_window};
 use std::cell::RefCell;
 use std::fs;
@@ -18,21 +20,25 @@ use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use tadock_core::convert::{Fonts, Kind, Paper, Trouble, Way, check, read, to_docx, to_md, to_pdf, to_txt};
-use tadock_core::files;
+use tadock_core::convert::{
+    Block, Fonts, Gif, Inside, Kind, Paper, Trouble, Way, check, picture_to_pdf, read, to_docx, to_md,
+    to_pdf, to_txt,
+};
+use tadock_core::{files, snap};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND, RECT};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IPAPERSIZE, LOCALE_RETURN_NUMBER};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows_sys::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
-    OFN_NOCHANGEDIR, OPENFILENAMEW,
+    GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST,
+    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::Shell::{
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHFILEOPSTRUCTW, SHFileOperationW, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, GetForegroundWindow, PostMessageW, SPI_GETWORKAREA,
@@ -43,6 +49,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub const CONVERT: &str = "--convert";
 pub const CHOOSE: &str = "--choose";
 pub const OPEN: &str = "--open";
+pub const RECYCLE: &str = "--recycle";
 /// Nothing should take longer than this, except a question from Word that nobody answers.
 const LONGEST: Duration = Duration::from_secs(600);
 /// Files that are larger than this don't fit in the memory of an office laptop.
@@ -112,8 +119,9 @@ pub fn stop() {
     WORKING.take();
 }
 
-/// Opens the window of Windows to pick a file. The answer comes as `CHOSEN`.
-pub fn choose() {
+/// Opens the window of Windows to pick a file to convert, or some for the shelf. The answer comes as
+/// `CHOSEN`, with 0 or 1.
+pub fn choose(for_shelf: bool) {
     let open = CHOOSING.load(Ordering::Relaxed);
     if open != 0 {
         // One is enough. It comes back to the front.
@@ -122,7 +130,8 @@ pub fn choose() {
         return;
     }
     let window = our_window() as usize;
-    let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.spawn()) else {
+    let what = if for_shelf { "shelf" } else { "convert" };
+    let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.arg(what).spawn()) else {
         return say_sorry("Windows didn't let TaDock open the window to choose a file.");
     };
     CHOOSING.store(helper.id(), Ordering::Relaxed);
@@ -130,8 +139,8 @@ pub fn choose() {
     std::thread::spawn(move || {
         let answer = helper.wait_with_output().map(|out| out.stdout).unwrap_or_default();
         CHOOSING.store(0, Ordering::Relaxed);
-        let path = String::from_utf8(answer).ok().filter(|path| !path.is_empty()).map(PathBuf::from);
-        send(window, CHOSEN, 0, path);
+        let files: Vec<PathBuf> = String::from_utf8_lossy(&answer).lines().map(PathBuf::from).collect();
+        send(window, CHOSEN, for_shelf as u32, files);
     });
 }
 
@@ -140,6 +149,13 @@ pub fn choose() {
 pub fn open(path: &Path) {
     if let Ok(helper) = second_copy(OPEN).and_then(|mut command| command.arg(path).spawn()) {
         unsafe { AllowSetForegroundWindow(helper.id()) };
+    }
+}
+
+/// Moves files of TaDock itself to the Recycle Bin, so they can still be found there.
+pub fn recycle(files: &[PathBuf]) {
+    for some in files.chunks(50) {
+        let _ = second_copy(RECYCLE).and_then(|mut command| command.args(some).spawn());
     }
 }
 
@@ -214,7 +230,7 @@ pub fn serve() {
         }
     });
     let to = to.to_string_lossy();
-    let kinds = [Kind::Docx, Kind::Pdf, Kind::Png, Kind::Txt, Kind::Md];
+    let kinds = [Kind::Docx, Kind::Pdf, Kind::Png, Kind::Jpg, Kind::Gif, Kind::Txt, Kind::Md];
     let made = match kinds.into_iter().find(|kind| kind.ending() == to) {
         Some(to) => convert(Path::new(&from), to),
         None => Err((Why::Other, "no such kind".into())),
@@ -264,8 +280,10 @@ fn trouble(why: Trouble) -> Failed {
     (why.into(), String::new())
 }
 
-/// Makes the new file. Gives back where it is, how many pictures there are, and if it's beside the original.
-fn convert(file: &Path, to: Kind) -> Result<(PathBuf, usize, bool), Failed> {
+/// Where the new file is, how many pictures there are, and if it's beside the original.
+type Made = (PathBuf, usize, bool);
+
+fn convert(file: &Path, to: Kind) -> Result<Made, Failed> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let from = Kind::of(&name).ok_or((Why::Damaged, String::new()))?;
     let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -316,27 +334,79 @@ fn convert(file: &Path, to: Kind) -> Result<(PathBuf, usize, bool), Failed> {
             let pages = Pages::open(&bytes)?;
             let broken = |why: windows::core::Error| (Why::Damaged, why.message());
             let count = pages.count().map_err(broken)?;
-            if count == 1 {
-                let picture = pages.png(0).map_err(broken)?;
-                return save(file, &stem, to, &picture).map(|(path, beside)| (path, 1, beside));
-            }
-            // Many pictures go in a folder of their own.
-            let (folder, beside) =
-                place(file, |folder| files::make_folder(folder, &format!("{stem} pages")))?;
-            for page in 0..count {
-                let saved = pages.png(page).map_err(broken).and_then(|picture| {
-                    let name = format!("{stem} {}", page + 1);
-                    files::save(&folder, &name, "png", &picture).map_err(|why| io(why, true))
-                });
-                if let Err(why) = saved {
-                    let _ = fs::remove_dir_all(&folder); // it's new, so everything in it is ours
-                    return Err(why);
-                }
-                step((page + 1) as f32 / count as f32);
-            }
-            Ok((folder, count, beside))
+            save_all(file, &stem, "pages", count, |page| pages.png(page).map_err(broken))
+        }
+        Way::Pictures if from == Kind::Gif => {
+            let mut gif = Gif::open(&bytes).map_err(trouble)?;
+            let count = gif.count();
+            save_all(file, &stem, "frames", count, |_| {
+                gif.next_picture().map(|picture| picture.to_png()).ok_or((Why::Damaged, String::new()))
+            })
+        }
+        Way::Pictures => {
+            step(0.2);
+            let new = picture(from, &bytes, to, &stem)?;
+            step(0.9);
+            save(file, &stem, to, &new).map(|(path, beside)| (path, 1, beside))
         }
     }
+}
+
+/// One picture as another kind.
+fn picture(from: Kind, bytes: &[u8], to: Kind, title: &str) -> Result<Vec<u8>, Failed> {
+    if (from, to) == (Kind::Jpg, Kind::Pdf)
+        && let Some(pdf) = picture_to_pdf(Inside::Jpg(bytes), title, paper())
+    {
+        return Ok(pdf);
+    }
+    let tools = Tools::new()?;
+    let picture = tools.open(bytes)?;
+    step(0.5);
+    match to {
+        Kind::Png => Ok(picture.to_png()),
+        Kind::Jpg => tools.jpg(picture),
+        Kind::Gif => tools.gif(picture),
+        Kind::Pdf => {
+            picture_to_pdf(Inside::Pixels(&picture), title, paper()).ok_or((Why::Other, String::new()))
+        }
+        _ => {
+            let mut picture = picture.solid();
+            // The reader wants blue first.
+            picture.pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
+            let shot = Shot { w: picture.w, h: picture.h, pixels: picture.pixels };
+            let words = read_words(&shot).map_err(|why| (Why::NoReader, why.message()))?;
+            let text = snap::text(&words);
+            if text.trim().is_empty() {
+                return Err((Why::Empty, String::new()));
+            }
+            Ok((text.trim_end().replace('\n', "\r\n") + "\r\n").into_bytes())
+        }
+    }
+}
+
+/// One picture is one file. More of them go in a folder of their own, "Report pages".
+fn save_all(
+    file: &Path,
+    stem: &str,
+    what: &str,
+    count: usize,
+    mut next: impl FnMut(usize) -> Result<Vec<u8>, Failed>,
+) -> Result<Made, Failed> {
+    if count == 1 {
+        return save(file, stem, Kind::Png, &next(0)?).map(|(path, beside)| (path, 1, beside));
+    }
+    let (folder, beside) = place(file, |folder| files::make_folder(folder, &format!("{stem} {what}")))?;
+    for i in 0..count {
+        let saved = next(i).and_then(|picture| {
+            files::save(&folder, &format!("{stem} {}", i + 1), "png", &picture).map_err(|why| io(why, true))
+        });
+        if let Err(why) = saved {
+            let _ = fs::remove_dir_all(&folder); // it's new, so everything in it is ours
+            return Err(why);
+        }
+        step((i + 1) as f32 / count as f32);
+    }
+    Ok((folder, count, beside))
 }
 
 fn save(file: &Path, name: &str, to: Kind, bytes: &[u8]) -> Result<(PathBuf, bool), Failed> {
@@ -366,7 +436,7 @@ fn place<T>(file: &Path, make: impl Fn(&Path) -> std::io::Result<T>) -> Result<(
     }
 }
 
-fn make_pdf(blocks: &[tadock_core::convert::Block], title: &str) -> Vec<u8> {
+fn make_pdf(blocks: &[Block], title: &str) -> Vec<u8> {
     let windows = std::env::var_os("WINDIR").map_or(PathBuf::from(r"C:\Windows"), PathBuf::from);
     let font = |name: &str| fs::read(windows.join("Fonts").join(name)).ok();
     let fonts = Fonts {
@@ -388,10 +458,18 @@ fn paper() -> Paper {
     if known && size == 1 { Paper::Letter } else { Paper::A4 }
 }
 
-/// `TaDock.exe --choose`: shows the window to pick a file, and prints the answer.
+/// `TaDock.exe --choose convert`: shows the window to pick a file, and prints the answer. With "shelf",
+/// any files can be picked, and more than one.
 pub fn serve_choose() {
-    let kinds = "Files TaDock can convert\0*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt\0All files\0*.*\0";
-    let (kinds, title) = (wide(kinds), wide("Choose a file to convert"));
+    let for_shelf = std::env::args_os().nth(2).is_some_and(|what| what == "shelf");
+    let (kinds, title, more) = match for_shelf {
+        true => ("All files\0*.*\0".into(), "Add to your shelf", OFN_ALLOWMULTISELECT),
+        false => {
+            let known = "*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt;*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp;*.heic";
+            (format!("Files TaDock can convert\0{known}\0All files\0*.*\0"), "Choose a file to convert", 0)
+        }
+    };
+    let (kinds, title) = (wide(&kinds), wide(title));
     let mut name = vec![0u16; 32_768];
     let picked = unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -424,8 +502,12 @@ pub fn serve_choose() {
         how.lpstrFile = name.as_mut_ptr();
         how.nMaxFile = name.len() as u32;
         how.lpstrTitle = title.as_ptr();
-        how.Flags =
-            OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
+        how.Flags = OFN_EXPLORER
+            | OFN_FILEMUSTEXIST
+            | OFN_HIDEREADONLY
+            | OFN_NOCHANGEDIR
+            | OFN_DONTADDTORECENT
+            | more;
         let picked = GetOpenFileNameW(&mut how) != 0;
         // Back to the app that was in use. If a file was picked, TaDock can take the keyboard after that.
         SetForegroundWindow(before);
@@ -433,8 +515,34 @@ pub fn serve_choose() {
         picked
     };
     if picked {
-        let long = name.iter().position(|c| *c == 0).unwrap_or(name.len());
-        print!("{}", String::from_utf16_lossy(&name[..long]));
+        // One file is its whole path. More of them are the folder first, and then every name.
+        let parts = name.split(|c| *c == 0).take_while(|part| !part.is_empty());
+        let parts: Vec<String> = parts.map(String::from_utf16_lossy).collect();
+        match &parts[..] {
+            [one] => println!("{one}"),
+            [folder, names @ ..] => {
+                names.iter().for_each(|name| println!("{}", Path::new(folder).join(name).display()));
+            }
+            [] => {}
+        }
+    }
+}
+
+/// `TaDock.exe --recycle C:\...\Screenshot.png`
+pub fn serve_recycle() {
+    let files: Vec<String> = std::env::args().skip(2).collect();
+    if files.is_empty() {
+        return;
+    }
+    // Every name ends with a zero, and so does the list.
+    let list = wide(&(files.join("\0") + "\0"));
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mut how: SHFILEOPSTRUCTW = std::mem::zeroed();
+        how.wFunc = FO_DELETE;
+        how.pFrom = list.as_ptr();
+        how.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+        SHFileOperationW(&mut how);
     }
 }
 

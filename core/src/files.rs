@@ -27,15 +27,23 @@ fn first<T>(names: impl Iterator<Item = PathBuf>, make: impl Fn(&Path) -> Result
 
 /// Saves a new file. If that name is taken, it gets a number. Gives back where it is.
 pub fn save(folder: &Path, name: &str, ending: &str, bytes: &[u8]) -> Result<PathBuf> {
-    let (path, mut file) = first(names(folder, name, ending), |path| File::create_new(path))?;
+    let (path, file) = start(folder, name, ending)?;
+    finish(&path, file, bytes).map(|()| path)
+}
+
+/// The same in two steps: first an empty file, so its name is taken, and later what goes in it.
+pub fn start(folder: &Path, name: &str, ending: &str) -> Result<(PathBuf, File)> {
+    first(names(folder, name, ending), |path| File::create_new(path))
+}
+
+pub fn finish(path: &Path, mut file: File, bytes: &[u8]) -> Result<()> {
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    if let Err(why) = written {
+    if written.is_err() {
         // Half a file is worse than none.
-        let _ = fs::remove_file(&path);
-        return Err(why);
+        let _ = fs::remove_file(path);
     }
-    Ok(path)
+    written
 }
 
 pub fn make_folder(inside: &Path, name: &str) -> Result<PathBuf> {

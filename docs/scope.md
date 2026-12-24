@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 24, 2026
-Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) work there too. Converting documents (D8) is built.
+Status: building. Look F is locked, and the empty notch (D2), reminders (D4) and Snap (D5) work on Pau's laptop. Pin (D6), snippets and letter case (D7) work there too. Converting documents (D8), converting images and the shelf (D9) are built.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -60,12 +60,20 @@ GitHub builds the app, so Pau does not need to install Rust or the C++ Build Too
 | DOCX | TXT, MD | Built in |
 | MD, TXT | DOCX, PDF | Built in, simple layout |
 | XLSX | TXT, MD | Built in, as tables |
-| PNG/JPG | PDF, GIF, TXT | Built in; TXT uses OCR |
+| PNG/JPG | PDF, JPG/PNG, GIF, TXT | Built in, with Windows' own picture tools; TXT uses OCR |
+| WEBP, BMP, HEIC | PNG, JPG, PDF, TXT | The same, if Windows can open them |
 | GIF | PNG | Built in, one image per frame |
 
 - DOCX or XLSX to PDF, and PDF to DOCX, need Office installed. Without it, the app says so instead of producing a messy file.
 - Pairs that don't make sense (like GIF to XLSX) are not shown.
 - Choosing or dropping a file never converts it by itself. The user picks the type, and can still change the file.
+
+As built in D9 (images):
+- **JPG to PDF** puts the photo in as it is, so nothing gets lost. The page has the shape of the picture and is as wide as the paper, or smaller for a small picture.
+- **A photo taken sideways** comes out the right way up. Newer phones add a note about what the colours mean, and TaDock follows it (not tested with a real one yet).
+- **GIF to PNG:** a moving one gives every frame, the way it shows, in a folder called "Party frames".
+- What is see-through becomes white in a JPG or a PDF.
+- PNG to JPG, JPG to PNG, and WEBP, BMP and HEIC weren't in the first plan. Windows' tools can do them at no extra weight, and pictures saved from a website are often WEBP. (Proposed)
 
 As built in D8:
 - **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time. A file that wasn't converted yet is still there the next time.
@@ -78,7 +86,7 @@ As built in D8:
 - **Stop** works at any moment, also while Word is busy. Files over 300 MB are refused, and after 10 minutes TaDock gives up.
 - **If something fails:** the card says why. `converting.txt` in her folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
 - **Memory:** converting happens in a second copy of TaDock that closes right after. A PDF of 1,600 pages took 2 seconds and 350 MB there, and TaDock itself stayed the same.
-- **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** comes with the shelf (D9).
+- **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** puts it on the shelf.
 
 ## Not in v1
 Accounts, sync, cloud AI, mobile, and audio or video conversion.
@@ -267,6 +275,17 @@ As built in D6:
 - **Shelf:** Add opens the Windows file picker, same result as dragging a file in. Click a row to copy the file itself, ready to paste into an email or a folder. The pencil renames it. Pointing at a row shows Open and Remove. Remove only takes it off the shelf and never touches the real file. Adding the same file twice moves it to the top instead of listing it twice.
 - Delete and Remove can be undone for 5 seconds.
 
+As built in D9 (the shelf):
+- **What goes on it:** files and folders with Add (more than one at a time) or by dropping them on the cat and letting go on Keep. Links and text can be dragged from a browser or a document the same way. Keep on the card of a snap puts its picture there, under the name on the card.
+- **Copying:** a click copies the file itself, and TaDock closes. Ctrl + V then puts a copy in a folder, an email or a chat. The original is never moved. A link or a text is copied as text.
+- **Text that says when:** dropped on Remind me, "Meeting bukas 3pm" fills in the time by itself. The user still saves it.
+- **Time left** shows in days, and in hours on the last day. Keep makes it stay. Taking that back starts its time again.
+- **Clearing** happens when the shelf opens, at midnight, and when the laptop starts or wakes up. Changing the setting never clears anything at that moment.
+- **Screenshots** that are only on the shelf are in `%LOCALAPPDATA%\TaDock\shelf`. When they clear or are removed, they go to the Recycle Bin. If the kept ones take more than 500 MB, the search field says how much.
+- **A file that was moved or deleted** says "Not found". It can only be removed. On a drive of another computer, TaDock doesn't check, because that could take half a minute.
+- **Renaming a file** renames the real file. The ending stays, another file is never replaced, and Undo gives the old name back.
+- Tested with 500 things on a stand-in for Windows: about 1 MB more memory while it's open, and about 12 ms per typed letter.
+
 As built in D7:
 - **Finding one:** typing looks in the names and the texts, and names come first. The arrow keys move through the list, and Enter copies the one that is lit. If nothing was found, Enter starts a new snippet with that name.
 - **After copying**, the app from before gets the keyboard right away, so Ctrl + V works at once. TaDock shows "Copied" for a moment and closes by itself.
@@ -304,7 +323,7 @@ As built in D7:
 | Shelf clears after | 7 days; or 1 day, or Never |
 | History | Clear, with Undo |
 
-- Built so far: Start with Windows, Sound, Look, and both shortcuts (they can't be changed yet). The other rows come with their features.
+- Built so far: Start with Windows, Sound, Look, Shelf clears after, and both shortcuts (they can't be changed yet). The other rows come with their features.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.

@@ -1,5 +1,5 @@
 //! Converts a few files with TaDock itself, and says how it went. Turning PDF pages into pictures, and
-//! reading scanned ones, needs a real Windows, so GitHub runs this after every build:
+//! reading photos and scanned pages, needs a real Windows, so GitHub runs this after every build:
 //! cargo run --release --example converting
 
 use std::fs;
@@ -9,13 +9,18 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 /// A file from `core/tests/files`, and what to make of it.
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 12] = [
     ("certificate.docx", "txt"),
     ("certificate.docx.md", "pdf"),
     ("budget.xlsx", "md"),
     ("minutes.pdf", "txt"),
     ("minutes.pdf", "png"),
     ("scanned.pdf", "txt"),
+    ("notice.jpg", "txt"),
+    ("notice.jpg", "png"), // it was taken with the phone on its side, so 560 x 360 is right
+    ("notice.jpg", "gif"),
+    ("notice.jpg", "pdf"),
+    ("moving.gif", "png"),
     ("certificate.docx", "pdf"), // needs Word, which GitHub doesn't have
 ];
 

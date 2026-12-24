@@ -43,16 +43,16 @@ cargo run --release --example converting
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
-  - `drawer.slint`: snippets, the screen to add or change one, and letter case.
+  - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on her.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
-- `app/src/drawer.rs`: the same for snippets and letter case.
-- `app/src/convert.rs`: the same for converting and dropping files.
-- `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, and opening one, also run there.
-- `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows.
-- `app/src/drop.rs`: hears it when files are dragged over her.
+- `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. Both lists use `rows.rs`.
+- `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on her.
+- `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, opening one, and the Recycle Bin also run there.
+- `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
+- `app/src/drop.rs`: hears it when files, links or text are dragged over her.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
@@ -60,12 +60,12 @@ cargo run --release --example converting
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
-- `app/src/clipboard.rs`: copy and paste.
+- `app/src/clipboard.rs`: copy and paste, also of files.
 - `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs` and `converting.rs`: the checks that need a real Windows.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
-- `core/src/store.rs`: saves reminders, snippets, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves.
+- `core/src/store.rs`: saves reminders, snippets, the shelf, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
@@ -74,6 +74,7 @@ cargo run --release --example converting
   - `docx_in.rs`, `docx_out.rs`: Word. `xlsx_in.rs`: Excel. `md_in.rs`: Markdown and plain text. `pdf_out.rs`: writes a PDF, with `font.rs`.
   - `pdf_in.rs`: finds the lines, columns, lists and tables on a PDF page, from the letters that `pdf_file.rs`, `pdf_fonts.rs` and `pdf_ink.rs` read.
   - `pack.rs` and `xml.rs`: opening and packing the files inside a DOCX or XLSX.
+  - `picture.rs`: writes a PNG, puts a picture in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF.
 - `core/src/files.rs`: names for new files. Never on top of another one.
 - `core/tests/files/`: documents to test with, and next to each one what should come out.
 - `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
@@ -88,8 +89,9 @@ cargo run --release --example converting
 - **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
 - **In progress:** changes after Pau's tests on Dec 24: a pin can be resized from every side and corner, the text in letter case stays until it's cleared, and only Copy copies it. Built, still to check on Pau's laptop
 - **In progress:** D8, converting documents and dropping files on her. Built, still to check on Pau's laptop, above all everything that needs the real Word and Excel
+- **In progress:** D9, converting images, the shelf, and Keep on the snap card and on the card for a dropped file. Built, still to check on Pau's laptop
 - **To check:** Unpin must not take the keyboard from the app in use. VS Code looked inactive in one of Pau's screenshots. It didn't happen in the test here, but `pin.rs` now gives the keyboard back if it does
-- **Pending:** D9 and D10 (see `docs/scope.md`)
+- **Pending:** D10 (see `docs/scope.md`)
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

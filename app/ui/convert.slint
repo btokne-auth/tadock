@@ -92,12 +92,12 @@ export component ConvertScreen inherits Rectangle {
     }
 }
 
-// A file is over her. Three places to let go of it.
+// A file, a link or text is over her. Three places to let go of it.
 export component DropCard inherits Rectangle {
     for zone[i] in [
         { text: "Convert", icon: Drawings.convert, off: !Dropped.can-convert },
         { text: "Remind me", icon: Drawings.clock, off: false },
-        { text: "Keep", icon: Drawings.shelf, off: !Dropped.can-keep },
+        { text: "Keep", icon: Drawings.shelf, off: false },
     ]: Rectangle {
         property <bool> on: Dropped.zone == i && !zone.off;
         x: 10px + i * ((parent.width - 32px) / 3 + 6px);

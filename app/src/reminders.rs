@@ -2,10 +2,12 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
-use crate::convert::{Converter, News, Zone, name};
+use crate::convert::{Converter, News, Zone};
 use crate::drawer::Drawer;
+use crate::rows::show;
+use crate::shelf::{Load, Put, Shelf};
 use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Snap, TaDock};
-use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
+use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -33,8 +35,9 @@ pub trait Computer {
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
 
-    /// Lets the user pick a file. The answer comes later, with `Desk::file_chosen`.
-    fn choose(&self);
+    /// Lets the user pick a file to convert, or some for the shelf. The answer comes later, with
+    /// `Desk::file_chosen` or `Desk::files_added`.
+    fn choose(&self, for_shelf: bool);
     /// Is the program there that this needs?
     fn has(&self, way: Way) -> bool;
     /// Starts to convert a file. How it goes comes later, with `Desk::converted` and this number.
@@ -42,8 +45,22 @@ pub trait Computer {
     fn stop_converting(&self);
     /// Opens a file or a folder with the program that Windows uses for it.
     fn open(&self, path: &Path);
+    /// Opens a web address in the browser.
+    fn open_link(&self, address: &str);
     /// Never on top of another file. If it doesn't work, this says why, for the user.
     fn rename(&self, old: &Path, new: &Path) -> Result<(), &'static str>;
+
+    /// Copies a file itself, ready to paste in a folder or an email. False if it didn't work. The user
+    /// already knows then.
+    fn copy_file(&self, path: &Path) -> bool;
+    /// False if the file isn't there anymore.
+    fn there(&self, path: &Path) -> bool;
+    fn size(&self, path: &Path) -> u64;
+    /// Saves the last snap as a picture in TaDock's own folder. None if it didn't work. The user already
+    /// knows then.
+    fn save_snap(&self, name: &str) -> Option<PathBuf>;
+    /// Moves the pictures in that folder to the Recycle Bin, except these.
+    fn clean_up(&self, except: &[PathBuf]);
 }
 
 /// Later than this, a reminder was missed, not just due.
@@ -74,8 +91,10 @@ enum Undo {
     Due(How),
     /// Added from a snap, so its card comes back.
     Snap(i64),
-    /// Added for a dropped file.
-    File(i64),
+    /// Added for something that was dropped on her.
+    Dropped(i64),
+    /// It's on the shelf now. True if it's from a snap, so its card comes back.
+    Shelf(Put, bool),
     /// A picture was unpinned.
     Pin,
 }
@@ -103,7 +122,7 @@ struct Pick {
     snoozing: bool,
     /// From a snap: goes back to that card.
     snapped: bool,
-    /// From a file that was dropped on her. There is no card to go back to.
+    /// From something that was dropped on her. There is no card to go back to.
     dropped: bool,
     old_name: String,
     at: Moment,
@@ -126,6 +145,7 @@ pub struct Desk {
     /// Snippets and letter case.
     drawer: Rc<Drawer>,
     converter: Rc<Converter>,
+    shelf: Rc<Shelf>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -190,8 +210,9 @@ impl Desk {
             ui: ui.as_weak(),
             store: store.clone(),
             computer: computer.clone(),
-            drawer: Drawer::new(ui, store, computer.clone()),
-            converter: Converter::new(ui, computer),
+            drawer: Drawer::new(ui, store.clone(), computer.clone()),
+            converter: Converter::new(ui, computer.clone()),
+            shelf: Shelf::new(ui, store, computer),
             items: Rc::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -274,11 +295,13 @@ impl Desk {
             on_remind => |desk| desk.remind_snap();
             on_edit => |desk| desk.edit_snap();
             on_copy => |desk| desk.copy_snap();
+            on_keep => |desk| desk.keep_snap();
         );
         on!(self, ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
             on_set_sound => |desk, on| desk.set("sound", if on { "on" } else { "off" });
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
+            on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
         );
         ui.global::<Reminders>().set_items(ModelRc::from(self.items.clone()));
     }
@@ -304,6 +327,11 @@ impl Desk {
             "light" => 1,
             "dark" => 2,
             _ => 0,
+        });
+        settings.set_shelf(match self.setting("shelf", "7").as_str() {
+            "1" => 0,
+            "never" => 2,
+            _ => 1,
         });
         settings.set_version(env!("CARGO_PKG_VERSION").into());
         self.computer.start_with_windows(start);
@@ -372,9 +400,17 @@ impl Desk {
         }
     }
 
-    /// Keeps a copy of everything, once a day. If it doesn't work today, it tries again next time.
-    pub fn back_up(&self, folder: &Path) {
+    /// Keeps a copy of everything, once a day. If it doesn't work today, it tries again next time. And
+    /// clears what was on the shelf long enough.
+    pub fn tidy_up(&self, folder: &Path) {
         let _ = self.store.back_up(folder, self.computer.now().day());
+        self.shelf.clear();
+    }
+
+    /// TaDock just started. `lost` are pictures that were on the shelf when its list was damaged.
+    pub fn check_shelf(&self, lost: &[PathBuf]) {
+        self.shelf.rescue(lost);
+        self.shelf.clean_up();
     }
 
     /// When to look again: the next reminder, ten minutes before one (the pill peeks out), or midnight.
@@ -440,15 +476,7 @@ impl Desk {
         }
         let rows: Vec<Item> = rows.into_iter().map(|(_, item)| item).collect();
         let new = rows.iter().position(|row| row.fresh).map_or(-1, |i| i as i32);
-        if rows.len() == self.items.row_count() {
-            for (i, row) in rows.into_iter().enumerate() {
-                if self.items.row_data(i).as_ref() != Some(&row) {
-                    self.items.set_row_data(i, row);
-                }
-            }
-        } else {
-            self.items.set_vec(rows);
-        }
+        show(&self.items, rows);
         screen.set_new(new);
 
         let late = waiting.iter().take_while(|r| r.when() <= now).count();
@@ -837,7 +865,7 @@ impl Desk {
             }
             _ if pick.snapped || pick.dropped => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
-                self.add_snap(&draft, now, if pick.dropped { Undo::File } else { Undo::Snap });
+                self.add_snap(&draft, now, if pick.dropped { Undo::Dropped } else { Undo::Snap });
             }
             id => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
@@ -881,7 +909,7 @@ impl Desk {
         match self.ui().get_mode() {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
-            _ if self.drawer.escape() || self.converter.escape() => {}
+            _ if self.drawer.escape() || self.converter.escape() || self.shelf.escape() => {}
             _ => self.ui().invoke_fold(),
         }
     }
@@ -889,6 +917,7 @@ impl Desk {
     /// The panel or a card was closed.
     fn folded(&self) {
         self.drawer.folded();
+        self.shelf.folded();
         self.converter.closed();
         self.leaving.take();
         self.refresh();
@@ -1053,9 +1082,13 @@ impl Desk {
                 self.refresh();
                 return self.show_snap();
             }
-            Some(Undo::File(id)) => {
+            Some(Undo::Dropped(id)) => {
                 self.saved(self.store.remove(id));
                 return self.card_over();
+            }
+            Some(Undo::Shelf(put, snap)) => {
+                self.shelf.take_back(&put);
+                return if snap { self.show_snap() } else { self.card_over() };
             }
             Some(Undo::Pin) => {
                 self.computer.pin_again();
@@ -1163,6 +1196,14 @@ impl Desk {
         free && !ui.get_hidden()
     }
 
+    /// Puts the picture on the shelf.
+    fn keep_snap(&self) {
+        let name = Snap::get(&self.ui()).get_name();
+        if let Some(put) = self.shelf.put_snap(&name) {
+            self.say(&name, "On your shelf", Undo::Shelf(put, true));
+        }
+    }
+
     fn copy_snap(&self) {
         if let Some(found) = self.snapped.borrow().as_ref() {
             let copied = self.computer.copy(&found.text);
@@ -1171,11 +1212,18 @@ impl Desk {
     }
 }
 
-/// Files: converting them, and dropping them on her.
+/// Files: converting them, and dropping them on her. Links and text can be dropped too.
 impl Desk {
     /// The user picked a file. None if they changed their mind.
     pub fn file_chosen(&self, file: Option<&Path>) {
         self.converter.picked(file);
+    }
+
+    /// The user picked files for the shelf.
+    pub fn files_added(&self, files: &[PathBuf]) {
+        if !files.is_empty() {
+            self.shelf.added(files);
+        }
     }
 
     /// How a conversion is going.
@@ -1183,37 +1231,58 @@ impl Desk {
         self.converter.news(number, news);
     }
 
-    /// Files are dragged over her. False if she can't take them right now.
-    pub fn files_over(&self, files: &[PathBuf]) -> bool {
-        self.converter.over(files)
+    /// Something is dragged over her. False if she can't take it right now.
+    pub fn over(&self, load: &Load) -> bool {
+        self.converter.over(load)
     }
 
-    /// Where they are now, counted from the panel's top left corner. False if nothing would happen here.
-    pub fn files_move(&self, x: f32, y: f32) -> bool {
+    /// Where it is now, counted from the panel's top left corner. False if nothing would happen here.
+    pub fn moved(&self, x: f32, y: f32) -> bool {
         self.converter.move_over(x, y).is_some()
     }
 
-    pub fn files_left(&self) {
+    pub fn left(&self) {
         self.converter.left();
     }
 
-    pub fn files_dropped(&self, files: &[PathBuf], x: f32, y: f32) {
-        let zone = self.converter.move_over(x, y);
-        let (Some(zone), Some(first)) = (zone, files.first()) else { return self.files_left() };
+    pub fn dropped(&self, load: &Load, x: f32, y: f32) {
+        let Some(zone) = self.converter.move_over(x, y) else { return self.left() };
         self.converter.let_go();
-        match zone {
-            Zone::Convert => self.converter.chosen(first),
-            Zone::Remind => {
-                let name = match files.len() {
-                    1 => name(first),
-                    many => format!("{} and {} more", name(first), many - 1),
-                };
-                let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
-                let pick = Pick { dropped: true, ..Pick::new(None, &name, tomorrow, Repeat::Once, None) };
-                self.start_pick(pick, "", false);
+        match (zone, load) {
+            (Zone::Convert, Load::Files(files)) => {
+                files.iter().take(1).for_each(|file| self.converter.chosen(file))
             }
-            Zone::Keep => {}
+            (Zone::Convert, _) => self.left(),
+            (Zone::Remind, _) => self.remind_of(load),
+            (Zone::Keep, _) => {
+                let put = self.shelf.put(load);
+                if put.is_empty() {
+                    return self.card_over();
+                }
+                self.say(&load.name(), "On your shelf", Undo::Shelf(put, false));
+            }
         }
+    }
+
+    /// A reminder for what was dropped, tomorrow at 9 unless the text itself says when.
+    fn remind_of(&self, load: &Load) {
+        let now = self.computer.now();
+        let tomorrow = Moment::new(now.day().plus(1), 9 * 60);
+        let (mut name, mut at, mut repeat, mut date) = (load.name(), tomorrow, Repeat::Once, None);
+        let note = match load {
+            Load::Files(_) => "",
+            Load::Link { address, .. } => address,
+            Load::Text(text) => {
+                let heard = read(&name, now);
+                if let Some(when) = heard.when().filter(|when| *when > now && !heard.unclear) {
+                    (name, at, repeat, date) = (heard.name, when, heard.repeat, heard.date);
+                }
+                if name == text.trim() { "" } else { text }
+            }
+        };
+        let note: String = note.trim().chars().take(LONGEST_NOTE).collect();
+        let pick = Pick { dropped: true, ..Pick::new(None, &name, at, repeat, date) };
+        self.start_pick(pick, &note, false);
     }
 }
 

@@ -1,14 +1,16 @@
-//! Copy and paste, text only.
+//! Copy and paste: text, and files the way Explorer copies them.
 
 use crate::computer::wide;
+use std::path::Path;
 use std::ptr::null;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 
-/// Windows' number for plain text on the clipboard.
+/// Windows' number for plain text on the clipboard, and for files.
 const TEXT: u32 = 13;
+const FILES: u32 = 15;
 /// More letters than this in one go would make typing slow. It's about 40 pages.
 const MOST: usize = 100_000;
 
@@ -29,19 +31,42 @@ fn open(owner: HWND) -> bool {
 /// False if another app keeps the clipboard to itself.
 pub fn copy(owner: HWND, text: &str) -> bool {
     let text = wide(&text.replace("\r\n", "\n").replace('\n', "\r\n"));
+    put(owner, &[(TEXT, bytes(&text))])
+}
+
+/// Copies a file or a folder itself, so it can be pasted in a folder, an email or a chat.
+pub fn copy_file(owner: HWND, path: &Path) -> bool {
+    // Where the names start, two numbers for a place that isn't used, and that the letters are 16 bits.
+    let mut list: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
+    list.extend(bytes(&wide(&path.to_string_lossy())));
+    list.extend([0, 0]); // no more names
+    // Pasting makes a copy, and never moves the original.
+    let how = unsafe { RegisterClipboardFormatW(wide("Preferred DropEffect").as_ptr()) };
+    put(owner, &[(FILES, list), (how, 1u32.to_le_bytes().to_vec())])
+}
+
+fn bytes(letters: &[u16]) -> Vec<u8> {
+    letters.iter().flat_map(|letter| letter.to_le_bytes()).collect()
+}
+
+/// True if the first one is on the clipboard.
+fn put(owner: HWND, what: &[(u32, Vec<u8>)]) -> bool {
     if !open(owner) {
         return false;
     }
     unsafe {
         EmptyClipboard();
-        let block = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
-        let spot = GlobalLock(block).cast::<u16>();
-        let mut copied = false;
-        if !spot.is_null() {
-            spot.copy_from_nonoverlapping(text.as_ptr(), text.len());
+        let copied = what.iter().map(|(kind, bytes)| {
+            let block = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+            let spot = GlobalLock(block).cast::<u8>();
+            if spot.is_null() {
+                return false;
+            }
+            spot.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
             GlobalUnlock(block);
-            copied = !SetClipboardData(TEXT, block).is_null(); // Windows owns the block from here
-        }
+            !SetClipboardData(*kind, block).is_null() // Windows owns the block from here
+        });
+        let copied = copied.collect::<Vec<bool>>()[0];
         CloseClipboard();
         copied
     }

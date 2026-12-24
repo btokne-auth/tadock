@@ -1,0 +1,437 @@
+//! Pictures: writing a PNG, putting a picture in a PDF, and turning a photo the right way up.
+
+use super::Paper;
+use super::pack::{pack, sum};
+use super::pdf_out::{File, wide};
+use std::collections::HashMap;
+
+/// A picture in memory. Every pixel is four bytes: red, green, blue, and how solid it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pub pixels: Vec<u8>,
+}
+
+impl Picture {
+    /// Nothing gets lost in a PNG. With 256 colours or less, it writes only their numbers, which is
+    /// much smaller.
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut out = b"\x89PNG\r\n\x1A\n".to_vec();
+        let mut part = |name: &[u8; 4], bytes: &[u8]| {
+            let whole = [name.as_slice(), bytes].concat();
+            out.extend((bytes.len() as u32).to_be_bytes());
+            out.extend(&whole);
+            out.extend(sum(&whole).to_be_bytes());
+        };
+        let head = |kind: u8| {
+            let (w, h) = ((self.w as u32).to_be_bytes(), (self.h as u32).to_be_bytes());
+            [w.as_slice(), &h, &[8, kind, 0, 0, 0]].concat()
+        };
+        if let Some((colours, numbers)) = self.few_colours() {
+            part(b"IHDR", &head(3));
+            part(b"PLTE", &colours.iter().flat_map(|c| [c[0], c[1], c[2]]).collect::<Vec<u8>>());
+            if colours.iter().any(|c| c[3] < 255) {
+                part(b"tRNS", &colours.iter().map(|c| c[3]).collect::<Vec<u8>>());
+            }
+            part(b"IDAT", &pack(&plain_rows(&numbers, self.w), true));
+        } else {
+            let solid = self.pixels.chunks_exact(4).all(|p| p[3] == 255);
+            let (kind, each) = if solid { (2, 3) } else { (6, 4) };
+            part(b"IHDR", &head(kind));
+            let bytes = if solid { self.on_white() } else { self.pixels.clone() };
+            part(b"IDAT", &pack(&rows(&bytes, self.w * each, each), true));
+        }
+        part(b"IEND", &[]);
+        out
+    }
+
+    /// Every colour once, and the number of its colour for every pixel. None if there are more than 256.
+    pub fn few_colours(&self) -> Option<(Vec<[u8; 4]>, Vec<u8>)> {
+        let (mut colours, mut known) = (Vec::new(), HashMap::new());
+        let mut numbers = Vec::with_capacity(self.w * self.h);
+        let mut last = None;
+        for pixel in self.pixels.chunks_exact(4) {
+            let colour: [u8; 4] = pixel.try_into().ok()?;
+            let number = match last {
+                Some((before, number)) if before == colour => number,
+                _ => *known.entry(colour).or_insert_with(|| {
+                    colours.push(colour);
+                    colours.len() - 1
+                }),
+            };
+            last = Some((colour, number));
+            numbers.push(u8::try_from(number).ok()?);
+        }
+        Some((colours, numbers))
+    }
+
+    /// Only red, green and blue. What was see-through becomes white, like paper.
+    fn on_white(&self) -> Vec<u8> {
+        let mix = |p: &[u8]| {
+            let solid = p[3] as u32;
+            [p[0], p[1], p[2]].map(|c| ((c as u32 * solid + 255 * (255 - solid) + 127) / 255) as u8)
+        };
+        self.pixels.chunks_exact(4).flat_map(mix).collect()
+    }
+
+    /// A pixel in a GIF is there or it isn't. Nothing in between.
+    pub fn there_or_not(mut self) -> Picture {
+        let white = self.on_white();
+        for (pixel, white) in self.pixels.chunks_exact_mut(4).zip(white.chunks_exact(3)) {
+            let new = if pixel[3] < 128 { [0; 4] } else { [white[0], white[1], white[2], 255] };
+            pixel.copy_from_slice(&new);
+        }
+        self
+    }
+
+    /// The same, but it stays a picture. For kinds that can't be see-through.
+    pub fn solid(self) -> Picture {
+        if self.pixels.chunks_exact(4).all(|p| p[3] == 255) {
+            return self;
+        }
+        let pixels = self.on_white().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        Picture { pixels, ..self }
+    }
+
+    /// Cameras save a photo the way they were held, and write down how it has to be turned: a number
+    /// from 1 to 8.
+    pub fn turned(self, how: u8) -> Picture {
+        let (w, h) = (self.w, self.h);
+        if !(2..=8).contains(&how) {
+            return self;
+        }
+        let (new_w, new_h) = if how >= 5 { (h, w) } else { (w, h) };
+        let mut pixels = Vec::with_capacity(self.pixels.len());
+        for y in 0..new_h {
+            for x in 0..new_w {
+                let (u, v) = match how {
+                    2 => (w - 1 - x, y),
+                    3 => (w - 1 - x, h - 1 - y),
+                    4 => (x, h - 1 - y),
+                    5 => (y, x),
+                    6 => (y, h - 1 - x),
+                    7 => (w - 1 - y, h - 1 - x),
+                    _ => (w - 1 - y, x),
+                };
+                let at = (v * w + u) * 4;
+                pixels.extend_from_slice(&self.pixels[at..at + 4]);
+            }
+        }
+        Picture { w: new_w, h: new_h, pixels }
+    }
+}
+
+/// Every row starts with a zero: nothing was done to it.
+fn plain_rows(bytes: &[u8], wide: usize) -> Vec<u8> {
+    bytes.chunks(wide.max(1)).flat_map(|row| [&[0], row].concat()).collect()
+}
+
+/// Neighbours in a picture look alike, so only the difference to the pixel beside or above is written.
+/// That packs much better. For every row, it takes the one with the smallest numbers.
+fn rows(bytes: &[u8], wide: usize, each: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + bytes.len() / wide.max(1) + 1);
+    let nothing = vec![0u8; wide];
+    let mut above = nothing.as_slice();
+    let mut tries = [const { Vec::new() }; 5];
+    for row in bytes.chunks_exact(wide.max(1)) {
+        for (way, new) in tries.iter_mut().enumerate() {
+            new.clear();
+            new.extend(row.iter().enumerate().map(|(i, byte)| {
+                let (left, corner) = if i >= each { (row[i - each], above[i - each]) } else { (0, 0) };
+                let guess = match way {
+                    0 => 0,
+                    1 => left,
+                    2 => above[i],
+                    3 => ((left as u16 + above[i] as u16) / 2) as u8,
+                    _ => nearest(left, above[i], corner),
+                };
+                byte.wrapping_sub(guess)
+            }));
+        }
+        let size = |new: &Vec<u8>| new.iter().map(|b| (*b as i8).unsigned_abs() as u64).sum::<u64>();
+        let best = (0..5).min_by_key(|way| size(&tries[*way])).unwrap_or(0);
+        out.push(best as u8);
+        out.extend(&tries[best]);
+        above = row;
+    }
+    out
+}
+
+/// PNG calls it "Paeth": whichever of the three is closest to left + above - corner.
+fn nearest(left: u8, above: u8, corner: u8) -> u8 {
+    let guess = left as i32 + above as i32 - corner as i32;
+    let far = |c: u8| (guess - c as i32).abs();
+    if far(left) <= far(above) && far(left) <= far(corner) {
+        left
+    } else if far(above) <= far(corner) {
+        above
+    } else {
+        corner
+    }
+}
+
+/// What a JPG says about itself.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Jpg {
+    pub w: usize,
+    pub h: usize,
+    /// How it has to be turned, from 1 to 8.
+    pub turned: u8,
+    /// 1 is grey, 3 is colour, and 4 is made for printing.
+    inks: u8,
+    /// Adobe saves the ones for printing the other way around.
+    adobe: bool,
+    /// What its colours mean exactly.
+    profile: Vec<u8>,
+    /// Every program that shows a PDF can show it.
+    simple: bool,
+}
+
+/// None if it isn't a JPG.
+pub fn look_at_jpg(bytes: &[u8]) -> Option<Jpg> {
+    let mut out = Jpg { turned: 1, ..Jpg::default() };
+    let mut rest = bytes.strip_prefix(&[0xFF, 0xD8])?;
+    loop {
+        let start = rest.iter().position(|b| *b == 0xFF)?;
+        rest = &rest[start..];
+        let kind = *rest.iter().find(|b| **b != 0xFF)?;
+        rest = &rest[rest.iter().position(|b| *b != 0xFF)? + 1..];
+        if matches!(kind, 0x00 | 0x01 | 0xD0..=0xD8) {
+            continue;
+        }
+        let long = u16::from_be_bytes([*rest.first()?, *rest.get(1)?]) as usize;
+        let part = rest.get(2..long.max(2))?;
+        match kind {
+            0xC0..=0xCF if !matches!(kind, 0xC4 | 0xC8 | 0xCC) => {
+                let number =
+                    |at: usize| Some(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?]) as usize);
+                (out.h, out.w, out.inks) = (number(1)?, number(3)?, *part.get(5)?);
+                out.simple = kind <= 0xC2 && part[0] == 8 && matches!(out.inks, 1 | 3 | 4);
+                return (out.w > 0 && out.h > 0).then_some(out);
+            }
+            0xE1 if part.starts_with(b"Exif\0\0") => out.turned = how_turned(&part[6..]).unwrap_or(1),
+            0xE2 if part.starts_with(b"ICC_PROFILE\0") && part.len() > 14 => out.profile.extend(&part[14..]),
+            0xEE if part.starts_with(b"Adobe") => out.adobe = true,
+            0xD9 | 0xDA => return None,
+            _ => {}
+        }
+        rest = &rest[long.max(2)..];
+    }
+}
+
+/// Finds the number for turning in what the camera wrote down.
+fn how_turned(notes: &[u8]) -> Option<u8> {
+    let small_first = notes.starts_with(b"II");
+    let two = |at: usize| {
+        let pair = [*notes.get(at)?, *notes.get(at + 1)?];
+        Some(if small_first { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) } as usize)
+    };
+    let four = |at: usize| {
+        let (first, second) = (two(at)?, two(at + 2)?);
+        Some(if small_first { first | second << 16 } else { first << 16 | second })
+    };
+    let start = four(4)?;
+    let count = two(start)?;
+    let place = (0..count).map(|i| start + 2 + i * 12).find(|at| two(*at) == Some(0x0112))?;
+    u8::try_from(two(place + 8)?).ok().filter(|how| (1..=8).contains(how))
+}
+
+/// What goes on the page. A JPG goes in just as it is, so nothing gets lost and it stays small.
+pub enum Inside<'a> {
+    Jpg(&'a [u8]),
+    Pixels(&'a Picture),
+}
+
+/// A PDF with one page, in the shape of the picture and as wide as the paper. None if this JPG can't go
+/// in as it is. Then its pixels can.
+pub fn to_pdf(inside: Inside, title: &str, paper: Paper) -> Option<Vec<u8>> {
+    let mut file = File::default();
+    let (picture, (w, h), how) = match inside {
+        Inside::Jpg(bytes) => {
+            let jpg = look_at_jpg(bytes).filter(|jpg| jpg.simple)?;
+            let colours = file.colours(&jpg);
+            let mirror = if jpg.inks == 4 && jpg.adobe { "/Decode[1 0 1 0 1 0 1 0]" } else { "" };
+            let about = format!("{}{mirror}/ColorSpace{colours}/Filter/DCTDecode", size(jpg.w, jpg.h));
+            let turned = jpg.turned >= 5;
+            let shape = if turned { (jpg.h, jpg.w) } else { (jpg.w, jpg.h) };
+            (file.raw(&about, bytes), shape, jpg.turned)
+        }
+        Inside::Pixels(p) => {
+            let few = p.clone().solid().few_colours();
+            let (colours, bytes, inks) = match few {
+                Some((colours, numbers)) => {
+                    let list: String =
+                        colours.iter().map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])).collect();
+                    let last = colours.len() - 1;
+                    (format!("[/Indexed/DeviceRGB {last}<{list}>]"), plain_rows(&numbers, p.w), 1)
+                }
+                None => ("/DeviceRGB".into(), rows(&p.on_white(), p.w * 3, 3), 3),
+            };
+            let about = format!(
+                "{}/ColorSpace{colours}/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors {inks}/Columns {}>>",
+                size(p.w, p.h),
+                p.w
+            );
+            (file.raw(&about, &pack(&bytes, true)), (p.w, p.h), 1)
+        }
+    };
+    let (across, down) = page(w as f32, h as f32, paper);
+    // Where the right side, the top and the bottom left corner of the picture go.
+    let place = match how {
+        2 => [-across, 0.0, 0.0, down, across, 0.0],
+        3 => [-across, 0.0, 0.0, -down, across, down],
+        4 => [across, 0.0, 0.0, -down, 0.0, down],
+        5 => [0.0, -down, -across, 0.0, across, down],
+        6 => [0.0, -down, across, 0.0, 0.0, down],
+        7 => [0.0, down, across, 0.0, 0.0, 0.0],
+        8 => [0.0, down, -across, 0.0, across, 0.0],
+        _ => [across, 0.0, 0.0, down, 0.0, 0.0],
+    };
+    let place = place.map(|n| format!("{n:.2}")).join(" ");
+    let ink = file.stream("", format!("q {place} cm /P Do Q").as_bytes());
+    let all = file.next();
+    let page = file.add(format!(
+        "<</Type/Page/Parent {all} 0 R/MediaBox[0 0 {across:.2} {down:.2}]/Contents {ink} 0 R\
+         /Resources<</XObject<</P {picture} 0 R>>>>>>"
+    ));
+    file.set(all, format!("<</Type/Pages/Count 1/Kids[{page} 0 R]>>"));
+    let main = file.add(format!("<</Type/Catalog/Pages {all} 0 R>>"));
+    let about = file.add(format!("<</Title{}/Producer(TaDock)>>", wide(title)));
+    Some(file.finish(main, about))
+}
+
+fn size(w: usize, h: usize) -> String {
+    format!("/Type/XObject/Subtype/Image/Width {w}/Height {h}/BitsPerComponent 8")
+}
+
+/// The size of the page. A small picture keeps its own size, so it doesn't get blurry. No program shows a
+/// page that is longer than 200 inches.
+fn page(w: f32, h: f32, paper: Paper) -> (f32, f32) {
+    let (short, long) = paper.points();
+    let across = (w * 0.75).min(if w > h { long } else { short });
+    let down = across * h / w;
+    let less = (14_400.0 / down.max(across)).min(1.0);
+    ((across * less).max(3.0), (down * less).max(3.0))
+}
+
+impl File {
+    /// What the numbers in this JPG mean.
+    fn colours(&mut self, jpg: &Jpg) -> String {
+        let (usual, name): (_, &[u8]) = match jpg.inks {
+            1 => ("/DeviceGray", b"GRAY"),
+            3 => ("/DeviceRGB", b"RGB "),
+            _ => ("/DeviceCMYK", b"CMYK"),
+        };
+        if jpg.profile.get(16..20) != Some(name) {
+            return usual.into();
+        }
+        let id = self.stream(&format!("/N {}/Alternate{usual}", jpg.inks), &jpg.profile);
+        format!("[/ICCBased {id} 0 R]")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::pack::unpack;
+    use super::*;
+
+    /// Red and a half see-through blue, and more than 256 colours if `many`.
+    fn sample(many: bool) -> Picture {
+        let (w, h) = (31, 20);
+        let pixel = |i: usize| match i % 3 {
+            0 => [255, 0, 0, 255],
+            1 => [0, 0, 255, 128],
+            _ if many => [i as u8, (i / 7) as u8, (i * 3) as u8, 255],
+            _ => [9, 9, 9, 0],
+        };
+        Picture { w, h, pixels: (0..w * h).flat_map(pixel).collect() }
+    }
+
+    /// Reads a PNG back, but only the kinds that `to_png` writes.
+    fn open(png: &[u8]) -> Picture {
+        let (mut parts, mut at) = (HashMap::new(), 8);
+        while at < png.len() {
+            let long = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+            let whole = &png[at + 4..at + 8 + long];
+            assert_eq!(png[at + 8 + long..at + 12 + long], sum(whole).to_be_bytes());
+            parts.insert(&whole[..4], &whole[4..]);
+            at += 12 + long;
+        }
+        let head = parts[&b"IHDR"[..]];
+        let number = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap()) as usize;
+        let (w, h, each) = (number(0), number(4), [0, 0, 3, 1, 0, 0, 4][head[9] as usize]);
+        let rows = unpack(&parts[&b"IDAT"[..]][2..]);
+        let (mut above, mut pixels) = (vec![0u8; w * each], Vec::new());
+        for row in rows.chunks_exact(w * each + 1) {
+            let mut new = row[1..].to_vec();
+            for i in 0..new.len() {
+                let (left, corner) = if i >= each { (new[i - each], above[i - each]) } else { (0, 0) };
+                let guess = match row[0] {
+                    0 => 0,
+                    1 => left,
+                    2 => above[i],
+                    3 => ((left as u16 + above[i] as u16) / 2) as u8,
+                    _ => nearest(left, above[i], corner),
+                };
+                new[i] = new[i].wrapping_add(guess);
+            }
+            for pixel in new.chunks_exact(each) {
+                pixels.extend(match each {
+                    1 => {
+                        let at = pixel[0] as usize;
+                        let colour = &parts[&b"PLTE"[..]][at * 3..at * 3 + 3];
+                        let solid = parts.get(&b"tRNS"[..]).map_or(255, |list| list[at]);
+                        [colour[0], colour[1], colour[2], solid]
+                    }
+                    3 => [pixel[0], pixel[1], pixel[2], 255],
+                    _ => pixel.try_into().unwrap(),
+                });
+            }
+            above = new;
+        }
+        Picture { w, h, pixels }
+    }
+
+    #[test]
+    fn nothing_gets_lost_in_a_png() {
+        for picture in [sample(false), sample(true), sample(true).solid(), sample(false).solid()] {
+            let back = open(&picture.to_png());
+            assert_eq!((back.w, back.h), (picture.w, picture.h));
+            let first = back.pixels.iter().zip(&picture.pixels).position(|(a, b)| a != b);
+            assert_eq!((first, back.pixels.len()), (None, picture.pixels.len()));
+        }
+        // See-through becomes white.
+        assert_eq!(sample(false).solid().pixels[4..12], [127, 127, 255, 255, 255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn turning() {
+        // 1 2 3
+        // 4 5 6
+        let picture = Picture { w: 3, h: 2, pixels: (1..=6).flat_map(|n| [n, n, n, 255]).collect() };
+        for (how, w, wanted) in [
+            (1, 3, [1, 2, 3, 4, 5, 6]),
+            (2, 3, [3, 2, 1, 6, 5, 4]),
+            (3, 3, [6, 5, 4, 3, 2, 1]),
+            (4, 3, [4, 5, 6, 1, 2, 3]),
+            (5, 2, [1, 4, 2, 5, 3, 6]),
+            (6, 2, [4, 1, 5, 2, 6, 3]),
+            (7, 2, [6, 3, 5, 2, 4, 1]),
+            (8, 2, [3, 6, 2, 5, 1, 4]),
+            (9, 3, [1, 2, 3, 4, 5, 6]),
+        ] {
+            let turned = picture.clone().turned(how);
+            assert_eq!(turned.w, w);
+            assert_eq!(turned.pixels.iter().step_by(4).copied().collect::<Vec<_>>(), wanted, "{how}");
+        }
+    }
+
+    #[test]
+    fn the_page_is_as_large_as_it_has_to_be() {
+        assert_eq!(page(4000.0, 3000.0, Paper::A4), (841.9, 631.425));
+        assert_eq!(page(3000.0, 4000.0, Paper::Letter), (612.0, 816.0));
+        assert_eq!(page(100.0, 50.0, Paper::A4), (75.0, 37.5)); // small ones stay small
+        assert!(page(1000.0, 90_000.0, Paper::A4).1 <= 14_400.0);
+    }
+}

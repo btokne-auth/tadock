@@ -20,6 +20,16 @@ pub fn time(minute: u32) -> String {
     format!("{} {half}", clock.trim_end_matches(":00"))
 }
 
+/// How long something stays on the shelf: "7 days left", and hours on the last day.
+pub fn left(minutes: i64) -> String {
+    let (count, unit) = match minutes {
+        ..=60 => return "1 hour left".into(),
+        61..1440 => ((minutes + 59) / 60, "hour"),
+        _ => ((minutes + 1439) / 1440, "day"),
+    };
+    format!("{count} {unit}{} left", if count == 1 { "" } else { "s" })
+}
+
 /// "Fri"
 pub fn weekday(day: Day) -> &'static str {
     DAYS[day.weekday() as usize]

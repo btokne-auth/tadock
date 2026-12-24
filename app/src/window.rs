@@ -6,7 +6,7 @@
 
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{TooLong, copy, paste};
-use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, wide};
+use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, shelf_pictures, wide};
 use crate::convert::News;
 use crate::drop;
 use crate::full_screen::FullScreen;
@@ -14,6 +14,7 @@ use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk};
+use crate::shelf::Load;
 use crate::{Look, Mode, Settings, Snap, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -57,7 +58,7 @@ const PIN: u32 = WM_APP + 6;
 pub const PIN_AGAIN: u32 = WM_APP + 7;
 /// The user closed a message from TaDock.
 pub const MESSAGE_CLOSED: u32 = WM_APP + 8;
-/// How a conversion is going, and the file that was picked. Both come from another thread.
+/// How a conversion is going, and the files that were picked. Both come from another thread.
 pub const NEWS: u32 = WM_APP + 9;
 pub const CHOSEN: u32 = WM_APP + 10;
 /// Windows sends this when the mouse leaves the window.
@@ -248,6 +249,8 @@ pub fn run() {
             settings.set_snap_shortcut("Used by another app".into());
         }
     }
+    // Pictures that the list doesn't know, because it was damaged.
+    let lost = if opened == Opened::Fine { Vec::new() } else { shelf_pictures() };
     match opened {
         Opened::Fine => {}
         Opened::FromBackup => say_sorry(
@@ -261,6 +264,7 @@ pub fn run() {
         )),
     }
     notch.time_to_look();
+    notch.desk.check_shelf(&lost);
     notch.keep_running();
 }
 
@@ -417,7 +421,7 @@ impl Notch {
         if self.away.get().is_none() {
             self.desk.check("While your laptop was off");
         }
-        self.desk.back_up(&self.folder);
+        self.desk.tidy_up(&self.folder);
     }
 
     /// The hour is over, or the user wants her back sooner.
@@ -939,8 +943,11 @@ impl Notch {
                 self.desk.converted(w as u32, *news);
             }
             CHOSEN => {
-                let file = unsafe { Box::from_raw(l as *mut Option<PathBuf>) };
-                self.desk.file_chosen(file.as_deref());
+                let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
+                match w {
+                    0 => self.desk.file_chosen(files.first().map(PathBuf::as_path)),
+                    _ => self.desk.files_added(&files),
+                }
             }
             PIN_AGAIN => {
                 self.unpinned.take().into_iter().for_each(pin::put_back);
@@ -1049,28 +1056,33 @@ fn with_notch<T: Default>(act: impl FnOnce(&Notch) -> T) -> T {
     NOTCH.with(|n| n.get().cloned()).map(|notch| act(&notch)).unwrap_or_default()
 }
 
-/// Files are dragged over TaDock. False if she can't take them.
-pub fn files_over(files: &[PathBuf]) -> bool {
-    with_notch(|notch| notch.desk.files_over(files))
+/// Something is dragged over TaDock. False if she can't take it.
+pub fn drag_over(load: &Load) -> bool {
+    with_notch(|notch| notch.desk.over(load))
 }
 
-/// The mouse is here now. False if nothing would happen with the files.
-pub fn files_move(x: i32, y: i32) -> bool {
+/// The mouse is here now. False if nothing would happen with it.
+pub fn drag_moved(x: i32, y: i32) -> bool {
     with_notch(|notch| {
         let (x, y) = on_panel(notch, x, y);
-        notch.desk.files_move(x, y)
+        notch.desk.moved(x, y)
     })
 }
 
-pub fn files_left() {
-    with_notch(|notch| notch.desk.files_left());
+pub fn drag_left() {
+    with_notch(|notch| notch.desk.left());
 }
 
-pub fn files_dropped(files: &[PathBuf], x: i32, y: i32) {
+pub fn dropped(load: &Load, x: i32, y: i32) {
     with_notch(|notch| {
         let (x, y) = on_panel(notch, x, y);
-        notch.desk.files_dropped(files, x, y);
+        notch.desk.dropped(load, x, y);
     });
+}
+
+/// The picture in the last snap, while its card is there.
+pub fn last_shot() -> Option<Arc<Shot>> {
+    with_notch(|notch| notch.shot.borrow().as_ref().map(|(shot, _)| shot.clone()))
 }
 
 fn message_named(name: &str) -> u32 {

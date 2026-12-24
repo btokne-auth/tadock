@@ -5,6 +5,7 @@
 //! does the work, and says how it goes with `News`.
 
 use crate::reminders::{Computer, on};
+use crate::shelf::Load;
 use crate::{Convert, Dropped, Mode, TaDock};
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -56,12 +57,16 @@ pub enum Why {
     TookTooLong,
     /// The PDF tools of Windows. Some versions of Windows leave them out.
     NoPages,
+    /// Windows doesn't know this kind of picture, or it's damaged.
+    NoPicture,
+    /// The text reader of Windows doesn't work here.
+    NoReader,
     Stopped,
     Other,
 }
 
 impl Why {
-    const ALL: [(Why, &'static str); 16] = [
+    const ALL: [(Why, &'static str); 18] = [
         (Why::NoWord, "no-word"),
         (Why::NoExcel, "no-excel"),
         (Why::Word, "word"),
@@ -76,6 +81,8 @@ impl Why {
         (Why::Full, "full"),
         (Why::TookTooLong, "took-too-long"),
         (Why::NoPages, "no-pages"),
+        (Why::NoPicture, "no-picture"),
+        (Why::NoReader, "no-reader"),
         (Why::Stopped, "stopped"),
         (Why::Other, "other"),
     ];
@@ -105,6 +112,8 @@ impl Why {
             Why::Full => "There’s no space left on the disk.",
             Why::TookTooLong => "It took too long.",
             Why::NoPages => "This Windows has no PDF tools.",
+            Why::NoPicture => "Windows can’t open this picture.",
+            Why::NoReader => "Windows can’t read text in pictures here.",
             Why::Stopped | Why::Other => "Something went wrong.",
         }
     }
@@ -163,7 +172,7 @@ pub fn name(path: &Path) -> String {
 }
 
 /// "Report" and ".docx". Names like ".gitignore" and folders have no ending.
-fn parts(path: &Path) -> (String, String) {
+pub fn parts(path: &Path) -> (String, String) {
     let whole = name(path);
     match whole.rfind('.') {
         Some(at) if at > 0 && !path.is_dir() => (whole[..at].into(), whole[at..].into()),
@@ -202,7 +211,7 @@ impl Converter {
             on_use_instead => |me| me.use_instead();
             on_close => |me| me.close();
         );
-        ui.global::<Convert>().set_kinds_line("Word, Excel, PDF, text".into());
+        ui.global::<Convert>().set_kinds_line("Word, Excel, PDF, images, text".into());
         converter
     }
 
@@ -239,7 +248,7 @@ impl Converter {
 
     /// Lets the user pick a file. The panel folds, so it's never in front of that window.
     fn choose(&self) {
-        self.computer.choose();
+        self.computer.choose(false);
         self.ui().invoke_fold();
     }
 
@@ -261,7 +270,7 @@ impl Converter {
     /// The user picked a file, or dropped one on Convert. Nothing starts yet.
     pub fn chosen(&self, path: &Path) {
         let ui = self.ui();
-        match Kind::of(&name(path)).filter(|kind| !kind.choices().is_empty() && !path.is_dir()) {
+        match Kind::of(&name(path)).filter(|_| !path.is_dir()) {
             Some(kind) => {
                 *self.file.borrow_mut() = Some((path.into(), kind));
                 self.show();
@@ -270,7 +279,7 @@ impl Converter {
             None => {
                 let screen = Convert::get(&ui);
                 screen.set_problem("Can’t convert this one".into());
-                screen.set_why("TaDock knows Word, Excel, PDF and text files.".into());
+                screen.set_why("TaDock knows Word, Excel, PDF, images and text.".into());
                 screen.set_instead("".into());
                 ui.set_menu(false);
                 ui.set_mode(Mode::Problem);
@@ -295,8 +304,9 @@ impl Converter {
         self.started.set(Some(Instant::now()));
         let ui = self.ui();
         let screen = Convert::get(&ui);
-        let what =
-            if to == Kind::Png { "pictures".into() } else { format!("{}.{}", parts(file).0, to.ending()) };
+        // The pages of a PDF and the frames of a GIF become more than one.
+        let many = to == Kind::Png && matches!(from, Kind::Pdf | Kind::Gif);
+        let what = if many { "pictures".into() } else { format!("{}.{}", parts(file).0, to.ending()) };
         screen.set_making(format!("Making {what}").into());
         screen.set_part(0.05);
         ui.set_menu(false);
@@ -391,7 +401,10 @@ impl Converter {
                 let what = match job.to {
                     Kind::Docx => "Word file",
                     Kind::Pdf => "PDF",
-                    Kind::Png => "pictures",
+                    Kind::Png if job.from == Kind::Pdf => "pictures",
+                    Kind::Png => "PNG",
+                    Kind::Jpg => "JPG",
+                    Kind::Gif => "GIF",
                     _ => "text",
                 };
                 screen.set_problem(format!("Can’t make the {what}").into());
@@ -481,22 +494,21 @@ impl Converter {
         self.made.take();
     }
 
-    // A file that is dragged over her
+    // Something that is dragged over her
 
-    /// A file came over TaDock. False if she can't take it right now.
-    pub fn over(&self, files: &[PathBuf]) -> bool {
+    /// It came over TaDock. False if she can't take it right now.
+    pub fn over(&self, load: &Load) -> bool {
         let ui = self.ui();
         let mode = ui.get_mode();
-        if files.is_empty() || is_taken(mode) || mode == Mode::Making || self.before.get().is_some() {
+        if load.is_empty() || is_taken(mode) || mode == Mode::Making || self.before.get().is_some() {
             return false;
         }
         self.before.set(Some(mode));
         if mode == Mode::Convert {
-            Convert::get(&ui).set_over(self.can_convert(files));
+            Convert::get(&ui).set_over(self.can_convert(load));
         } else {
             let zones = Dropped::get(&ui);
-            zones.set_can_convert(self.can_convert(files));
-            zones.set_can_keep(false);
+            zones.set_can_convert(self.can_convert(load));
             zones.set_zone(-1);
             ui.set_menu(false);
             ui.set_mode(Mode::Dropped);
@@ -505,9 +517,9 @@ impl Converter {
     }
 
     /// One file at a time, and only the kinds that TaDock knows.
-    fn can_convert(&self, files: &[PathBuf]) -> bool {
-        let known = |path: &Path| Kind::of(&name(path)).is_some_and(|kind| !kind.choices().is_empty());
-        files.len() == 1 && known(&files[0]) && !files[0].is_dir()
+    fn can_convert(&self, load: &Load) -> bool {
+        matches!(load, Load::Files(files) if files.len() == 1
+            && Kind::of(&name(&files[0])).is_some() && !files[0].is_dir())
     }
 
     /// The mouse moved to here, counted from the panel's top left corner. What happens when it's let go?
@@ -523,14 +535,14 @@ impl Converter {
         let zone = match at {
             0 if zones.get_can_convert() => Some(Zone::Convert),
             1 => Some(Zone::Remind),
-            2 if zones.get_can_keep() => Some(Zone::Keep),
+            2 => Some(Zone::Keep),
             _ => None,
         };
         zones.set_zone(if zone.is_some() { at } else { -1 });
         zone
     }
 
-    /// The file went away again.
+    /// It went away again.
     pub fn left(&self) {
         let ui = self.ui();
         Convert::get(&ui).set_over(false);
@@ -542,7 +554,7 @@ impl Converter {
         }
     }
 
-    /// The file was let go. Forgets what was open before.
+    /// It was let go. Forgets what was open before.
     pub fn let_go(&self) {
         self.before.take();
         Convert::get(&self.ui()).set_over(false);

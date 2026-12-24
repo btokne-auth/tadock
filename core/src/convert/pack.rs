@@ -173,8 +173,8 @@ impl Zipper {
     }
 }
 
-/// The check number that zip files use (CRC-32).
-fn sum(bytes: &[u8]) -> u32 {
+/// The check number that zip files and PNG pictures use (CRC-32).
+pub fn sum(bytes: &[u8]) -> u32 {
     let mut table = [0u32; 256];
     for (i, slot) in table.iter_mut().enumerate() {
         *slot = (0..8).fold(i as u32, |n, _| if n & 1 == 1 { n >> 1 ^ 0xEDB8_8320 } else { n >> 1 });

@@ -64,6 +64,11 @@ pub fn find(lines: &[Vec<Piece>], now: Moment) -> Found {
     }
 }
 
+/// Only the text. Lines that only broke because the space was narrow are joined again.
+pub fn text(lines: &[Vec<Piece>]) -> String {
+    Page::new(lines).text()
+}
+
 /// A reminder that could be meant.
 struct Plan {
     score: u32,

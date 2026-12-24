@@ -3,6 +3,7 @@
 //! Like in `reminders.rs`, there is no Windows code in here, so it can be tested anywhere.
 
 use crate::reminders::Computer;
+use crate::rows::{Part, ROWS, show};
 use crate::{LetterCase, Mode, Snippet as Row, Snippets, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -12,13 +13,11 @@ use std::time::Duration;
 use tadock_core::case::Case;
 use tadock_core::store::{Snippet, Store};
 
-/// The list shows this many, and then it scrolls.
-const ROWS: usize = 5;
 /// How long a deleted one can come back.
 const UNDO: Duration = Duration::from_secs(5);
-const FRESH: Duration = Duration::from_millis(1200);
+pub const FRESH: Duration = Duration::from_millis(1200);
 /// "Copied" shows this long. Then TaDock closes, so it can be pasted right away.
-const COPIED: Duration = Duration::from_millis(800);
+pub const COPIED: Duration = Duration::from_millis(800);
 /// "Paste" shows up a moment after the text was cleared, so a double click doesn't bring it right back.
 const PASTE_AGAIN: Duration = Duration::from_millis(400);
 
@@ -28,10 +27,7 @@ pub struct Drawer {
     store: Rc<Store>,
     computer: Rc<dyn Computer>,
     rows: Rc<VecModel<Row>>,
-    /// How many are scrolled away above the list.
-    above: Cell<usize>,
-    /// What Enter copies, counted from the first one that was found.
-    picked: Cell<Option<usize>>,
+    part: Part,
     copied: Cell<i64>,
     fresh: Cell<i64>,
     /// Deleted, but they can still come back. Each delete has its own number.
@@ -45,6 +41,15 @@ pub struct Drawer {
     cleared: RefCell<String>,
 }
 
+/// Something was copied, so TaDock closes, unless it was used for something else in the meantime.
+pub fn close(ui: &TaDock, from: Mode) -> bool {
+    let done = ui.get_mode() == from && ui.get_aside();
+    if done {
+        ui.invoke_fold();
+    }
+    done
+}
+
 impl Drawer {
     pub fn new(ui: &TaDock, store: Rc<Store>, computer: Rc<dyn Computer>) -> Rc<Drawer> {
         let drawer = Rc::new_cyclic(|me| Drawer {
@@ -53,8 +58,7 @@ impl Drawer {
             store,
             computer,
             rows: Rc::default(),
-            above: Cell::new(0),
-            picked: Cell::new(None),
+            part: Part::default(),
             copied: Cell::new(0),
             fresh: Cell::new(0),
             leaving: RefCell::default(),
@@ -121,9 +125,7 @@ impl Drawer {
     }
 
     fn search(&self) {
-        let typed = !Snippets::get(&self.ui()).get_find().trim().is_empty();
-        self.above.set(0);
-        self.picked.set(typed.then_some(0));
+        self.part.start(!Snippets::get(&self.ui()).get_find().trim().is_empty());
         self.refresh();
     }
 
@@ -134,32 +136,22 @@ impl Drawer {
         let find = find.trim();
         let Some(all) = self.saved(self.store.count_snippets("")) else { return };
         let Some(found) = self.saved(self.store.count_snippets(find)) else { return };
-        self.above.set(self.above.get().min(found.saturating_sub(ROWS)));
-        let above = self.above.get();
+        let above = self.part.above(found);
         let Some(list) = self.saved(self.store.snippets(find, above, ROWS)) else { return };
-        let picked = self.picked.get();
-        let rows: Vec<Row> = list
+        let rows = list
             .into_iter()
             .enumerate()
             .map(|(i, snippet)| Row {
                 id: snippet.id as i32,
                 name: snippet.name.as_str().into(),
                 text: snippet.text.as_str().into(),
-                picked: picked == Some(above + i),
+                picked: self.part.is_lit(i),
                 copied: self.copied.get() == snippet.id,
                 fresh: self.fresh.get() == snippet.id,
                 gone: snippet.gone,
             })
             .collect();
-        if rows.len() == self.rows.row_count() {
-            for (i, row) in rows.into_iter().enumerate() {
-                if self.rows.row_data(i).as_ref() != Some(&row) {
-                    self.rows.set_row_data(i, row);
-                }
-            }
-        } else {
-            self.rows.set_vec(rows);
-        }
+        show(&self.rows, rows);
         screen.set_all(all as i32);
         screen.set_found(found as i32);
         screen.set_above(above as i32);
@@ -178,22 +170,13 @@ impl Drawer {
     }
 
     fn scroll(&self, above: usize) {
-        if above != self.above.replace(above) {
+        if self.part.scroll(above) {
             self.refresh();
         }
     }
 
     fn arrow(&self, way: i32) {
-        let found = Snippets::get(&self.ui()).get_found();
-        if found == 0 {
-            return;
-        }
-        let next = match self.picked.get() {
-            Some(at) => (at as i32 + way).clamp(0, found - 1) as usize,
-            None => 0,
-        };
-        self.picked.set(Some(next));
-        self.above.set(self.above.get().clamp((next + 1).saturating_sub(ROWS), next));
+        self.part.arrow(way, Snippets::get(&self.ui()).get_found() as usize);
         self.refresh();
     }
 
@@ -201,18 +184,9 @@ impl Drawer {
     fn point(&self, row: i32) {
         let ui = self.ui();
         let screen = Snippets::get(&ui);
-        let found = screen.get_found() as usize;
-        let at = usize::try_from(row).map(|row| self.above.get() + row).ok().filter(|at| *at < found);
-        // After a search, one of them always stays picked.
-        if at.is_none() && !screen.get_find().trim().is_empty() || self.picked.replace(at) == at {
-            return;
-        }
-        for (i, mut row) in self.rows.iter().enumerate() {
-            let picked = at == Some(self.above.get() + i);
-            if row.picked != picked {
-                row.picked = picked;
-                self.rows.set_row_data(i, row);
-            }
+        if self.part.point(row, screen.get_found() as usize, !screen.get_find().trim().is_empty()) {
+            let rows = self.rows.iter().enumerate();
+            show(&self.rows, rows.map(|(i, row)| Row { picked: self.part.is_lit(i), ..row }).collect());
         }
     }
 
@@ -238,7 +212,7 @@ impl Drawer {
         self.refresh();
         self.done();
         self.later(COPIED, move |drawer| {
-            if drawer.copied.get() == id && !drawer.close(Mode::Snippets) {
+            if drawer.copied.get() == id && !close(&drawer.ui(), Mode::Snippets) {
                 drawer.copied.set(0);
                 drawer.refresh();
             }
@@ -249,16 +223,6 @@ impl Drawer {
     /// there, while "Copied" still shows for a moment.
     fn done(&self) {
         self.ui().set_aside(true);
-    }
-
-    /// Closes TaDock, unless it was used for something else in the meantime.
-    fn close(&self, from: Mode) -> bool {
-        let ui = self.ui();
-        let done = ui.get_mode() == from && ui.get_aside();
-        if done {
-            ui.invoke_fold();
-        }
-        done
     }
 
     fn undo_delete(&self, id: i64) {
@@ -309,8 +273,7 @@ impl Drawer {
         let Some(id) = id else { return };
         if before.id == 0 {
             screen.set_find("".into()); // the new one is on top of the whole list
-            self.above.set(0);
-            self.picked.set(None);
+            self.part.start(false);
         }
         self.fresh.set(id);
         self.later(FRESH, move |drawer| {
@@ -426,7 +389,7 @@ impl Drawer {
             screen.set_copied(true);
             self.done();
             self.later(COPIED, |drawer| {
-                drawer.close(Mode::Case);
+                close(&drawer.ui(), Mode::Case);
             });
         }
     }

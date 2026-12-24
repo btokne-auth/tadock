@@ -2,7 +2,9 @@
 //! programs, a browser and Excel-like programs, because each of them writes the same thing differently.
 
 use std::fs::read as file;
-use tadock_core::convert::{Fonts, Kind, Paper, read, to_docx, to_md, to_pdf, to_txt};
+use tadock_core::convert::{
+    Fonts, Gif, Inside, Kind, Paper, look_at_jpg, picture_to_pdf, read, to_docx, to_md, to_pdf, to_txt,
+};
 use tadock_core::snap::Piece;
 
 fn path(name: &str) -> String {
@@ -77,6 +79,38 @@ fn a_scanned_page() {
     let text = String::from_utf8(to_txt(&blocks)).unwrap();
     assert_eq!(text, "Barangay Clearance\r\n\r\nFee: PHP 50.00\r\n");
     assert_eq!(pages, [0]);
+}
+
+/// Every picture in it looks the way it shows, even though only the changes are saved.
+#[test]
+fn a_moving_picture() {
+    let bytes = file(path("moving.gif")).unwrap();
+    let mut gif = Gif::open(&bytes).unwrap_or_else(|why| panic!("{why:?}"));
+    assert_eq!(gif.count(), 4);
+    let (paper, green, black) = ([250, 248, 240, 255], [11, 122, 91, 255], [27, 28, 30, 255]);
+    for i in 0..4 {
+        let picture = gif.next_picture().unwrap();
+        assert_eq!((picture.w, picture.h), (48, 36));
+        let at = |x: usize, y: usize| <[u8; 4]>::try_from(&picture.pixels[(y * 48 + x) * 4..][..4]).unwrap();
+        for square in 0..4 {
+            let wanted = if square == i { green } else { paper };
+            assert_eq!(at(8 + square * 10, 12), wanted, "picture {i}, square {square}");
+        }
+        assert_eq!((at(4 + i * 12, 28), at(5 + i * 12, 28)), (black, paper));
+    }
+    assert!(gif.next_picture().is_none());
+}
+
+/// A photo that was taken with the phone on its side. It goes in the PDF as it is, but turned.
+#[test]
+fn a_photo() {
+    let bytes = file(path("notice.jpg")).unwrap();
+    let jpg = look_at_jpg(&bytes).unwrap();
+    assert_eq!((jpg.w, jpg.h, jpg.turned), (360, 560, 6));
+    let pdf = picture_to_pdf(Inside::Jpg(&bytes), "Notice", Paper::A4).unwrap();
+    let has = |part: &[u8]| pdf.windows(part.len()).any(|some| some == part);
+    assert!(has(&bytes) && has(b"/MediaBox[0 0 420.00 270.00]"));
+    assert!(look_at_jpg(b"\x89PNG").is_none() && look_at_jpg(&bytes[..200]).is_none());
 }
 
 #[test]

@@ -408,6 +408,77 @@ export component Note inherits Rectangle {
     More { x: parent.width - 9px; y: pad; height: shown * line; all: lines; shown: shown; above: above; }
 }
 
+// A field to find something in a long list, with Add beside it. The list shows five rows, then it scrolls.
+// The rows go in as children.
+export component Finder inherits Rectangle {
+    in property <string> hint;
+    in property <string> label;
+    in property <bool> can-add; // there's nothing to find, so Add is the green button
+    in property <int> all;
+    in property <int> found;
+    in property <int> above; // how many are scrolled away
+    in property <string> none; // what it says when nothing was found
+    in-out property <string> text <=> input.text;
+    out property <bool> on-text: input.has-hover;
+    out property <length> full-h: 62px + 40px * rows + 9px + 67px;
+    out property <length> row-w: 412px - (found > 5 ? 6px : 0px); // room for the bar
+    callback search();
+    callback enter();
+    callback arrow(int); // up is -1, down is 1
+    callback scroll(int); // to this many rows above
+    callback point(int); // the mouse is on this row, or on none of them: -1
+    callback add();
+    public function start() { input.to-end(); }
+    property <int> rows: max(1, min(5, all)); // the same while searching, so nothing jumps
+    property <length> pulled; // how far down it was scrolled
+
+    Box {
+        x: 10px; y: 10px; width: parent.width - 20px; height: 44px;
+        active: input.active;
+        input := Typing {
+            x: 11px; width: parent.width - 11px - add.width - 20px;
+            hint: root.hint;
+            label: root.label;
+            edited => { root.search(); }
+            accepted => { root.enter(); }
+            arrow(way) => { root.arrow(-way); }
+        }
+        add := Button {
+            x: parent.width - self.width - 6px; y: 6px; width: self.min-width; height: 32px;
+            radius: 8px;
+            text: "Add";
+            main: root.can-add;
+            clicked => { root.add(); }
+        }
+    }
+    list := TouchArea {
+        x: 6px; y: 62px; width: 412px; height: 40px * rows;
+        scroll-event(e) => {
+            if (found <= 5) { return reject; }
+            if (round(pulled / 40px) != above) { pulled = above * 40px; }
+            pulled = max(0px, min((found - 5) * 40px, pulled - e.delta-y));
+            root.scroll(round(pulled / 40px));
+            self.point();
+            accept
+        }
+        // The row under the mouse is also the one that Enter uses, so only one is ever lit.
+        function point() { root.point(self.has-hover ? floor(self.mouse-y / 40px) : -1); }
+        changed mouse-x => { self.point(); }
+        changed mouse-y => { self.point(); }
+        changed has-hover => { self.point(); }
+        @children
+        if found == 0: Text {
+            x: 12px; y: 0px; height: 40px; width: parent.width - 24px;
+            text: none;
+            color: Look.muted;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    More { x: parent.width - 8px; y: list.y; height: list.height; all: found; shown: 5; above: root.above; }
+}
+
 // The name on a row. A line goes through it when it was ticked or deleted.
 export component RowText inherits Text {
     in property <bool> crossed;
@@ -427,11 +498,10 @@ component Tool {
     in property <string> text;
     in property <string> icon;
     in property <bool> on;
-    in property <bool> off; // not built yet
     property <color> ink: on ? Look.accent-text : Look.text;
-    callback clicked();
-    Rectangle { border-radius: 10px; background: off ? transparent : area.pressed ? Look.chip : on || area.has-hover ? Look.button : transparent; }
-    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
+    callback clicked <=> area.clicked;
+    Rectangle { border-radius: 10px; background: area.pressed ? Look.chip : on || area.has-hover ? Look.button : transparent; }
+    area := TouchArea { }
     Icon { x: (parent.width - self.width) / 2; y: 6px; commands: icon; tint: ink; }
     Text {
         y: 31px;
@@ -446,7 +516,7 @@ component Tool {
     }
 }
 
-// The five tools along the bottom of the panel. The ones that aren't built yet are greyed out.
+// The five tools along the bottom of the panel.
 export component Tools inherits Rectangle {
     in property <int> on: -1; // the one that is open
     callback pick(int);
@@ -455,11 +525,11 @@ export component Tools inherits Rectangle {
     Rectangle {
         x: 10px; y: 7px; width: parent.width - 20px; height: 52px;
         for tool[i] in [
-            { text: "Snap", built: true, icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
-            { text: "Convert", built: true, icon: Drawings.convert },
-            { text: "Snippets", built: true, icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
-            { text: "Case", built: true, icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
-            { text: "Shelf", built: false, icon: Drawings.shelf },
+            { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
+            { text: "Convert", icon: Drawings.convert },
+            { text: "Snippets", icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
+            { text: "Case", icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
+            { text: "Shelf", icon: Drawings.shelf },
         ]: Tool {
             x: i * (parent.width + 2px) / 5;
             width: (parent.width - 8px) / 5;
@@ -467,8 +537,6 @@ export component Tools inherits Rectangle {
             text: tool.text;
             icon: tool.icon;
             on: i == root.on;
-            off: !tool.built;
-            opacity: self.off ? 0.45 : 1;
             clicked => { root.pick(i); }
         }
     }

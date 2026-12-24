@@ -11,13 +11,19 @@ mod drawer;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
+#[path = "../src/rows.rs"]
+mod rows;
+#[path = "../src/shelf.rs"]
+#[allow(dead_code)]
+mod shelf;
 
 use convert::{News, Why};
+use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::Moment;
@@ -48,6 +54,7 @@ struct Pretend {
     pins: Rc<Cell<u32>>,
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
+    pictures: Rc<RefCell<Vec<PathBuf>>>,
 }
 impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
@@ -76,8 +83,8 @@ impl reminders::Computer for Pretend {
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
     }
-    fn choose(&self) {
-        self.asked.borrow_mut().push("choose".into());
+    fn choose(&self, for_shelf: bool) {
+        self.asked.borrow_mut().push(if for_shelf { "choose for the shelf" } else { "choose" }.into());
     }
     fn has(&self, way: Way) -> bool {
         way != Way::Word || self.has_word.get()
@@ -98,6 +105,27 @@ impl reminders::Computer for Pretend {
         self.asked.borrow_mut().push(format!("{} is now {}", old.display(), new.display()));
         Ok(())
     }
+    fn open_link(&self, address: &str) {
+        self.asked.borrow_mut().push(format!("open {address}"));
+    }
+    fn copy_file(&self, path: &Path) -> bool {
+        self.asked.borrow_mut().push(format!("copy {}", path.display()));
+        true
+    }
+    fn there(&self, path: &Path) -> bool {
+        !path.to_string_lossy().contains("lost")
+    }
+    fn size(&self, _path: &Path) -> u64 {
+        300 << 20
+    }
+    fn save_snap(&self, name: &str) -> Option<PathBuf> {
+        let path = Path::new("/tadock/shelf").join(format!("{name}.png"));
+        self.pictures.borrow_mut().push(path.clone());
+        Some(path)
+    }
+    fn clean_up(&self, except: &[PathBuf]) {
+        self.pictures.borrow_mut().retain(|picture| except.contains(picture));
+    }
 }
 
 /// TaDock on a pretend laptop.
@@ -115,6 +143,8 @@ struct Laptop {
     /// What TaDock asked the computer to do with files.
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
+    /// The screenshots in TaDock's own folder.
+    pictures: Rc<RefCell<Vec<PathBuf>>>,
 }
 
 impl Laptop {
@@ -128,6 +158,7 @@ impl Laptop {
         let sounds = Rc::new(Cell::new(0));
         let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
         let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
+        let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
@@ -136,10 +167,11 @@ impl Laptop {
             pins: pins.clone(),
             asked: asked.clone(),
             has_word: has_word.clone(),
+            pictures: pictures.clone(),
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins, asked, has_word };
+        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins, asked, has_word, pictures };
         laptop.wait(100);
         laptop
     }
@@ -262,6 +294,22 @@ impl Laptop {
         };
         self.ui.global::<Snippets>().get_rows().iter().map(mark).collect()
     }
+
+    /// The things on the shelf that show, with what their rows say.
+    fn shelf(&self) -> Vec<String> {
+        let row = |row: Shelved| format!("{} | {} | {}", row.name, row.line, row.button);
+        self.ui.global::<Shelf>().get_rows().iter().map(row).collect()
+    }
+
+    /// Points at a row on the shelf, and clicks there.
+    fn click_row(&self, row: u32, x: f32) {
+        self.point(100.0, 82.0 + 40.0 * row as f32);
+        self.click(x, 82.0 + 40.0 * row as f32);
+    }
+}
+
+fn home(names: &[&str]) -> Vec<PathBuf> {
+    names.iter().map(|name| Path::new("/home/ana").join(name)).collect()
 }
 
 /// The last thing that TaDock asked the computer to do with a file.
@@ -406,6 +454,32 @@ fn converting_without_word() {
 }
 
 #[test]
+fn converting_a_picture() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    let kinds = |name: &str| {
+        l.desk.file_chosen(Some(&Path::new("/home/ana").join(name)));
+        l.wait(400);
+        let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
+        kinds.join(" ")
+    };
+    assert_eq!(kinds("photo.JPEG"), "PDF PNG GIF TXT");
+    assert_eq!(kinds("party.gif"), "PNG");
+    l.click(200.0, 76.0);
+    assert_eq!(c.get_making(), "Making pictures");
+    l.desk.converted(1, News::Made { path: "/home/ana/party frames".into(), count: 9, beside: true });
+    l.wait(1000);
+    assert_eq!(c.get_where(), "9 pictures, next to the original");
+    assert_eq!(kinds("meme.webp"), "PNG JPG PDF TXT");
+    l.click(60.0, 76.0);
+    assert_eq!(c.get_making(), "Making meme.png");
+    l.desk.converted(2, News::Failed(Why::NoPicture));
+    l.wait(1000);
+    let said = (c.get_problem(), c.get_why(), c.get_instead());
+    assert_eq!(said, ("Can’t make the PNG".into(), "Windows can’t open this picture.".into(), "".into()));
+}
+
+#[test]
 fn stopping_a_conversion() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
@@ -436,37 +510,37 @@ fn stopping_a_conversion() {
 fn dropping_a_file_on_her() {
     let l = Laptop::new();
     let zones = l.ui.global::<Dropped>();
-    let files =
-        |names: &[&str]| names.iter().map(|name| Path::new("/home/ana").join(name)).collect::<Vec<_>>();
+    let files = |names: &[&str]| Load::Files(home(names));
     let one = files(&["Report.docx"]);
     // It only passes by.
-    assert!(l.desk.files_over(&one));
+    assert!(l.desk.over(&one));
     l.wait(400);
     assert_eq!((l.ui.get_mode(), l.ui.get_takes_keys()), (Mode::Dropped, false));
-    assert!(l.desk.files_move(60.0, 50.0) && zones.get_zone() == 0);
-    assert!(l.desk.files_move(190.0, -20.0) && zones.get_zone() == 1);
-    assert!(!l.desk.files_move(320.0, 50.0) && zones.get_zone() == -1, "Keep comes with the shelf");
-    l.desk.files_left();
+    assert!(l.desk.moved(60.0, 50.0) && zones.get_zone() == 0);
+    assert!(l.desk.moved(190.0, -20.0) && zones.get_zone() == 1);
+    assert!(l.desk.moved(320.0, 50.0) && zones.get_zone() == 2);
+    assert!(!l.desk.moved(420.0, 50.0) && zones.get_zone() == -1);
+    l.desk.left();
     l.wait(1000);
     assert!(l.ui.get_small());
 
     // Let go on Convert.
-    assert!(l.desk.files_over(&one));
-    l.desk.files_dropped(&one, 60.0, 50.0);
+    assert!(l.desk.over(&one));
+    l.desk.dropped(&one, 60.0, 50.0);
     l.wait(400);
     let c = l.ui.global::<Convert>();
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Report.docx"));
     // With that screen open, the whole panel is the place to drop another one.
     let other = files(&["Budget.xlsx"]);
-    assert!(l.desk.files_over(&other) && c.get_over() && l.desk.files_move(300.0, 150.0));
-    l.desk.files_dropped(&other, 300.0, 150.0);
+    assert!(l.desk.over(&other) && c.get_over() && l.desk.moved(300.0, 150.0));
+    l.desk.dropped(&other, 300.0, 150.0);
     assert_eq!((c.get_name().as_str(), c.get_over()), ("Budget.xlsx", false));
     l.ui.invoke_fold();
     l.wait(1000);
 
     // Let go on Remind me: tomorrow at 9, or any other time.
-    assert!(l.desk.files_over(&one));
-    l.desk.files_dropped(&one, 190.0, 50.0);
+    assert!(l.desk.over(&one));
+    l.desk.dropped(&one, 190.0, 50.0);
     l.wait(400);
     let p = l.ui.global::<Picker>();
     assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Report.docx"));
@@ -479,14 +553,14 @@ fn dropping_a_file_on_her() {
     assert!(l.names().is_empty() && l.ui.get_small());
 
     // More than one, a folder, or something that TaDock doesn't know: no Convert.
-    for odd in [files(&["a.docx", "b.docx"]), files(&["song.mp3"]), vec![std::env::temp_dir()]] {
-        assert!(l.desk.files_over(&odd));
-        assert!(!l.desk.files_move(60.0, 50.0) && !zones.get_can_convert());
-        l.desk.files_dropped(&odd, 60.0, 50.0);
+    for odd in [files(&["a.docx", "b.docx"]), files(&["song.mp3"]), Load::Files(vec![std::env::temp_dir()])] {
+        assert!(l.desk.over(&odd));
+        assert!(!l.desk.moved(60.0, 50.0) && !zones.get_can_convert());
+        l.desk.dropped(&odd, 60.0, 50.0);
         l.wait(1000);
         assert!(l.ui.get_small());
     }
-    assert!(!l.desk.files_over(&[]));
+    assert!(!l.desk.over(&files(&[])));
     // A picked file that TaDock doesn't know says so.
     l.desk.file_chosen(Some(Path::new("/home/ana/song.mp3")));
     assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "Can’t convert this one"));
@@ -525,6 +599,256 @@ fn picking_a_file_while_something_is_due() {
     l.away();
     l.wait(21_000);
     assert_eq!((l.ui.get_mode(), c.get_made().as_str()), (Mode::Made, "Notes"));
+}
+
+#[test]
+fn the_shelf() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!((l.ui.get_mode(), s.get_hint().as_str()), (Mode::Shelf, "Find on your shelf"));
+    assert_eq!(s.get_none(), "Drag a file onto TaDock to keep it here");
+    l.click(380.0, 32.0); // Add
+    assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("choose for the shelf", true));
+    l.desk.files_added(&[]);
+    assert!(l.ui.get_small());
+    l.desk.files_added(&home(&["Report.pdf", "Budget.xlsx"]));
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Shelf);
+    assert_eq!(l.shelf(), ["Report.pdf | 7 days left | Keep", "Budget.xlsx | 7 days left | Keep"]);
+    assert!(s.get_rows().iter().all(|row| row.fresh));
+
+    // A click copies the file itself. The other app has the keyboard at once, and TaDock closes.
+    l.click_row(1, 100.0);
+    assert_eq!((asked(&l).as_str(), l.ui.get_takes_keys()), ("copy /home/ana/Budget.xlsx", false));
+    assert_eq!(l.shelf()[1], "Budget.xlsx | Copied | Keep");
+    l.wait(900);
+    assert!(l.ui.get_small());
+
+    // Keep, and not after all.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 385.0);
+    assert_eq!(l.shelf()[0], "Report.pdf | Stays | Kept");
+    l.click_row(0, 385.0);
+    assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
+
+    // Open, and Remove with Undo.
+    l.click_row(0, 272.0);
+    assert_eq!(
+        (asked(&l).as_str(), l.shelf()[0].as_str()),
+        ("open /home/ana/Report.pdf", "Report.pdf | Opening | Keep")
+    );
+    l.click_row(1, 325.0);
+    assert_eq!(l.shelf()[1], "Budget.xlsx | Removed | Undo");
+    assert_eq!(s.get_hint(), "Find in 1 item");
+    l.click_row(1, 385.0);
+    assert_eq!(l.shelf()[1], "Budget.xlsx | 7 days left | Keep");
+    l.click_row(1, 325.0);
+    l.wait(5100);
+    assert_eq!(l.shelf().len(), 1);
+    // The same file again is there only once.
+    l.ui.invoke_fold();
+    l.desk.files_added(&home(&["Budget.xlsx", "Report.pdf"]));
+    l.wait(400);
+    assert_eq!(l.shelf().len(), 2);
+    l.write("bud");
+    assert_eq!(l.shelf(), ["Budget.xlsx | 7 days left | Keep"]);
+    l.press(Key::Return.into());
+    assert_eq!(asked(&l), "copy /home/ana/Budget.xlsx");
+    l.wait(900);
+
+    // Its time runs, also while nobody looks.
+    l.now.set("2026-12-31 11:15".parse().unwrap());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!(l.shelf()[1], "Report.pdf | 3 hours left | Keep");
+    l.click_row(1, 385.0);
+    l.write("nope");
+    assert_eq!((l.shelf().len(), s.get_none().as_str()), (0, "Nothing called “nope”"));
+    l.ui.invoke_escaped();
+    assert_eq!((l.shelf().len(), l.ui.get_mode()), (2, Mode::Shelf));
+    l.ui.invoke_escaped();
+    l.now.set("2026-12-31 14:15".parse().unwrap());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!(l.shelf(), ["Report.pdf | Stays | Kept"]);
+    // The setting: never.
+    l.click_row(0, 385.0);
+    l.ui.global::<Settings>().invoke_set_shelf(2);
+    l.now.set("2027-12-31 14:15".parse().unwrap());
+    l.tool(4);
+    l.tool(4);
+    assert_eq!(l.shelf(), ["Report.pdf | Stays | Keep"]);
+    l.ui.global::<Settings>().invoke_set_shelf(0);
+    l.tool(4);
+    l.tool(4);
+    assert!(l.shelf().is_empty());
+}
+
+#[test]
+fn renaming_on_the_shelf() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    l.desk.files_added(&home(&["Report.pdf", "lost.docx"]));
+    l.wait(400);
+    l.click_row(0, 227.0); // the pencil
+    assert!(s.get_rows().row_data(0).unwrap().renaming);
+    assert_eq!((s.get_new_name().as_str(), s.get_new_ending().as_str()), ("Report", ".pdf"));
+    l.write("Report for Ana?");
+    l.press(Key::Return.into());
+    assert_eq!(asked(&l), "/home/ana/Report.pdf is now /home/ana/Report for Ana.pdf");
+    assert_eq!(l.shelf()[0], "Report for Ana.pdf | File renamed | Undo");
+    l.click_row(0, 385.0);
+    assert_eq!(asked(&l), "/home/ana/Report for Ana.pdf is now /home/ana/Report.pdf");
+    assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
+
+    // Windows doesn't want it: nothing changes, and the row says why.
+    l.click_row(0, 227.0);
+    l.write("taken");
+    l.press(Key::Return.into());
+    assert_eq!(l.shelf()[0], "Report.pdf | There’s already a file with that name. | Keep");
+    l.wait(4100);
+    assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
+
+    // Escape changes nothing. A click somewhere else saves it.
+    let count = l.asked.borrow().len();
+    l.click_row(0, 227.0);
+    l.write("never mind");
+    l.ui.invoke_escaped();
+    l.wait(100);
+    assert_eq!((l.ui.get_mode(), l.shelf()[0].as_str()), (Mode::Shelf, "Report.pdf | 7 days left | Keep"));
+    assert_eq!(l.asked.borrow().len(), count);
+    l.click_row(0, 227.0);
+    l.write("Final");
+    l.click(100.0, 32.0);
+    assert_eq!(asked(&l), "/home/ana/Report.pdf is now /home/ana/Final.pdf");
+
+    // A file that was deleted says so, and can only be removed.
+    assert_eq!(l.shelf()[1], "lost.docx | Not found | Keep");
+    let count = l.asked.borrow().len();
+    l.click_row(1, 100.0);
+    assert_eq!((l.asked.borrow().len(), l.ui.get_mode()), (count, Mode::Shelf));
+    l.wait(4100);
+    l.click_row(1, 325.0);
+    assert_eq!(l.shelf()[1], "lost.docx | Removed | Undo");
+}
+
+#[test]
+fn keeping_a_snap() {
+    let l = Laptop::new();
+    l.snap("Team lunch bukas 12nn sa Ayala");
+    l.click(115.0, 92.0); // Keep
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch sa Ayala | On your shelf"));
+    assert_eq!(l.pictures.borrow().len(), 1);
+    // Undo: the card is back, and the picture is gone.
+    l.ui.global::<Card>().invoke_undo();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.pictures.borrow().len()), (Mode::Snapped, 0));
+    l.click(115.0, 92.0);
+    l.away();
+    l.wait(6000);
+    assert!(l.ui.get_small());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!(l.shelf(), ["Team lunch sa Ayala | 7 days left | Keep"]);
+    l.click_row(0, 100.0);
+    assert_eq!(asked(&l), "copy /tadock/shelf/Team lunch sa Ayala.png");
+    l.wait(900);
+    // Kept ones are never removed by TaDock. When they take a lot of room, it says so.
+    l.snap("");
+    l.click(160.0, 92.0);
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!(l.shelf()[0], "Screenshot | 7 days left | Keep");
+    l.click_row(0, 385.0);
+    l.click_row(1, 385.0);
+    assert_eq!(l.ui.global::<Shelf>().get_hint(), "Kept screenshots take 600 MB");
+    // Removed for good: the picture goes to the Recycle Bin.
+    l.click_row(1, 325.0);
+    assert_eq!(l.pictures.borrow().len(), 2);
+    l.ui.invoke_fold();
+    assert_eq!(*l.pictures.borrow(), [Path::new("/tadock/shelf/Screenshot.png")]);
+}
+
+#[test]
+fn dropping_links_and_text() {
+    let l = Laptop::new();
+    let zones = l.ui.global::<Dropped>();
+    let link = Load::Link { address: "https://www.example.com/team/call/".into(), name: String::new() };
+    assert!(l.desk.over(&link) && !zones.get_can_convert());
+    assert!(!l.desk.moved(60.0, 50.0));
+    l.desk.dropped(&link, 320.0, 50.0);
+    assert_eq!(l.said(), "example.com/team/call | On your shelf");
+    l.ui.global::<Card>().invoke_undo();
+    l.wait(400);
+    assert!(l.desk.over(&link));
+    l.desk.dropped(&link, 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    // A text that says when: the reminder is almost ready.
+    let text = Load::Text("Meeting bukas 3pm sa Zoom".into());
+    assert!(l.desk.over(&text));
+    l.desk.dropped(&text, 190.0, 50.0);
+    l.wait(400);
+    let p = l.ui.global::<Picker>();
+    assert_eq!((p.get_name().as_str(), p.get_when().as_str()), ("Meeting sa Zoom", "Tomorrow, 3:00 PM"));
+    l.ui.invoke_escaped();
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    let long = Load::Text("Good day!\n\nHere are the notes\nfrom the meeting.".into());
+    assert!(l.desk.over(&long));
+    l.desk.dropped(&long, 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    let names = ["Good day! Here are the notes from the meeting.", "example.com/team/call"];
+    assert_eq!(l.shelf(), names.map(|name| format!("{name} | 7 days left | Keep")));
+    // A text has nothing to open. A link opens in the browser, and its name is only a label.
+    let rows = l.ui.global::<Shelf>().get_rows();
+    assert_eq!(rows.iter().map(|row| row.opens).collect::<Vec<_>>(), [false, true]);
+    l.click_row(1, 272.0);
+    assert_eq!(asked(&l), "open https://www.example.com/team/call/");
+    l.wait(1700);
+    l.click_row(1, 227.0);
+    l.write("Team call");
+    l.press(Key::Return.into());
+    assert_eq!(l.shelf()[1], "Team call | Renamed | Undo");
+    l.click_row(1, 100.0);
+    assert_eq!(*l.copied.borrow(), "https://www.example.com/team/call/");
+}
+
+#[test]
+fn five_hundred_things_on_the_shelf() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let names: Vec<String> = (0..500).map(|n| format!("File {n}.pdf")).collect();
+    l.desk.files_added(&home(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    l.wait(400);
+    assert_eq!((l.shelf().len(), s.get_hint().as_str()), (5, "Find in 500 items"));
+    for _ in 0..7 {
+        l.press(Key::DownArrow.into());
+    }
+    let lit = |l: &Laptop| {
+        l.ui.global::<Shelf>().get_rows().iter().find(|row| row.picked).map(|row| row.name.to_string())
+    };
+    assert_eq!((s.get_above(), lit(&l).as_deref()), (2, Some("File 6.pdf")));
+    l.write("499");
+    assert_eq!((l.shelf().len(), lit(&l).as_deref()), (1, Some("File 499.pdf")));
+    l.press(Key::Return.into());
+    assert_eq!(asked(&l), "copy /home/ana/File 499.pdf");
 }
 
 #[test]
@@ -1199,7 +1523,7 @@ fn a_snap_without_a_time_asks_for_one() {
     l.snap("");
     assert_eq!(l.found(), "Screenshot | No text in this one");
     assert!(!snap.get_has_text());
-    l.click(200.0, 122.0 - 30.0); // there's no Copy text, so Remind me is wider
+    l.click(230.0, 122.0 - 30.0); // there's no Copy text, so Remind me is wider
     assert_eq!((l.ui.get_mode(), picker.get_name().as_str()), (Mode::Edit, "Screenshot"));
 }
 

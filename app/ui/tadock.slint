@@ -5,22 +5,23 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
-import { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Picker, Reminders, Settings, Snap, Snippet, Snippets } from "data.slint";
+import { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Picker, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets } from "data.slint";
 import { ListScreen } from "list.slint";
 import { EditScreen } from "edit.slint";
 import { CaseScreen, SnippetScreen, SnippetsScreen } from "drawer.slint";
+import { ShelfScreen } from "shelf.slint";
 import { ConvertScreen, DropCard, MadeCard, MakingCard, ProblemCard } from "convert.slint";
 import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
 import { Pinned } from "pin.slint";
 
-export { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Look, Picker, Pinned, Reminders, Settings, Snap, Snippet, Snippets }
+export { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Look, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets }
 
 // nap: only the cat. rest: the pill. open, edit, settings, snippets, snippet (adding or changing one),
-// case and convert take the keyboard.
+// case, convert and shelf take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
 // dropped: a file is over her. making, made and problem: a new file is on its way, is there, or isn't.
-export enum Mode { nap, rest, open, edit, settings, snippets, snippet, case, convert, due, missed, said, aim, snapped, dropped, making, made, problem }
+export enum Mode { nap, rest, open, edit, settings, snippets, snippet, case, convert, shelf, due, missed, said, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -61,16 +62,16 @@ export component TaDock inherits Window {
     // while the text for a new snippet is copied from there, or while a file is dragged from there.
     in-out property <bool> aside;
     out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.edit || mode == Mode.settings
-        || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert
+        || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf
         || (mode == Mode.made && Convert.renaming));
     // These stay open next to other windows.
     out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert;
-    property <bool> with-tools: mode == Mode.open || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert;
+    property <bool> with-tools: mode == Mode.open || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     out property <bool> on-cat: cat-area.has-hover;
     out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.edit && edit.on-text)
         || (mode == Mode.snippets && snippets.on-text) || (mode == Mode.snippet && snippet.on-text)
-        || (mode == Mode.case && case.on-text) || (mode == Mode.made && made.on-text);
+        || (mode == Mode.case && case.on-text) || (mode == Mode.made && made.on-text) || (mode == Mode.shelf && shelf.on-text);
     out property <bool> on-link: aim.on-link;
     out property <length> goal-w: goal.w;
     out property <length> goal-top: goal.top;
@@ -113,11 +114,16 @@ export component TaDock inherits Window {
         snippet.start(with-name);
     }
     public function open-convert() { root.go(Mode.convert); }
+    public function open-shelf() {
+        root.go(Mode.shelf);
+        shelf.start();
+    }
     // The buttons along the bottom. The one that is open goes back to the list.
     function use(tool: int) {
         if (tool == 0) {
             Snap.start();
-        } else if ((tool == 1 && mode == Mode.convert) || (tool == 2 && mode == Mode.snippets) || (tool == 3 && mode == Mode.case)) {
+        } else if ((tool == 1 && mode == Mode.convert) || (tool == 2 && mode == Mode.snippets)
+            || (tool == 3 && mode == Mode.case) || (tool == 4 && mode == Mode.shelf)) {
             root.open-list();
         } else if (tool == 1) {
             Convert.begin();
@@ -129,6 +135,9 @@ export component TaDock inherits Window {
             LetterCase.begin();
             root.go(Mode.case);
             case.start();
+        } else {
+            Shelf.begin();
+            root.open-shelf();
         }
     }
     public function start-edit(with-name: bool) {
@@ -157,6 +166,7 @@ export component TaDock inherits Window {
         : mode == Mode.snippet ? { w: 424px, h: snippet.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.case ? { w: 424px, h: case.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.convert ? { w: 424px, h: 172px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.shelf ? { w: 424px, h: shelf.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.dropped ? { w: 384px, h: 124px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
         : mode == Mode.making ? { w: 324px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.made ? { w: 364px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -170,7 +180,7 @@ export component TaDock inherits Window {
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
     property <bool> stays: near || menu || sliding || Reminders.peek;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
-    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || copied ? Mood.happy
+    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.shelf || copied ? Mood.happy
         : mode == Mode.dropped || (mode == Mode.convert && Convert.over) ? Mood.curious
         : mode == Mode.problem ? Mood.worried
         : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
@@ -332,12 +342,17 @@ export component TaDock inherits Window {
                 x: 0px; y: 0px; width: 424px; height: 172px;
                 ConvertScreen { }
             }
+            Screen {
+                on: mode == Mode.shelf;
+                x: 0px; y: 0px; width: 424px; height: shelf.full-h;
+                shelf := ShelfScreen { }
+            }
             // They stay at the bottom edge while the panel grows and shrinks.
             Screen {
                 on: with-tools;
                 x: 0px; y: h - 67px; width: 424px; height: 67px;
                 Tools {
-                    on: mode == Mode.convert ? 1 : mode == Mode.snippets ? 2 : mode == Mode.case ? 3 : -1;
+                    on: mode == Mode.convert ? 1 : mode == Mode.snippets ? 2 : mode == Mode.case ? 3 : mode == Mode.shelf ? 4 : -1;
                     pick(tool) => { root.use(tool); }
                 }
             }

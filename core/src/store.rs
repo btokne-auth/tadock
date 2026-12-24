@@ -1,4 +1,4 @@
-//! Keeps reminders, the ones already finished, and snippets in one file on the laptop.
+//! Keeps reminders, the ones already finished, snippets, and what is on the shelf in one file on the laptop.
 
 use crate::clock::{Day, Moment};
 use crate::reading::past_day;
@@ -93,6 +93,47 @@ pub struct Snippet {
     pub gone: bool,
 }
 
+/// What kind of thing is on the shelf.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum What {
+    /// A file or a folder. Only where it is gets saved, so the shelf never holds the file itself.
+    File,
+    /// A web address.
+    Link,
+    Text,
+    /// A screenshot that is only here, in TaDock's own folder.
+    Picture,
+}
+
+impl What {
+    const WORDS: [(What, &'static str); 4] =
+        [(What::File, "file"), (What::Link, "link"), (What::Text, "text"), (What::Picture, "picture")];
+
+    fn word(self) -> &'static str {
+        What::WORDS.iter().find(|(what, _)| *what == self).map_or("file", |(_, word)| word)
+    }
+
+    fn from_word(word: &str) -> What {
+        What::WORDS.iter().find(|(_, other)| *other == word).map_or(What::File, |(what, _)| *what)
+    }
+}
+
+/// Something on the shelf.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Shelved {
+    pub id: i64,
+    pub what: What,
+    pub name: String,
+    /// Where the file is, the web address, or the text itself.
+    pub value: String,
+    /// Since when its time is counted.
+    pub since: Moment,
+    /// It never clears by itself.
+    pub kept: bool,
+    /// Just taken off, but it can still come back.
+    pub gone: bool,
+}
+
 /// How opening the file went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Opened {
@@ -150,10 +191,22 @@ const STEPS: &[&str] = &[
         gone INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 ",
+    "
+    CREATE TABLE shelf (
+        id    INTEGER PRIMARY KEY AUTOINCREMENT,
+        what  TEXT NOT NULL,
+        name  TEXT NOT NULL,
+        value TEXT NOT NULL,
+        since TEXT NOT NULL,
+        kept  INTEGER NOT NULL DEFAULT 0,
+        gone  INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+",
 ];
 
 const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
 const FINISHED: &str = "id, name, note, due, at";
+const SHELVED: &str = "id, what, name, value, since, kept, gone";
 /// How much of a snippet's text a list needs.
 const GLIMPSE: usize = 120;
 /// The most letters in a name that is made from the text.
@@ -214,7 +267,9 @@ impl Store {
             db.execute_batch(&format!("BEGIN; {step} PRAGMA user_version = {}; COMMIT;", n + 1))?;
         }
         // Things removed just before TaDock closed, when there was no more time to undo them.
-        db.execute_batch("DELETE FROM finished WHERE gone = 1; DELETE FROM snippets WHERE gone = 1;")?;
+        for table in ["finished", "snippets", "shelf"] {
+            db.execute(&format!("DELETE FROM {table} WHERE gone = 1"), [])?;
+        }
         Ok(Store { db })
     }
 
@@ -505,6 +560,98 @@ impl Store {
         Ok(())
     }
 
+    // The shelf.
+
+    /// Puts something on top of the shelf. If the same thing is there already, that one moves up, with
+    /// its name, and stays kept. Gives back its number and how it was before, for Undo.
+    pub fn shelve(&self, what: What, name: &str, value: &str, now: Moment) -> Result<(i64, Option<Shelved>)> {
+        self.together(|| {
+            // Windows doesn't look at capitals in the name of a file.
+            let same = "WHERE what = ?1 AND value = ?2 COLLATE NOCASE";
+            let before = self
+                .shelf_rows(same, [what.word(), value])?
+                .into_iter()
+                .find(|old| matches!(what, What::File | What::Picture) || old.value == value);
+            if let Some(old) = &before {
+                self.db.execute("DELETE FROM shelf WHERE id = ?1", [old.id])?;
+            }
+            let name = before.as_ref().map_or(name, |old| old.name.as_str());
+            let kept = before.as_ref().is_some_and(|old| old.kept);
+            self.db.execute(
+                "INSERT INTO shelf (what, name, value, since, kept) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![what.word(), name, value, now.to_string(), kept],
+            )?;
+            Ok((self.db.last_insert_rowid(), before))
+        })
+    }
+
+    /// Undo for `shelve`: it's off the shelf, or back where it was.
+    pub fn unshelve(&self, id: i64, before: Option<&Shelved>) -> Result<()> {
+        self.together(|| {
+            self.db.execute("DELETE FROM shelf WHERE id = ?1", [id])?;
+            if let Some(old) = before {
+                self.db.execute(
+                    &format!("INSERT INTO shelf ({SHELVED}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)"),
+                    params![old.id, old.what.word(), old.name, old.value, old.since.to_string(), old.kept],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The newest first. A search looks in the names, and in the text of links and texts.
+    pub fn shelf(&self, find: &str, skip: usize, most: usize) -> Result<Vec<Shelved>> {
+        let (matches, values) = shelf_with(find);
+        let rest = format!("WHERE {matches} ORDER BY id DESC LIMIT {most} OFFSET {skip}");
+        self.shelf_rows(&rest, params_from_iter(values))
+    }
+
+    /// The ones that were just taken off count too, because they still show.
+    pub fn count_shelf(&self, find: &str) -> Result<usize> {
+        let (matches, values) = shelf_with(find);
+        let sql = format!("SELECT count(*) FROM shelf WHERE {matches}");
+        self.db.query_row(&sql, params_from_iter(values), |r| r.get::<_, u32>(0)).map(|n| n as usize)
+    }
+
+    pub fn on_shelf(&self, id: i64) -> Result<Option<Shelved>> {
+        Ok(self.shelf_rows("WHERE id = ?1", [id])?.pop())
+    }
+
+    /// Every screenshot that is only on the shelf.
+    pub fn pictures(&self) -> Result<Vec<Shelved>> {
+        self.shelf_rows("WHERE what = ?1", [What::Picture.word()])
+    }
+
+    /// Keeps it for good, or lets its time start again.
+    pub fn keep(&self, id: i64, kept: bool, now: Moment) -> Result<()> {
+        let sql = "UPDATE shelf SET kept = ?2, since = ?3 WHERE id = ?1";
+        self.db.execute(sql, params![id, kept, now.to_string()])?;
+        Ok(())
+    }
+
+    pub fn rename_shelved(&self, id: i64, name: &str, value: &str) -> Result<()> {
+        let sql = "UPDATE shelf SET name = ?2, value = ?3 WHERE id = ?1";
+        self.db.execute(sql, params![id, name, value])?;
+        Ok(())
+    }
+
+    /// Takes it off, or brings it back. Call `forget_shelved` when there's no more time to undo it.
+    pub fn take_off(&self, id: i64, gone: bool) -> Result<()> {
+        self.db.execute("UPDATE shelf SET gone = ?2 WHERE id = ?1", params![id, gone])?;
+        Ok(())
+    }
+
+    pub fn forget_shelved(&self, id: i64) -> Result<()> {
+        self.db.execute("DELETE FROM shelf WHERE id = ?1 AND gone = 1", [id])?;
+        Ok(())
+    }
+
+    /// Clears what was put there before this moment and isn't kept. True if there was something.
+    pub fn clear_shelf(&self, before: Moment) -> Result<bool> {
+        let sql = "DELETE FROM shelf WHERE kept = 0 AND since <= ?1";
+        Ok(self.db.execute(sql, [before.to_string()])? > 0)
+    }
+
     // Settings.
 
     pub fn setting(&self, name: &str) -> Result<Option<String>> {
@@ -529,6 +676,22 @@ impl Store {
     fn reminders(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Reminder>> {
         let mut ask = self.db.prepare(&format!("SELECT {REMINDER} FROM reminders {rest}"))?;
         ask.query_map(values, reminder)?.collect()
+    }
+
+    fn shelf_rows(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Shelved>> {
+        let mut ask = self.db.prepare(&format!("SELECT {SHELVED} FROM shelf {rest}"))?;
+        ask.query_map(values, |r| {
+            Ok(Shelved {
+                id: r.get(0)?,
+                what: What::from_word(&r.get::<_, String>(1)?),
+                name: r.get(2)?,
+                value: r.get(3)?,
+                since: needed(moment(r, 4)?)?,
+                kept: r.get(5)?,
+                gone: r.get(6)?,
+            })
+        })?
+        .collect()
     }
 
     fn history(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Finished>> {
@@ -560,12 +723,22 @@ fn safe(find: &str) -> String {
     find.chars().flat_map(|c| if "%_\\".contains(c) { vec!['\\', c] } else { vec![c] }).collect()
 }
 
-/// The part of a search that finds snippets with every word in them, and those words.
-fn snippets_with(find: &str) -> (String, Vec<String>) {
+/// The part of a search that finds the rows with every word in them, and those words.
+fn every_word(find: &str, test: impl Fn(usize) -> String) -> (String, Vec<String>) {
     let words: Vec<String> = find.split_whitespace().map(|word| format!("%{}%", safe(word))).collect();
-    let test = |n: usize| format!(r"(name LIKE ?{n} ESCAPE '\' OR text LIKE ?{n} ESCAPE '\')");
     let tests: Vec<String> = (1..=words.len()).map(test).collect();
     (if words.is_empty() { "1".into() } else { tests.join(" AND ") }, words)
+}
+
+fn snippets_with(find: &str) -> (String, Vec<String>) {
+    every_word(find, |n| format!(r"(name LIKE ?{n} ESCAPE '\' OR text LIKE ?{n} ESCAPE '\')"))
+}
+
+/// Not in the place of a file, or "report" would find everything in a folder with that name.
+fn shelf_with(find: &str) -> (String, Vec<String>) {
+    every_word(find, |n| {
+        format!(r"(name LIKE ?{n} ESCAPE '\' OR what IN ('link', 'text') AND value LIKE ?{n} ESCAPE '\')")
+    })
 }
 
 /// The name, or the first words of the text.

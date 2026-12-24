@@ -120,6 +120,7 @@ export global Snap {
     callback start();
     callback cancel();
     callback pin(); // the picture stays on the screen
+    callback keep(); // it goes on the shelf
     callback remind();
     callback edit();
     callback copy();
@@ -169,6 +170,49 @@ export global Snippets {
     callback back();
 }
 
+// One row on the shelf.
+export struct Shelved {
+    id: int,
+    name: string,
+    line: string, // "7 days left", "Stays" or "Copied"
+    good: bool, // that line is green
+    button: string, // "Keep", "Kept" or "Undo"
+    kept: bool,
+    gone: bool, // just removed
+    quiet: bool, // the line says something new, so the mouse doesn't change it into buttons
+    opens: bool,
+    renaming: bool,
+    picked: bool, // what Enter copies
+    fresh: bool, // just added
+}
+
+// Files, links, text and screenshots to copy again later.
+export global Shelf {
+    in property <[Shelved]> rows; // only the ones that show
+    in property <int> all;
+    in property <int> found;
+    in property <int> above; // how many are scrolled away
+    in property <string> hint; // "Find in 6 items"
+    in property <string> none; // "Drag a file onto TaDock to keep it here"
+    in property <bool> copied;
+    in-out property <string> find;
+    in-out property <string> new-name;
+    in property <string> new-ending; // ".docx" can't be changed
+    callback begin();
+    callback search();
+    callback enter();
+    callback arrow(int); // up is -1, down is 1
+    callback scroll(int); // to this many rows above
+    callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
+    callback copy(int);
+    callback open(int);
+    callback remove(int);
+    callback keep(int); // the green button, whatever it says
+    callback start-rename(int);
+    callback rename(int);
+    callback add();
+}
+
 // Changes the case of letters. The text stays until the user clears it.
 export global LetterCase {
     in-out property <string> text;
@@ -190,7 +234,7 @@ export global Convert {
     in property <int> best; // the green one
     in property <bool> busy; // another file is still being made
     in property <bool> over; // a file is over this screen
-    in property <string> kinds-line; // "Word, Excel, PDF, text"
+    in property <string> kinds-line; // "Word, Excel, PDF, images, text"
     callback begin();
     callback choose(); // the Windows file picker
     callback pick(int);
@@ -214,21 +258,22 @@ export global Convert {
     callback close();
 }
 
-// A file is being dragged over her.
+// A file, a link or text is being dragged over her.
 export global Dropped {
     in property <int> zone: -1; // 0: Convert, 1: Remind me, 2: Keep
     in property <bool> can-convert;
-    in property <bool> can-keep;
 }
 
 export global Settings {
     in property <bool> start: true;
     in property <bool> sound: true;
     in property <int> look; // 0: like Windows, 1: light, 2: dark
+    in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <string> shortcut: "Ctrl + Alt + Q";
     in property <string> snap-shortcut: "Ctrl + Alt + W";
     in property <string> version;
     callback set-start(bool);
     callback set-sound(bool);
     callback set-look(int);
+    callback set-shelf(int);
 }

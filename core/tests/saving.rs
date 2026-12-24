@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use tadock_core::store::{Draft, Opened, Store};
+use tadock_core::store::{Draft, Opened, Store, What};
 use tadock_core::{Moment, Repeat, read};
 
 fn at(text: &str) -> Moment {
@@ -335,12 +335,13 @@ fn a_file_from_before_snippets_still_opens() {
     let (store, _) = Store::open(&folder).unwrap();
     add(&store, "pasa report bukas 3pm");
     drop(store);
-    let older = "DROP TABLE snippets; PRAGMA user_version = 1";
+    let older = "DROP TABLE snippets; DROP TABLE shelf; PRAGMA user_version = 1";
     rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
     let (store, opened) = Store::open(&folder).unwrap();
     assert_eq!((opened, names(&store).len()), (Opened::Fine, 1));
     store.add_snippet("Email", "maya@example.com").unwrap();
-    assert_eq!(store.count_snippets("").unwrap(), 1);
+    store.shelve(What::File, "Report.docx", r"C:\Report.docx", now()).unwrap();
+    assert_eq!((store.count_snippets("").unwrap(), store.count_shelf("").unwrap()), (1, 1));
     clean(folder, store);
 }
 
@@ -485,4 +486,91 @@ fn a_thousand_snippets_stay_quick() {
     let asked = start.elapsed();
     println!("1,000 snippets, three questions answered in {asked:?}");
     assert!(asked.as_millis() < 300);
+}
+
+fn shelf(store: &Store, find: &str) -> Vec<String> {
+    store.shelf(find, 0, 50).unwrap().into_iter().map(|on| on.name).collect()
+}
+
+#[test]
+fn the_shelf() {
+    let store = Store::in_memory().unwrap();
+    let put = |what, name, value, when| store.shelve(what, name, value, at(when)).unwrap();
+    let (report, before) = put(What::File, "Report.docx", r"C:\Work\Report.docx", "2026-12-20 09:00");
+    assert_eq!(before, None);
+    let (link, _) = put(What::Link, "Team call", "https://meet.example.com/abc", "2026-12-21 09:00");
+    put(What::Text, "Good day! I'm following…", "Good day! I'm following up on this.", "2026-12-22 09:00");
+    let (shot, _) = put(What::Picture, "Screenshot", r"C:\TaDock\shelf\Screenshot.png", "2026-12-23 09:00");
+    assert_eq!(shelf(&store, ""), ["Screenshot", "Good day! I'm following…", "Team call", "Report.docx"]);
+    assert_eq!(store.shelf("", 1, 2).unwrap().len(), 2);
+
+    // Finds by name, and by what is in links and texts. Not by the folder a file is in.
+    assert_eq!(shelf(&store, "example call"), ["Team call"]);
+    assert_eq!(shelf(&store, "UP ON"), ["Good day! I'm following…"]);
+    assert_eq!((shelf(&store, "work").len(), store.count_shelf("report").unwrap()), (0, 1));
+
+    // The same file again moves up. Undo puts it back where it was.
+    store.keep(report, true, now()).unwrap();
+    store.rename_shelved(report, "Final.docx", r"C:\Work\Final.docx").unwrap();
+    let (again, before) = put(What::File, "FINAL.docx", r"c:\work\FINAL.docx", "2026-12-24 09:00");
+    assert_eq!(shelf(&store, "")[0], "Final.docx");
+    assert_eq!((store.count_shelf("").unwrap(), before.as_ref().unwrap().id), (4, report));
+    assert!(store.on_shelf(again).unwrap().unwrap().kept);
+    store.unshelve(again, before.as_ref()).unwrap();
+    assert_eq!(shelf(&store, "")[3], "Final.docx");
+    assert_eq!(store.on_shelf(report).unwrap(), before);
+    // Two links are only the same if every letter is.
+    put(What::Link, "Other call", "https://meet.example.com/ABC", "2026-12-24 09:00");
+    assert_eq!(shelf(&store, "call"), ["Other call", "Team call"]);
+
+    // Off the shelf, with a moment to undo it.
+    store.take_off(link, true).unwrap();
+    assert!(store.on_shelf(link).unwrap().unwrap().gone);
+    store.forget_shelved(shot).unwrap(); // only the ones that were taken off
+    store.take_off(link, false).unwrap();
+    store.forget_shelved(link).unwrap();
+    assert_eq!(store.count_shelf("").unwrap(), 5);
+    store.take_off(link, true).unwrap();
+    store.forget_shelved(link).unwrap();
+    assert_eq!(store.count_shelf("").unwrap(), 4);
+
+    // Clearing leaves the kept one alone.
+    assert!(!store.clear_shelf(at("2026-12-19 09:00")).unwrap());
+    assert!(store.clear_shelf(at("2026-12-23 08:59")).unwrap());
+    assert_eq!(shelf(&store, ""), ["Other call", "Screenshot", "Final.docx"]);
+    assert_eq!(store.pictures().unwrap()[0].value, r"C:\TaDock\shelf\Screenshot.png");
+    // Not kept anymore: its time starts again now.
+    store.keep(report, false, now()).unwrap();
+    assert_eq!(store.on_shelf(report).unwrap().unwrap().since, now());
+}
+
+#[test]
+fn five_hundred_things_on_the_shelf_stay_quick() {
+    let store = Store::in_memory().unwrap();
+    for n in 0..500 {
+        let place = format!(r"C:\Users\Ana\Documents\Work\Report {n}.docx");
+        store.shelve(What::File, &format!("Report {n}.docx"), &place, now()).unwrap();
+    }
+    let start = std::time::Instant::now();
+    assert_eq!(store.shelf("report 49", 0, 5).unwrap().len(), 5);
+    assert_eq!(store.count_shelf("").unwrap(), 500);
+    let took = start.elapsed();
+    println!("found in {took:?}");
+    assert!(took.as_millis() < 100);
+}
+
+#[test]
+fn time_left() {
+    for (minutes, wanted) in [
+        (7 * 1440, "7 days left"),
+        (6 * 1440 + 1, "7 days left"),
+        (6 * 1440, "6 days left"),
+        (1440, "1 day left"),
+        (1439, "24 hours left"),
+        (61, "2 hours left"),
+        (60, "1 hour left"),
+        (-3, "1 hour left"),
+    ] {
+        assert_eq!(tadock_core::say::left(minutes), wanted);
+    }
 }

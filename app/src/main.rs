@@ -23,6 +23,8 @@ mod office;
 #[cfg(windows)]
 mod pages;
 #[cfg(windows)]
+mod photos;
+#[cfg(windows)]
 mod picture;
 #[cfg(windows)]
 mod pin;
@@ -30,6 +32,10 @@ mod pin;
 mod reader;
 #[cfg(windows)]
 mod reminders;
+#[cfg(windows)]
+mod rows;
+#[cfg(windows)]
+mod shelf;
 #[cfg(windows)]
 mod window;
 #[cfg(windows)]
@@ -43,6 +49,7 @@ fn main() {
         workshop::CONVERT => workshop::serve(),
         workshop::CHOOSE => workshop::serve_choose(),
         workshop::OPEN => workshop::serve_open(),
+        workshop::RECYCLE => workshop::serve_recycle(),
         _ => window::run(),
     }
 }
