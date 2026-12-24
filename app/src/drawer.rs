@@ -4,7 +4,7 @@
 
 use crate::reminders::Computer;
 use crate::rows::{Part, ROWS, show};
-use crate::{LetterCase, Mode, Snippet as Row, Snippets, TaDock};
+use crate::{LetterCase, Mode, Settings, Snippet as Row, Snippets, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
@@ -250,6 +250,27 @@ impl Drawer {
         self.show(Snippet { id: 0, name, text: String::new(), gone: false });
     }
 
+    /// A new one that has its text already, from the shelf or dropped on her.
+    pub fn add_text(&self, name: &str, text: &str) {
+        let ui = self.ui();
+        let screen = Snippets::get(&ui);
+        // One that was still being typed isn't lost.
+        if screen.get_unfinished() && !screen.get_text().trim().is_empty() {
+            let id = self.adding.borrow().as_ref().map_or(0, |before| before.id);
+            let (name, text) = (screen.get_name(), screen.get_text());
+            match id {
+                0 => _ = self.saved(self.store.add_snippet(&name, &text)),
+                id => _ = self.saved(self.store.change_snippet(id, &name, &text)),
+            }
+        }
+        screen.set_unfinished(false);
+        screen.set_find("".into());
+        let text = text.trim_matches('\n').into();
+        self.show(Snippet { id: 0, name: name.into(), text, gone: false });
+        // Nothing of it is saved yet, so it also comes back if she's closed now.
+        self.adding.replace(Some(Snippet { id: 0, name: String::new(), text: String::new(), gone: false }));
+    }
+
     fn change(&self, id: i64) {
         match self.saved(self.store.snippet(id)) {
             Some(Some(snippet)) => self.show(snippet),
@@ -312,13 +333,21 @@ impl Drawer {
 
     // Letter case
 
-    /// The text stays until the user clears it. An empty field starts with what was copied last.
+    /// Settings can make a case copy the text as soon as it's picked.
+    fn copies_at_once(&self) -> bool {
+        Settings::get(&self.ui()).get_case_copies()
+    }
+
+    /// The text stays until the user clears it. An empty field starts with what was copied last. If
+    /// picking a case copies it, then it's all about speed, and it always starts with that.
     fn begin_case(&self) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
         screen.set_copied(false);
         let copied = self.clipboard();
-        if screen.get_text().is_empty() && copied != *self.cleared.borrow() {
+        // Not what TaDock copied itself. Then the text before is still there, for another case.
+        let new = self.copies_at_once() && !copied.is_empty() && copied != screen.get_text().as_str();
+        if (screen.get_text().is_empty() || new) && copied != *self.cleared.borrow() {
             screen.set_text(copied.as_str().into());
             self.start_over();
         }
@@ -365,7 +394,8 @@ impl Drawer {
         self.start_over();
     }
 
-    /// Changes the text. The same one again brings back how it was. Only the Copy button copies it.
+    /// Changes the text. The same one again brings back how it was. Only the Copy button copies it, unless
+    /// the user wants it right away.
     fn pick_case(&self, i: i32) {
         let ui = self.ui();
         let screen = LetterCase::get(&ui);
@@ -378,7 +408,13 @@ impl Drawer {
         self.original.replace(Some(original));
         screen.set_picked(if again { -1 } else { i });
         screen.set_text(text.as_str().into());
-        screen.set_copied(false);
+        let copied = self.copies_at_once() && self.computer.copy(&text);
+        screen.set_copied(copied);
+        if copied {
+            // The app from before has the keyboard, but she stays for as long as the mouse is on her, so
+            // another case can still be picked.
+            self.done();
+        }
     }
 
     fn copy_case(&self) {

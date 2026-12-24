@@ -1,6 +1,6 @@
 // The shelf: files, links, text and screenshots to copy again later.
 import { Look } from "look.slint";
-import { Box, Button, Drawings, Finder, IconButton, RowText, Typing } from "parts.slint";
+import { Box, Button, Drawings, FileName, Finder, IconButton, Line, Note, Typing } from "parts.slint";
 import { Shelf, Shelved } from "data.slint";
 
 // Plain text that is also a button, for what a row can do.
@@ -20,6 +20,8 @@ component ShelfRow inherits Rectangle {
     in property <Shelved> item;
     property <bool> hot: item.picked && !item.gone;
     property <bool> busy: item.quiet || item.renaming;
+    property <length> right: self.width - (item.button == "" ? 4px : 62px); // where the green button starts
+    property <length> tools-x: right - 145px - (item.words ? 73px : 0px);
     callback done(); // the new name was typed
     height: 40px;
     Rectangle {
@@ -28,12 +30,11 @@ component ShelfRow inherits Rectangle {
         animate background { duration: item.fresh ? 0ms : Look.quick; }
     }
     TouchArea { clicked => { if (!item.gone && !item.renaming) { Shelf.copy(item.id); } } }
-    if !item.renaming: RowText {
-        x: 12px; width: min(parent.width - 225px, line.x - 22px);
+    if !item.renaming: FileName {
+        x: 12px; width: (hot && !busy ? tools-x : line.x) - 22px;
         text: item.name;
+        whole: item.file;
         crossed: item.gone;
-        font-size: 15px;
-        font-weight: 500;
     }
     if item.renaming: Box {
         x: 12px; y: 3px; width: parent.width - 170px; height: 34px;
@@ -55,7 +56,7 @@ component ShelfRow inherits Rectangle {
         ending := Text { x: parent.width - self.width - 10px; text: Shelf.new-ending; color: Look.muted; font-size: 15px; vertical-alignment: center; }
     }
     line := Text {
-        x: parent.width - self.width - 68px;
+        x: right - self.width - 6px;
         visible: !hot || busy;
         text: item.line;
         color: item.good ? Look.accent-text : Look.muted;
@@ -64,12 +65,13 @@ component ShelfRow inherits Rectangle {
         vertical-alignment: center;
     }
     if hot && !busy: Rectangle {
-        IconButton { x: parent.width - 207px; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; clicked => { Shelf.start-rename(item.id); } }
-        if item.opens: Small { x: remove.x - self.width; text: "Open"; clicked => { Shelf.open(item.id); } }
-        remove := Small { x: parent.width - self.width - 62px; text: "Remove"; clicked => { Shelf.remove(item.id); } }
+        IconButton { x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; clicked => { Shelf.start-rename(item.id); } }
+        if item.words: Small { x: open.x - self.width; text: "Copy text"; clicked => { Shelf.copy-words(item.id); } }
+        open := Small { x: remove.x - self.width; visible: item.opens; text: "Open"; clicked => { Shelf.open(item.id); } }
+        remove := Small { x: right - self.width; text: "Remove"; clicked => { Shelf.remove(item.id); } }
     }
     Rectangle { x: parent.width - 62px; y: 5px; width: 58px; height: 30px; border-radius: 8px; background: item.kept ? Look.chip : transparent; }
-    Button {
+    if item.button != "": Button {
         x: parent.width - 62px; y: 5px; width: 58px; height: 30px;
         radius: 8px;
         pad: 6px;
@@ -105,5 +107,35 @@ export component ShelfScreen inherits Rectangle {
             item: item;
             done => { finder.start(); }
         }
+    }
+}
+
+// A text from the shelf: read it, copy it, or keep it as a snippet.
+export component TextScreen inherits Rectangle {
+    in property <length> room; // how tall this can get on this screen
+    out property <length> full-h: 114px + text.full-h;
+    out property <bool> on-text: text.has-hover;
+    public function start() { text.to-top(); }
+    Box {
+        x: 12px; y: 12px; width: parent.width - 24px; height: 42px + text.full-h;
+        radius: 14px;
+        FileName { x: 14px; y: 1px; width: parent.width - 28px; height: 41px; text: Shelf.text-name; whole: Shelf.text-file; size: 17px; weight: 600; }
+        Line { x: 14px; y: 41px; width: parent.width - 28px; }
+        text := Note {
+            x: 0px; y: 42px; width: parent.width; height: self.full-h;
+            label: Shelf.text-name;
+            read-only: true;
+            least: 3;
+            most: max(3, min(12, floor((room - 134px) / self.line)));
+            text: Shelf.text;
+        }
+    }
+    HorizontalLayout {
+        x: 12px; y: full-h - 48px; width: parent.width - 24px; height: 36px;
+        spacing: 8px;
+        Button { text: "Back"; horizontal-stretch: 0; clicked => { Shelf.close-text(); } }
+        if Shelf.text-file: Button { text: "Open"; horizontal-stretch: 0; clicked => { Shelf.open-file(); } }
+        Button { text: "Add to snippets"; horizontal-stretch: 0; clicked => { Shelf.to-snippets(); } }
+        Button { text: Shelf.text-copied ? "Copied" : "Copy text"; main: !Shelf.text-copied; good: Shelf.text-copied; horizontal-stretch: 1; clicked => { Shelf.copy-text(); } }
     }
 }

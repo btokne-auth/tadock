@@ -135,12 +135,12 @@ component Line inherits Rectangle {
 }
 
 export component SettingsScreen inherits Rectangle {
-    out property <length> full-h: 52px + 240px + 40px;
+    out property <length> full-h: 52px + 280px + 40px;
     callback back();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
     Rectangle {
-        x: 12px; y: 52px; width: parent.width - 24px; height: 240px;
+        x: 12px; y: 52px; width: parent.width - 24px; height: 280px;
         border-radius: 14px;
         background: Look.field;
         border-width: 1px;
@@ -182,6 +182,10 @@ export component SettingsScreen inherits Rectangle {
                 picked: Settings.shelf;
                 pick(i) => { Settings.set-shelf(i); }
             }
+        }
+        Line {
+            y: 240px; name: "Picking a case also copies it";
+            Switch { x: parent.width - 46px; y: 9px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
         }
     }
     Text { y: full-h - 28px; height: 16px; width: parent.width; text: "TaDock " + Settings.version + ". Made with Slint."; color: Look.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }

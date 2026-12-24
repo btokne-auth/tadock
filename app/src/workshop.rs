@@ -21,8 +21,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tadock_core::convert::{
-    Block, Fonts, Gif, Inside, Kind, Paper, Trouble, Way, check, picture_to_pdf, read, to_docx, to_md,
-    to_pdf, to_txt,
+    Album, Block, Fonts, Gif, Inside, Kind, Moving, Paper, Picture, Trouble, Way, check, read, to_docx,
+    to_md, to_pdf, to_txt,
 };
 use tadock_core::{files, snap};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
@@ -54,6 +54,10 @@ pub const RECYCLE: &str = "--recycle";
 const LONGEST: Duration = Duration::from_secs(600);
 /// Files that are larger than this don't fit in the memory of an office laptop.
 const LARGEST: u64 = 300 << 20;
+/// A moving GIF gets smaller pictures until it isn't larger than this. Most mail and chat apps take 25 MB.
+const LARGEST_GIF: usize = 25 << 20;
+/// How long the longer side of its pictures can be.
+const SIDES: [usize; 3] = [1280, 960, 640];
 /// These come with Windows. They have the letters that TaDock's own font doesn't have.
 const MORE_FONTS: [&str; 6] =
     ["segoeui.ttf", "seguisym.ttf", "seguiemj.ttf", "msyh.ttc", "malgun.ttf", "YuGothM.ttc"];
@@ -83,11 +87,14 @@ fn send<T>(window: usize, message: u32, number: u32, what: T) {
     }
 }
 
-/// Starts converting. How it goes comes as `NEWS` with this number.
-pub fn start(number: u32, file: &Path, to: Kind) {
+/// Starts converting. How it goes comes as `NEWS` with this number. A few pictures become one file, and
+/// `wait` is how long each of them shows in it, in hundredths of a second.
+pub fn start(number: u32, files: &[PathBuf], to: Kind, wait: u32) {
     let window = our_window() as usize;
     let started = second_copy(CONVERT).and_then(|mut command| {
-        let mut helper: Child = command.arg(file).arg(to.ending()).stdin(Stdio::piped()).spawn()?;
+        let (first, more) = files.split_first().ok_or(ErrorKind::NotFound)?;
+        command.arg(first).arg(to.ending()).arg(wait.to_string()).args(more);
+        let mut helper: Child = command.stdin(Stdio::piped()).spawn()?;
         // So a message from Word can come to the front.
         unsafe { AllowSetForegroundWindow(helper.id()) };
         WORKING.set(helper.stdin.take());
@@ -201,10 +208,12 @@ fn leave(code: i32) -> ! {
     exit(code)
 }
 
-/// `TaDock.exe --convert C:\Report.docx pdf`
+/// `TaDock.exe --convert C:\Report.docx pdf`, or `TaDock.exe --convert C:\1.png gif 50 C:\2.png C:\3.png`
 pub fn serve() {
     let mut names = std::env::args_os().skip(2);
-    let (Some(from), Some(to)) = (names.next(), names.next()) else { exit(2) };
+    let (Some(first), Some(to)) = (names.next(), names.next()) else { exit(2) };
+    let wait = names.next().and_then(|wait| wait.to_str()?.parse().ok()).unwrap_or(100);
+    let from: Vec<PathBuf> = [first].into_iter().chain(names).map(PathBuf::from).collect();
     std::thread::spawn(|| {
         // TaDock closed this, or it isn't there anymore.
         let _ = stdin().read_to_end(&mut Vec::new());
@@ -231,9 +240,10 @@ pub fn serve() {
     });
     let to = to.to_string_lossy();
     let kinds = [Kind::Docx, Kind::Pdf, Kind::Png, Kind::Jpg, Kind::Gif, Kind::Txt, Kind::Md];
-    let made = match kinds.into_iter().find(|kind| kind.ending() == to) {
-        Some(to) => convert(Path::new(&from), to),
-        None => Err((Why::Other, "no such kind".into())),
+    let made = match (kinds.into_iter().find(|kind| kind.ending() == to), &from[..]) {
+        (Some(to), [one]) => convert(one, to),
+        (Some(to), many) => together(many, to, wait),
+        (None, _) => Err((Why::Other, "no such kind".into())),
     };
     match made {
         Ok((path, count, beside)) => {
@@ -241,7 +251,7 @@ pub fn serve() {
             tell(&format!("made {count} {place} {}", path.display()));
         }
         Err((why, more)) => {
-            write_down(Path::new(&from), &to, why, &more);
+            write_down(&from, &to, why, &more);
             tell(&format!("failed {}", why.code()));
         }
     }
@@ -251,14 +261,17 @@ pub fn serve() {
 type Failed = (Why, String);
 
 /// Keeps the last problems in `converting.txt`, without the names of the files. It never leaves the laptop.
-fn write_down(from: &Path, to: &str, why: Why, more: &str) {
+fn write_down(from: &[PathBuf], to: &str, why: Why, more: &str) {
     let Some(path) = folder().map(|folder| folder.join("converting.txt")) else { return };
     let old = fs::read_to_string(&path).unwrap_or_default();
-    let kind = from.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-    let more = more.replace(['\r', '\n'], " ");
-    let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let more = more.replace(&*from.to_string_lossy(), "(the file)").replace(&name, "(the file)");
-    let new = format!("{kind} to {to}: {}. {}", why.code(), more.trim());
+    let kind = from[0].extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let mut more = more.replace(['\r', '\n'], " ");
+    for file in from {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        more = more.replace(&*file.to_string_lossy(), "(the file)").replace(&name, "(the file)");
+    }
+    let count = if from.len() > 1 { format!("{} ", from.len()) } else { String::new() };
+    let new = format!("{count}{kind} to {to}: {}. {}", why.code(), more.trim());
     let mut lines: Vec<&str> = old.lines().rev().take(39).collect();
     lines.reverse();
     lines.push(&new);
@@ -283,14 +296,22 @@ fn trouble(why: Trouble) -> Failed {
 /// Where the new file is, how many pictures there are, and if it's beside the original.
 type Made = (PathBuf, usize, bool);
 
-fn convert(file: &Path, to: Kind) -> Result<Made, Failed> {
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let from = Kind::of(&name).ok_or((Why::Damaged, String::new()))?;
-    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+fn stem(file: &Path) -> String {
+    file.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn load(file: &Path) -> Result<Vec<u8>, Failed> {
     if fs::metadata(file).map_err(|why| io(why, false))?.len() > LARGEST {
         return Err((Why::TooBig, String::new()));
     }
-    let bytes = fs::read(file).map_err(|why| io(why, false))?;
+    fs::read(file).map_err(|why| io(why, false))
+}
+
+fn convert(file: &Path, to: Kind) -> Result<Made, Failed> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let from = Kind::of(&name).ok_or((Why::Damaged, String::new()))?;
+    let stem = stem(file);
+    let bytes = load(file)?;
     let way = from.way(to);
     match way {
         Way::Here => {
@@ -345,30 +366,95 @@ fn convert(file: &Path, to: Kind) -> Result<Made, Failed> {
         }
         Way::Pictures => {
             step(0.2);
-            let new = picture(from, &bytes, to, &stem)?;
+            let new = picture(&bytes, to, &stem)?;
             step(0.9);
             save(file, &stem, to, &new).map(|(path, beside)| (path, 1, beside))
         }
     }
 }
 
-/// One picture as another kind.
-fn picture(from: Kind, bytes: &[u8], to: Kind, title: &str) -> Result<Vec<u8>, Failed> {
-    if (from, to) == (Kind::Jpg, Kind::Pdf)
-        && let Some(pdf) = picture_to_pdf(Inside::Jpg(bytes), title, paper())
-    {
-        return Ok(pdf);
-    }
+/// A few pictures as one file: a GIF that moves, or a PDF with a picture on every page.
+fn together(pictures: &[PathBuf], to: Kind, wait: u16) -> Result<Made, Failed> {
+    let name = files::together(&pictures.iter().map(|file| stem(file)).collect::<Vec<_>>());
     let tools = Tools::new()?;
+    let new = if to == Kind::Gif {
+        moving(pictures, &tools, wait)?
+    } else {
+        // All of them are in the memory in the end.
+        let all: u64 =
+            pictures.iter().filter_map(|file| fs::metadata(file).ok()).map(|about| about.len()).sum();
+        if all > LARGEST {
+            return Err((Why::TooBig, String::new()));
+        }
+        let mut album = Album::new(paper());
+        for (i, file) in pictures.iter().enumerate() {
+            add_page(&mut album, &load(file)?, &tools)?;
+            step(0.05 + 0.9 * (i + 1) as f32 / pictures.len() as f32);
+        }
+        album.finish(&name)
+    };
+    save(&pictures[0], &name, to, &new).map(|(path, beside)| (path, 1, beside))
+}
+
+/// Most photos go into a PDF as they are, so nothing gets lost.
+fn add_page(album: &mut Album, bytes: &[u8], tools: &Tools) -> Result<(), Failed> {
+    let added = album.add(Inside::Jpg(bytes)) || album.add(Inside::Pixels(&first_picture(bytes, tools)?));
+    if added { Ok(()) } else { Err((Why::Other, String::new())) }
+}
+
+/// The picture in a file. Of a GIF that moves, it's the first one.
+fn first_picture(bytes: &[u8], tools: &Tools) -> Result<Picture, Failed> {
+    let gif = Gif::open(bytes).ok().and_then(|mut gif| gif.next_picture().cloned());
+    gif.map_or_else(|| tools.open(bytes), Ok)
+}
+
+/// It shows one picture after the other. Its size is the one that most of them have, or else the largest.
+fn moving(pictures: &[PathBuf], tools: &Tools, wait: u16) -> Result<Vec<u8>, Failed> {
+    let sizes: Vec<(usize, usize)> =
+        pictures.iter().map(|file| tools.size(&load(file)?)).collect::<Result<_, _>>()?;
+    let same = |size| sizes.iter().filter(|other| **other == size).count();
+    let best = sizes.iter().rev().max_by_key(|(w, h)| (same((*w, *h)), w * h));
+    let (w, h) = *best.ok_or((Why::Other, String::new()))?;
+    let long = w.max(h);
+    for (i, side) in SIDES.iter().map(|side| *side.min(&long)).enumerate() {
+        // The smallest one counts, however large the file gets.
+        let last = SIDES.get(i + 1).is_none_or(|next| *next >= long);
+        let new = |size: usize| (size * side).div_ceil(long).max(1);
+        let (w, h) = (new(w), new(h));
+        let mut gif = Moving::new(w, h, wait).ok_or((Why::TooBig, String::new()))?;
+        let mut before: Option<Picture> = None;
+        for (i, file) in pictures.iter().enumerate() {
+            let now = first_picture(&load(file)?, tools)?.on_sheet(w, h);
+            // Only the part that is different, so screenshots of the same window stay small.
+            let place = before.as_ref().map_or([0, 0, w, h], |before| now.changed(before));
+            let (colours, numbers) = tools.colours(&now.part(place))?;
+            gif.add(place, &colours, &numbers);
+            before = Some(now);
+            step(0.05 + 0.9 * (i + 1) as f32 / pictures.len() as f32);
+            if gif.size() > LARGEST_GIF && !last {
+                break;
+            }
+        }
+        if gif.size() <= LARGEST_GIF || last {
+            return Ok(gif.finish());
+        }
+    }
+    Err((Why::TooBig, String::new()))
+}
+
+/// One picture as another kind.
+fn picture(bytes: &[u8], to: Kind, title: &str) -> Result<Vec<u8>, Failed> {
+    let tools = Tools::new()?;
+    if to == Kind::Pdf {
+        let mut album = Album::new(paper());
+        return add_page(&mut album, bytes, &tools).map(|()| album.finish(title));
+    }
     let picture = tools.open(bytes)?;
     step(0.5);
     match to {
         Kind::Png => Ok(picture.to_png()),
         Kind::Jpg => tools.jpg(picture),
         Kind::Gif => tools.gif(picture),
-        Kind::Pdf => {
-            picture_to_pdf(Inside::Pixels(&picture), title, paper()).ok_or((Why::Other, String::new()))
-        }
         _ => {
             let mut picture = picture.solid();
             // The reader wants blue first.
@@ -458,15 +544,19 @@ fn paper() -> Paper {
     if known && size == 1 { Paper::Letter } else { Paper::A4 }
 }
 
-/// `TaDock.exe --choose convert`: shows the window to pick a file, and prints the answer. With "shelf",
-/// any files can be picked, and more than one.
+/// `TaDock.exe --choose convert`: shows the window to pick files, and prints the answer. With "shelf",
+/// it shows every kind of file.
 pub fn serve_choose() {
     let for_shelf = std::env::args_os().nth(2).is_some_and(|what| what == "shelf");
-    let (kinds, title, more) = match for_shelf {
-        true => ("All files\0*.*\0".into(), "Add to your shelf", OFN_ALLOWMULTISELECT),
+    let (kinds, title) = match for_shelf {
+        true => ("All files\0*.*\0".into(), "Add to your shelf"),
         false => {
-            let known = "*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt;*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp;*.heic";
-            (format!("Files TaDock can convert\0{known}\0All files\0*.*\0"), "Choose a file to convert", 0)
+            let known = "*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt;*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp;\
+                         *.tif;*.tiff;*.heic";
+            (
+                format!("Files TaDock can convert\0{known}\0All files\0*.*\0"),
+                "Choose a file, or a few pictures for one GIF or PDF",
+            )
         }
     };
     let (kinds, title) = (wide(&kinds), wide(title));
@@ -507,7 +597,7 @@ pub fn serve_choose() {
             | OFN_HIDEREADONLY
             | OFN_NOCHANGEDIR
             | OFN_DONTADDTORECENT
-            | more;
+            | OFN_ALLOWMULTISELECT;
         let picked = GetOpenFileNameW(&mut how) != 0;
         // Back to the app that was in use. If a file was picked, TaDock can take the keyboard after that.
         SetForegroundWindow(before);

@@ -9,7 +9,7 @@ use crate::clipboard::{TooLong, copy, paste};
 use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, shelf_pictures, wide};
 use crate::convert::News;
 use crate::drop;
-use crate::full_screen::FullScreen;
+use crate::full_screen::{FullScreen, class};
 use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
 use crate::reader::{Shot, Words, ask};
@@ -49,6 +49,9 @@ const NAME: &str = "TaDock";
 const FULL_SCREEN: u32 = WM_APP + 1;
 /// Runs while an app may be full screen, and once after another window comes to the front.
 const LOOK_AGAIN_TIMER: usize = 1;
+/// Follows what is dragged, but only until the mouse button is let go. How often, in milliseconds.
+const WATCH_TIMER: usize = 2;
+const WATCH_EVERY: u32 = 33;
 /// Someone clicked Snap.
 const START_SNAP: u32 = WM_APP + 3;
 /// Windows is done reading the text in a snap.
@@ -239,6 +242,9 @@ pub fn run() {
         let how = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let event = EVENT_SYSTEM_FOREGROUND;
         SetWinEventHook(event, event, null_mut(), Some(another_window), 0, 0, how);
+        // And each time a window holds on to the mouse. That's how she knows that something is dragged.
+        let (from, to) = (EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTUREEND);
+        SetWinEventHook(from, to, null_mut(), Some(mouse_held), 0, 0, how);
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
         let keys = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
         let settings = notch.ui.global::<Settings>();
@@ -638,6 +644,25 @@ impl Notch {
         }
     }
 
+    /// Something is dragged from one app to another, somewhere on the screen. Her eyes follow it.
+    fn watch_drag(&self, on: bool) {
+        if on && !self.has_to_hide() {
+            unsafe { SetTimer(self.hwnd, WATCH_TIMER, WATCH_EVERY, None) };
+            if self.ui.get_small() {
+                self.stay_on_top(); // Windows 11 can open a tray up here when a file is dragged
+            }
+            self.watch_mouse();
+        } else {
+            unsafe { KillTimer(self.hwnd, WATCH_TIMER) };
+            self.desk.watch(None);
+        }
+    }
+
+    fn watch_mouse(&self) {
+        let at = mouse();
+        self.desk.watch(Some(on_panel(self, at.x, at.y)));
+    }
+
     /// Freezes the screen, so a box can be dragged on it. Asked for again, it stops.
     fn start_snap(&self) {
         if self.stop_snap() {
@@ -673,6 +698,7 @@ impl Notch {
     fn stop_snap(&self) -> bool {
         let Some(aim) = self.aim.take() else { return false };
         aim.close();
+        self.desk.watch(None);
         self.dragging.set(false);
         self.desk.card_over();
         self.show_or_hide();
@@ -684,6 +710,7 @@ impl Notch {
         let Some(aim) = self.aim.take() else { return };
         let shot = aim.shot();
         aim.close();
+        self.desk.watch(None);
         self.dragging.set(false);
         self.show_or_hide();
         let Some((shot, at)) = shot else { return self.desk.card_over() };
@@ -792,6 +819,9 @@ impl Notch {
                 if !self.slide() {
                     self.send(WindowEvent::PointerMoved { position: self.spot(l) });
                 }
+                if self.aim.borrow().is_some() {
+                    self.watch_mouse();
+                }
             }
             WM_MOUSELEAVE => {
                 self.mouse_inside.set(false);
@@ -813,7 +843,8 @@ impl Notch {
                     return Some(0);
                 }
                 if left {
-                    if self.ui.get_stays_open() {
+                    let to_type = self.ui.get_mode() == Mode::Case && self.ui.get_on_text();
+                    if self.ui.get_stays_open() || to_type {
                         self.ui.set_aside(false); // back from the other window
                     }
                     unsafe { SetCapture(self.hwnd) };
@@ -945,7 +976,7 @@ impl Notch {
             CHOSEN => {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
                 match w {
-                    0 => self.desk.file_chosen(files.first().map(PathBuf::as_path)),
+                    0 => self.desk.files_chosen(&files),
                     _ => self.desk.files_added(&files),
                 }
             }
@@ -975,6 +1006,10 @@ impl Notch {
             WM_TIMER if w == LOOK_AGAIN_TIMER => {
                 self.check_full_screen();
                 self.stay_on_top();
+            }
+            WM_TIMER if w == WATCH_TIMER => {
+                let down = |button: VIRTUAL_KEY| unsafe { GetAsyncKeyState(button as i32) < 0 };
+                self.watch_drag(down(VK_LBUTTON) || down(VK_RBUTTON));
             }
             WM_CLOSE => unsafe {
                 DestroyWindow(self.hwnd);
@@ -1036,6 +1071,22 @@ unsafe extern "system" fn another_window(
     }
 }
 
+/// A window holds on to the mouse, or lets go of it. While something is dragged from one app to another,
+/// that is always the same window of Windows itself.
+unsafe extern "system" fn mouse_held(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    window: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if class(window) == "CLIPBRDWNDCLASS" {
+        with_notch(|notch| notch.watch_drag(event == EVENT_SYSTEM_CAPTURESTART));
+    }
+}
+
 unsafe extern "system" fn on_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let notch = NOTCH.with(|n| n.get().cloned());
     match notch.and_then(|n| n.handle(message, w, l)) {
@@ -1078,6 +1129,11 @@ pub fn dropped(load: &Load, x: i32, y: i32) {
         let (x, y) = on_panel(notch, x, y);
         notch.desk.dropped(load, x, y);
     });
+}
+
+/// The mouse moved over the frozen screen.
+pub fn watch_mouse() {
+    with_notch(Notch::watch_mouse);
 }
 
 /// The picture in the last snap, while its card is there.

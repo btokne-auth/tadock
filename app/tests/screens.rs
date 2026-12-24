@@ -89,8 +89,10 @@ impl reminders::Computer for Pretend {
     fn has(&self, way: Way) -> bool {
         way != Way::Word || self.has_word.get()
     }
-    fn convert(&self, number: u32, file: &Path, to: Kind) {
-        self.asked.borrow_mut().push(format!("{number}: {} to {}", file.display(), to.ending()));
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32) {
+        let names: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
+        let wait = if to == Kind::Gif { format!(", {wait}") } else { String::new() };
+        self.asked.borrow_mut().push(format!("{number}: {} to {}{wait}", names.join(" + "), to.ending()));
     }
     fn stop_converting(&self) {
         self.asked.borrow_mut().push("stop".into());
@@ -122,6 +124,18 @@ impl reminders::Computer for Pretend {
         let path = Path::new("/tadock/shelf").join(format!("{name}.png"));
         self.pictures.borrow_mut().push(path.clone());
         Some(path)
+    }
+    fn save_picture(&self, name: &str, _bytes: &[u8]) -> Option<PathBuf> {
+        let path = Path::new("/tadock/shelf").join(name);
+        self.pictures.borrow_mut().push(path.clone());
+        Some(path)
+    }
+    fn text_in(&self, path: &Path) -> Result<String, &'static str> {
+        match path.file_stem().unwrap().to_str().unwrap() {
+            "huge" => Err("Too much text"),
+            "empty" => Ok(" \n".into()),
+            name => Ok(format!("What is in {name}\nand its second line\n")),
+        }
     }
     fn clean_up(&self, except: &[PathBuf]) {
         self.pictures.borrow_mut().retain(|picture| except.contains(picture));
@@ -301,6 +315,11 @@ impl Laptop {
         self.ui.global::<Shelf>().get_rows().iter().map(row).collect()
     }
 
+    /// The green button on the Convert screen.
+    fn convert(&self) {
+        self.click(330.0, 80.0);
+    }
+
     /// Points at a row on the shelf, and clicks there.
     fn click_row(&self, row: u32, x: f32) {
         self.point(100.0, 82.0 + 40.0 * row as f32);
@@ -333,27 +352,33 @@ fn converting_a_file() {
     assert_eq!(asked(&l), "choose");
     // The panel is out of the way while they look for it. Changing their mind changes nothing.
     assert!(l.ui.get_small());
-    l.desk.file_chosen(None);
+    l.desk.files_chosen(&[]);
     l.wait(1000);
     assert!(l.ui.get_small());
-    l.desk.file_chosen(Some(Path::new("/home/ana/Notes.md")));
+    l.desk.files_chosen(&home(&["Notes.md"]));
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
     // Change, and then not after all: that file is still there.
-    l.click(380.0, 31.0);
+    l.click(382.0, 21.0);
     assert!(l.ui.get_small());
-    l.desk.file_chosen(None);
+    l.desk.files_chosen(&[]);
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
-    l.click(380.0, 31.0);
-    l.desk.file_chosen(Some(Path::new("/home/ana/Report 1.2.docx")));
+    l.click(382.0, 21.0);
+    l.desk.files_chosen(&home(&["Report 1.2.docx"]));
     l.wait(400);
     let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
     assert_eq!(
-        (c.get_name().as_str(), kinds.join(" "), c.get_best()),
+        (c.get_name().as_str(), kinds.join(" "), c.get_picked()),
         ("Report 1.2.docx", "PDF TXT MD".into(), 0)
     );
-    assert_eq!(asked(&l), "choose", "nothing starts before a type is picked");
+    // Picking what it becomes only changes what the green button says.
+    l.click(107.0, 80.0);
+    assert_eq!((c.get_picked(), c.get_action().as_str()), (1, "Convert to TXT"));
+    assert_eq!(c.get_about(), "Only the words, without the design");
+    l.click(45.0, 80.0);
+    assert_eq!((c.get_picked(), c.get_action().as_str()), (0, "Convert to PDF"));
+    assert_eq!((asked(&l).as_str(), l.ui.get_mode()), ("choose", Mode::Convert), "nothing started yet");
 
     // Another window comes to the front, to look something up. The file is still there after.
     l.ui.set_aside(true);
@@ -367,7 +392,7 @@ fn converting_a_file() {
     l.tool(1);
     assert_eq!(c.get_name(), "Report 1.2.docx");
 
-    l.click(80.0, 76.0);
+    l.convert();
     assert_eq!((l.ui.get_mode(), c.get_making().as_str()), (Mode::Making, "Making Report 1.2.pdf"));
     assert_eq!(asked(&l), "1: /home/ana/Report 1.2.docx to pdf");
     l.desk.converted(1, News::Part(0.5));
@@ -398,6 +423,16 @@ fn converting_a_file() {
     l.ui.invoke_escaped();
     l.wait(100);
     assert_eq!((c.get_renaming(), c.get_made().as_str(), l.ui.get_mode()), (false, "Report 1.2", Mode::Made));
+    // Undo gives the old name back.
+    l.click(100.0, 22.0);
+    l.write("Draft");
+    l.press(Key::Return.into());
+    assert_eq!((c.get_made().as_str(), c.get_where().as_str()), ("Draft", "File renamed"));
+    assert!(c.get_renamed());
+    l.click(159.0, 44.0);
+    assert_eq!(asked(&l), "/home/ana/Draft.pdf is now /home/ana/Report 1.2.pdf");
+    assert_eq!((c.get_made().as_str(), c.get_where().as_str()), ("Report 1.2", "Next to the original"));
+    assert!(!c.get_renamed());
     l.click(100.0, 22.0);
     l.write("Final: Ana?");
     l.click(330.0, 31.0); // Open, while the name is still being typed
@@ -419,10 +454,11 @@ fn converting_without_word() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
     l.has_word.set(false);
-    l.desk.file_chosen(Some(Path::new("/home/ana/Report.docx")));
+    l.desk.files_chosen(&home(&["Report.docx"]));
     l.wait(400);
-    assert_eq!(c.get_best(), 1, "the green button is one that works");
-    l.click(80.0, 76.0);
+    assert_eq!(c.get_action(), "Convert to TXT", "it starts with one that works");
+    l.click(45.0, 80.0);
+    l.convert();
     l.wait(1100);
     assert_eq!(l.ui.get_mode(), Mode::Problem);
     assert_eq!(
@@ -458,20 +494,20 @@ fn converting_a_picture() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
     let kinds = |name: &str| {
-        l.desk.file_chosen(Some(&Path::new("/home/ana").join(name)));
+        l.desk.files_chosen(&home(&[name]));
         l.wait(400);
         let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
         kinds.join(" ")
     };
     assert_eq!(kinds("photo.JPEG"), "PDF PNG GIF TXT");
     assert_eq!(kinds("party.gif"), "PNG");
-    l.click(200.0, 76.0);
+    l.convert();
     assert_eq!(c.get_making(), "Making pictures");
     l.desk.converted(1, News::Made { path: "/home/ana/party frames".into(), count: 9, beside: true });
     l.wait(1000);
     assert_eq!(c.get_where(), "9 pictures, next to the original");
     assert_eq!(kinds("meme.webp"), "PNG JPG PDF TXT");
-    l.click(60.0, 76.0);
+    l.convert();
     assert_eq!(c.get_making(), "Making meme.png");
     l.desk.converted(2, News::Failed(Why::NoPicture));
     l.wait(1000);
@@ -480,14 +516,61 @@ fn converting_a_picture() {
 }
 
 #[test]
+fn a_few_pictures_become_one_file() {
+    let l = Laptop::new();
+    let c = l.ui.global::<Convert>();
+    // Dropped in any order.
+    let trip = Load::Files(home(&["Trip 10.png", "Trip 2.jpg", "Trip 1.HEIC"]));
+    assert!(l.desk.over(&trip) && l.desk.moved(60.0, 50.0));
+    l.desk.dropped(&trip, 60.0, 50.0);
+    l.wait(400);
+    let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
+    assert_eq!((c.get_name().as_str(), kinds.join(" ")), ("3 pictures", "GIF PDF".into()));
+    assert_eq!(c.get_about(), "One GIF that moves, in the order of their names");
+    // How long each one shows.
+    assert!(c.get_moving() && c.get_speed() == 2);
+    l.click(222.0, 123.0);
+    assert_eq!(c.get_speed(), 0);
+    l.convert();
+    assert_eq!(c.get_making(), "Making Trip.gif");
+    let wanted = "1: /home/ana/Trip 1.HEIC + /home/ana/Trip 2.jpg + /home/ana/Trip 10.png to gif, 20";
+    assert_eq!(asked(&l), wanted);
+    l.desk.converted(1, News::Failed(Why::NoPicture));
+    l.wait(1000);
+    assert_eq!((c.get_problem().as_str(), c.get_instead().as_str()), ("Can’t make the GIF", ""));
+    assert_eq!(c.get_why(), "Windows can’t open one of these pictures.");
+    l.click(180.0, 92.0);
+    l.wait(400);
+
+    // Or one PDF. There's no speed then.
+    l.desk.files_chosen(&home(&["a.png", "b.png"]));
+    l.wait(400);
+    l.click(131.0, 80.0);
+    assert_eq!((c.get_action().as_str(), c.get_moving()), ("Convert to PDF", false));
+    l.convert();
+    assert_eq!(asked(&l), "2: /home/ana/a.png + /home/ana/b.png to pdf");
+    l.desk.converted(2, made("/home/ana/a.pdf"));
+    l.wait(1000);
+
+    // Anything else goes one at a time.
+    l.desk.files_chosen(&home(&["a.png", "Report.docx"]));
+    assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "One file at a time"));
+    let many: Vec<String> = (0..101).map(|n| format!("{n}.png")).collect();
+    l.desk.files_chosen(&home(&many.iter().map(String::as_str).collect::<Vec<_>>()));
+    assert_eq!(c.get_problem(), "Too many pictures");
+}
+
+#[test]
 fn stopping_a_conversion() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
-    l.desk.file_chosen(Some(Path::new("/home/ana/Scan.pdf")));
+    l.desk.files_chosen(&home(&["Scan.pdf"]));
     l.wait(400);
     let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
-    assert_eq!(kinds.join(" "), "DOCX PNG TXT MD");
-    l.click(160.0, 76.0);
+    assert_eq!(kinds.join(" "), "Word PNG TXT MD");
+    l.click(93.0, 80.0);
+    assert_eq!(c.get_about(), "Every page as a picture, in a new folder");
+    l.convert();
     assert_eq!(c.get_making(), "Making pictures");
     l.point(200.0, 30.0); // Stop shows up under the mouse
     l.click(288.0, 24.0);
@@ -498,12 +581,52 @@ fn stopping_a_conversion() {
     l.desk.converted(1, made("/home/ana/late.png"));
     l.wait(1000);
     assert_eq!((l.ui.get_mode(), c.get_busy()), (Mode::Convert, false));
-    // Many pages become a folder.
-    l.click(160.0, 76.0);
+    // Many pages become a folder. It still knows what was picked.
+    l.convert();
     l.desk.converted(2, News::Made { path: "/home/ana/Scan pages".into(), count: 12, beside: true });
     l.wait(1100);
     assert_eq!((c.get_made().as_str(), c.get_made_ending().as_str()), ("Scan pages", ""));
     assert_eq!(c.get_where(), "12 pictures, next to the original");
+}
+
+#[test]
+fn her_eyes_follow_what_is_dragged() {
+    let l = Laptop::new();
+    let looks = || (l.ui.get_look_x(), l.ui.get_look_y());
+    // Somewhere on the screen, while she sleeps: far to the right, and a bit lower.
+    assert!(l.ui.get_mode() == Mode::Nap && looks() == (0.0, 0.0));
+    let before = l.ui.get_canvas_w();
+    l.desk.watch(Some((900.0, 100.0)));
+    l.wait(200);
+    let (x, y) = looks();
+    assert!(x > 0.95 && (0.05..0.3).contains(&y), "{x} {y}");
+    // She only looks, and the space around her counts for as long as that.
+    assert!(l.ui.get_mode() == Mode::Nap && l.ui.get_canvas_w() > before);
+    l.desk.watch(Some((-400.0, 700.0)));
+    l.wait(200);
+    let (x, y) = looks();
+    assert!(x < -0.4 && y > 0.8, "{x} {y}");
+    l.desk.watch(None);
+    l.wait(200);
+    assert!(looks() == (0.0, 0.0) && l.ui.get_canvas_w() == before);
+
+    // Over the card, and away from it again.
+    let file = Load::Files(home(&["Report.docx"]));
+    assert!(l.desk.over(&file) && l.desk.moved(330.0, 60.0));
+    l.wait(400);
+    let (right, _) = looks();
+    l.desk.moved(20.0, 60.0);
+    l.wait(200);
+    let (left, down) = looks();
+    assert!(right > 0.8 && left < -0.3 && down > 0.8, "{right} {left} {down}");
+    l.desk.left();
+    l.wait(400);
+    assert_eq!(looks(), (0.0, 0.0));
+    // Without animations, she keeps still.
+    l.ui.global::<Look>().set_calm(true);
+    l.desk.watch(Some((900.0, 100.0)));
+    l.wait(200);
+    assert_eq!(looks(), (0.0, 0.0));
 }
 
 #[test]
@@ -535,6 +658,16 @@ fn dropping_a_file_on_her() {
     assert!(l.desk.over(&other) && c.get_over() && l.desk.moved(300.0, 150.0));
     l.desk.dropped(&other, 300.0, 150.0);
     assert_eq!((c.get_name().as_str(), c.get_over()), ("Budget.xlsx", false));
+    // Something that isn't for Convert has its three places there, too.
+    let song = files(&["song.mp3"]);
+    assert!(l.desk.over(&song) && !c.get_over());
+    assert_eq!(l.ui.get_mode(), Mode::Dropped);
+    l.desk.left();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Budget.xlsx"));
+    assert!(l.desk.over(&song));
+    l.desk.dropped(&song, 320.0, 50.0);
+    assert_eq!(l.said(), "song.mp3 | On your shelf");
     l.ui.invoke_fold();
     l.wait(1000);
 
@@ -552,7 +685,7 @@ fn dropping_a_file_on_her() {
     l.wait(400);
     assert!(l.names().is_empty() && l.ui.get_small());
 
-    // More than one, a folder, or something that TaDock doesn't know: no Convert.
+    // A few that aren't pictures, a folder, or something that TaDock doesn't know: no Convert.
     for odd in [files(&["a.docx", "b.docx"]), files(&["song.mp3"]), Load::Files(vec![std::env::temp_dir()])] {
         assert!(l.desk.over(&odd));
         assert!(!l.desk.moved(60.0, 50.0) && !zones.get_can_convert());
@@ -562,7 +695,7 @@ fn dropping_a_file_on_her() {
     }
     assert!(!l.desk.over(&files(&[])));
     // A picked file that TaDock doesn't know says so.
-    l.desk.file_chosen(Some(Path::new("/home/ana/song.mp3")));
+    l.desk.files_chosen(&home(&["song.mp3"]));
     assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "Can’t convert this one"));
 }
 
@@ -576,7 +709,7 @@ fn picking_a_file_while_something_is_due() {
     l.wait(1000);
     l.clock("2026-12-24 14:20");
     assert_eq!(l.ui.get_mode(), Mode::Due);
-    l.desk.file_chosen(Some(Path::new("/home/ana/Report.docx")));
+    l.desk.files_chosen(&home(&["Report.docx"]));
     l.wait(1000);
     assert_eq!(l.ui.get_mode(), Mode::Due, "that goes first");
     l.ui.global::<Card>().invoke_done();
@@ -585,14 +718,14 @@ fn picking_a_file_while_something_is_due() {
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Report.docx"));
 
     // Two that end while something else is open: one after the other.
-    l.click(80.0, 76.0);
-    l.desk.file_chosen(Some(Path::new("/home/ana/Notes.md")));
+    l.convert();
+    l.desk.files_chosen(&home(&["Notes.md"]));
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str(), c.get_busy()), (Mode::Convert, "Notes.md", true));
     l.desk.converted(1, made("/home/ana/Report.pdf"));
     l.wait(1000);
     assert_eq!((l.ui.get_mode(), c.get_busy()), (Mode::Convert, false), "nobody closes this screen for them");
-    l.click(80.0, 76.0);
+    l.convert();
     l.desk.converted(2, made("/home/ana/Notes.pdf"));
     l.wait(1000);
     assert_eq!((l.ui.get_mode(), c.get_made().as_str()), (Mode::Made, "Report"));
@@ -678,13 +811,16 @@ fn the_shelf() {
     l.wait(400);
     l.tool(4);
     assert_eq!(l.shelf(), ["Report.pdf | Stays | Kept"]);
-    // The setting: never.
+    // The setting: never. Then there's nothing to say, and nothing to keep.
     l.click_row(0, 385.0);
     l.ui.global::<Settings>().invoke_set_shelf(2);
     l.now.set("2027-12-31 14:15".parse().unwrap());
     l.tool(4);
     l.tool(4);
-    assert_eq!(l.shelf(), ["Report.pdf | Stays | Keep"]);
+    assert_eq!(l.shelf(), ["Report.pdf |  | "]);
+    l.click_row(0, 325.0 + 58.0);
+    assert_eq!(l.shelf(), ["Report.pdf | Removed | Undo"]);
+    l.click_row(0, 385.0);
     l.ui.global::<Settings>().invoke_set_shelf(0);
     l.tool(4);
     l.tool(4);
@@ -703,6 +839,13 @@ fn renaming_on_the_shelf() {
     l.write("Report for Ana?");
     l.press(Key::Return.into());
     assert_eq!(asked(&l), "/home/ana/Report.pdf is now /home/ana/Report for Ana.pdf");
+    assert_eq!(l.shelf()[0], "Report for Ana.pdf | File renamed | Undo");
+    // They look at the file in its folder first, and then change their mind.
+    l.ui.invoke_fold();
+    l.wait(60_000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
     assert_eq!(l.shelf()[0], "Report for Ana.pdf | File renamed | Undo");
     l.click_row(0, 385.0);
     assert_eq!(asked(&l), "/home/ana/Report for Ana.pdf is now /home/ana/Report.pdf");
@@ -729,6 +872,9 @@ fn renaming_on_the_shelf() {
     l.click(100.0, 32.0);
     assert_eq!(asked(&l), "/home/ana/Report.pdf is now /home/ana/Final.pdf");
 
+    l.wait(121_000);
+    assert_eq!(l.shelf()[0], "Final.pdf | 7 days left | Keep");
+
     // A file that was deleted says so, and can only be removed.
     assert_eq!(l.shelf()[1], "lost.docx | Not found | Keep");
     let count = l.asked.borrow().len();
@@ -737,6 +883,118 @@ fn renaming_on_the_shelf() {
     l.wait(4100);
     l.click_row(1, 325.0);
     assert_eq!(l.shelf()[1], "lost.docx | Removed | Undo");
+}
+
+#[test]
+fn text_on_the_shelf() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    l.desk.files_added(&home(&["Notes.txt", "huge.log", "empty.md", "Report.pdf"]));
+    l.wait(400);
+    let words: Vec<bool> = s.get_rows().iter().map(|row| row.words).collect();
+    assert_eq!(words, [true, true, true, false]);
+    // Its text, and not the file.
+    l.click_row(0, 233.0);
+    assert_eq!(*l.copied.borrow(), "What is in Notes\nand its second line\n");
+    assert_eq!(l.shelf()[0], "Notes.txt | Text copied | Keep");
+    assert!(!l.ui.get_takes_keys());
+    l.wait(900);
+    assert!(l.ui.get_small());
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(1, 233.0);
+    assert_eq!(l.shelf()[1], "huge.log | Too much text | Keep");
+    l.click_row(2, 233.0);
+    assert_eq!(l.shelf()[2], "empty.md | No text in it | Keep");
+    l.wait(4100);
+
+    // It opens right here.
+    l.click_row(0, 280.0);
+    assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "Notes.txt"));
+    assert_eq!(s.get_text(), "What is in Notes\nand its second line\n");
+    l.write("x"); // reading only
+    assert_eq!(s.get_text(), "What is in Notes\nand its second line\n");
+    l.ui.invoke_escaped();
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Shelf);
+    l.click_row(0, 280.0);
+    s.invoke_open_file();
+    assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("open /home/ana/Notes.txt", true));
+    l.wait(1000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 280.0);
+    l.copied.replace(String::new());
+    s.invoke_copy_text();
+    assert!(s.get_text_copied() && *l.copied.borrow() == "What is in Notes\nand its second line\n");
+    l.wait(900);
+    assert!(l.ui.get_small());
+
+    // A new snippet with that text. Only Save is left to press.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 280.0);
+    s.invoke_to_snippets();
+    l.wait(400);
+    let n = l.ui.global::<Snippets>();
+    assert_eq!((l.ui.get_mode(), n.get_name().as_str()), (Mode::Snippet, "Notes"));
+    // Closed halfway: it's still there.
+    l.ui.invoke_fold();
+    l.wait(1000);
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!(
+        (l.ui.get_mode(), n.get_text().as_str()),
+        (Mode::Snippet, "What is in Notes\nand its second line")
+    );
+    // Another text comes in before that one was saved. Both are there in the end.
+    l.ui.invoke_fold();
+    l.wait(1000);
+    let text = Load::Text("Room 301, ask for Leo\n\n".into());
+    assert!(l.desk.over(&text) && l.ui.global::<Dropped>().get_text());
+    assert!(l.desk.moved(60.0, 50.0));
+    l.desk.dropped(&text, 60.0, 50.0);
+    l.wait(400);
+    assert_eq!((n.get_name().as_str(), n.get_text().as_str()), ("", "Room 301, ask for Leo"));
+    l.write("Room");
+    n.invoke_save();
+    l.wait(400);
+    assert_eq!(l.snippets(), ["Room", "Notes"]);
+}
+
+#[test]
+fn a_picture_from_a_web_page() {
+    let l = Laptop::new();
+    let picture = |bytes: &[u8]| Load::Picture {
+        address: "https://example.com/cat.jpg".into(),
+        name: "cat?.jpg".into(),
+        bytes: bytes.into(),
+    };
+    let zones = l.ui.global::<Dropped>();
+    assert!(l.desk.over(&picture(b"")) && !zones.get_can_convert() && !zones.get_text());
+    l.desk.dropped(&picture(b"jpg"), 320.0, 50.0);
+    assert_eq!((l.said().as_str(), l.pictures.borrow().len()), ("cat?.jpg | On your shelf", 1));
+    l.away();
+    l.wait(6000);
+    // The page keeps it to itself. Then its address is better than nothing.
+    assert!(l.desk.over(&picture(b"")));
+    l.desk.dropped(&picture(b""), 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(1, 100.0);
+    assert_eq!(asked(&l), "copy /tadock/shelf/cat.jpg");
+    l.wait(900);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 100.0);
+    assert_eq!(*l.copied.borrow(), "https://example.com/cat.jpg");
 }
 
 #[test]
@@ -816,9 +1074,14 @@ fn dropping_links_and_text() {
     l.tool(4);
     let names = ["Good day! Here are the notes from the meeting.", "example.com/team/call"];
     assert_eq!(l.shelf(), names.map(|name| format!("{name} | 7 days left | Keep")));
-    // A text has nothing to open. A link opens in the browser, and its name is only a label.
-    let rows = l.ui.global::<Shelf>().get_rows();
-    assert_eq!(rows.iter().map(|row| row.opens).collect::<Vec<_>>(), [false, true]);
+    // A text opens right here, and there's no file for it. A link opens in the browser, and its name is
+    // only a label.
+    let s = l.ui.global::<Shelf>();
+    l.click_row(0, 272.0);
+    assert_eq!((l.ui.get_mode(), s.get_text_file()), (Mode::Text, false));
+    assert_eq!(s.get_text(), "Good day!\n\nHere are the notes\nfrom the meeting.");
+    s.invoke_close_text();
+    l.wait(400);
     l.click_row(1, 272.0);
     assert_eq!(asked(&l), "open https://www.example.com/team/call/");
     l.wait(1700);
@@ -1114,6 +1377,55 @@ fn letter_case() {
     open();
     pick(0);
     assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1));
+}
+
+/// For people who do this all day: one click less, if they turn it on.
+#[test]
+fn a_case_that_copies_at_once() {
+    let l = Laptop::new();
+    let c = l.ui.global::<LetterCase>();
+    let settings = l.ui.global::<Settings>();
+    assert!(!settings.get_case_copies());
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    l.click(390.0, 52.0 + 260.0);
+    assert!(settings.get_case_copies());
+    let pick = |i: usize| {
+        l.click(48.0 + 77.0 * i as f32, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
+    };
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(3);
+        assert_eq!(l.ui.get_mode(), Mode::Case);
+    };
+    l.copied.replace("TEAM LUNCH".into());
+    open();
+    assert!(c.get_text() == "TEAM LUNCH" && !c.get_copied());
+    pick(2);
+    assert_eq!((l.copied.borrow().as_str(), c.get_copied()), ("Team lunch", true));
+    assert!(!l.ui.get_takes_keys(), "the other app has the keyboard, to paste it there");
+    // She stays while the mouse is on her, so another one can be picked.
+    l.wait(5000);
+    assert_eq!(l.ui.get_mode(), Mode::Case);
+    // The mouse on the text: a click there brings the keyboard back.
+    l.point(100.0, 32.0);
+    assert!(l.ui.get_on_text() && !l.ui.get_takes_keys());
+    pick(1);
+    assert_eq!(l.copied.borrow().as_str(), "team lunch");
+    l.away();
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    // Every case still starts from how it was.
+    open();
+    pick(3);
+    assert_eq!(l.copied.borrow().as_str(), "Team Lunch");
+    l.ui.invoke_fold();
+    l.wait(400);
+    // And it always starts with what was copied last.
+    l.copied.replace("see you AT 3PM".into());
+    open();
+    assert_eq!((c.get_text().as_str(), c.get_picked()), ("see you AT 3PM", -1));
 }
 
 #[test]

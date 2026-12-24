@@ -1,6 +1,6 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
-use crate::clipboard::{copy, copy_file, is_secret, paste};
+use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::reminders::Computer;
 use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, our_window};
 use crate::{office, workshop};
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use tadock_core::convert::{Kind, Picture, Way};
+use tadock_core::convert::{Kind, Picture, Way, text_of};
 use tadock_core::{Day, Moment, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
@@ -121,8 +121,8 @@ impl Computer for Laptop {
         office::has(way)
     }
 
-    fn convert(&self, number: u32, file: &Path, to: Kind) {
-        workshop::start(number, file, to);
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32) {
+        workshop::start(number, files, to, wait);
     }
 
     fn stop_converting(&self) {
@@ -190,6 +190,26 @@ impl Computer for Laptop {
         Some(path)
     }
 
+    fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let folder = shelf_folder()?;
+        let (stem, ending) = name.rsplit_once('.')?;
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| files::save(&folder, stem, ending, bytes))
+            .inspect_err(|why| self.trouble(&why.to_string()))
+            .ok()
+    }
+
+    fn text_in(&self, path: &Path) -> Result<String, &'static str> {
+        const TOO_MUCH: &str = "Too much text";
+        // Some letters take more than one byte, but never more than four.
+        if self.size(path) > 4 * MOST_LETTERS as u64 {
+            return Err(TOO_MUCH);
+        }
+        let bytes = std::fs::read(path).map_err(|_| "Can’t open it")?;
+        let text = text_of(&bytes).replace("\r\n", "\n");
+        if text.chars().count() > MOST_LETTERS { Err(TOO_MUCH) } else { Ok(text) }
+    }
+
     /// Only the names of the files count, because Windows can write the same folder in more than one way.
     fn clean_up(&self, except: &[PathBuf]) {
         let name = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
@@ -217,7 +237,9 @@ fn shelf_folder() -> Option<PathBuf> {
 pub fn shelf_pictures() -> Vec<PathBuf> {
     let files = shelf_folder().and_then(|folder| std::fs::read_dir(folder).ok());
     let paths = files.into_iter().flatten().flatten().map(|file| file.path());
-    paths.filter(|path| path.extension().is_some_and(|ending| ending == "png")).collect()
+    // Snaps are PNG, and pictures from web pages are anything else.
+    let is_picture = |path: &PathBuf| Kind::of(&path.to_string_lossy()).is_some_and(Kind::is_picture);
+    paths.filter(is_picture).collect()
 }
 
 /// How many messages are on the screen.

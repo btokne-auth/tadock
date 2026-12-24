@@ -1,5 +1,6 @@
 //! Saves new files next to the old ones, and never on top of something that is already there.
 
+use std::cmp::Ordering;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
@@ -64,9 +65,69 @@ pub fn tidy(name: &str) -> Option<String> {
     (!kept.is_empty() && !taken).then_some(short)
 }
 
+/// The order of names in a folder: "Photo 2" comes before "Photo 10".
+pub fn in_order(a: &str, b: &str) -> Ordering {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Bit {
+        Number(u128),
+        Letter(char),
+    }
+    // Takes a whole number off the front, or one letter.
+    fn next(text: &str) -> Option<(Bit, &str)> {
+        let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if let Ok(number) = text[..digits].parse() {
+            return Some((Bit::Number(number), &text[digits..]));
+        }
+        let first = text.chars().next()?;
+        Some((Bit::Letter(first), &text[first.len_utf8()..]))
+    }
+    let (low_a, low_b) = (a.to_lowercase(), b.to_lowercase());
+    let (mut one, mut two) = (low_a.as_str(), low_b.as_str());
+    loop {
+        match (next(one), next(two)) {
+            (Some((x, rest_x)), Some((y, rest_y))) => {
+                if x != y {
+                    return x.cmp(&y);
+                }
+                (one, two) = (rest_x, rest_y);
+            }
+            (x, y) => return x.is_some().cmp(&y.is_some()).then_with(|| a.cmp(b)),
+        }
+    }
+}
+
+/// One name for a few files: what the start of their names has in common, or else the first name.
+pub fn together(names: &[String]) -> String {
+    let Some(first) = names.first() else { return String::new() };
+    let same = |other: &String| first.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
+    let long = names.iter().map(same).min().unwrap_or(0);
+    let shared: String = first.chars().take(long).collect();
+    // "Photo 1" and "Photo 12" are "Photo", and "Trip (2)" and "Trip (3)" are "Trip".
+    let shared = shared.trim_end_matches(|c: char| c.is_ascii_digit() || " -_.,(#".contains(c));
+    if shared.chars().count() < 3 { first.clone() } else { shared.into() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_of_a_few_files() {
+        let mut names = ["Photo 10", "photo 2", "Photo 1", "IMG_0009", "IMG_10", "Photo", "Ana", "Photo 2b"];
+        names.sort_by(|a, b| in_order(a, b));
+        assert_eq!(
+            names,
+            ["Ana", "IMG_0009", "IMG_10", "Photo", "Photo 1", "photo 2", "Photo 2b", "Photo 10"]
+        );
+        assert_eq!(in_order("a", "a"), Ordering::Equal);
+        let one = |names: &[&str]| together(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
+        assert_eq!(one(&["Photo 1", "Photo 12"]), "Photo");
+        assert_eq!(one(&["NFS SCREENSHOT", "NFS SCREENSHOT (2)", "NFS SCREENSHOT (3)"]), "NFS SCREENSHOT");
+        assert_eq!(one(&["README - to pdf 1", "README - to pdf 2"]), "README - to pdf");
+        assert_eq!(one(&["Beach", "Lunch"]), "Beach");
+        assert_eq!(one(&["20261224_1", "20261224_2"]), "20261224_1");
+        assert_eq!(one(&["Señor", "Señora"]), "Señor");
+    }
 
     #[test]
     fn never_on_top_of_another() {

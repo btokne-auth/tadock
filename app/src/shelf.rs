@@ -16,8 +16,10 @@ use std::time::Duration;
 use tadock_core::store::{Shelved, Store, What};
 use tadock_core::{files, say};
 
-/// How long something that was removed or renamed can be taken back.
+/// How long something that was removed can be taken back.
 const UNDO: Duration = Duration::from_secs(5);
+/// The same for a new name. People first go and look at the file, so this waits, also while she's closed.
+const UNDO_NAME: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
 const SORRY: Duration = Duration::from_secs(4);
 const OPENING: Duration = Duration::from_millis(1600);
@@ -30,8 +32,18 @@ const MUCH: u64 = 500 << 20;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Load {
     Files(Vec<PathBuf>),
-    Link { address: String, name: String },
+    Link {
+        address: String,
+        name: String,
+    },
     Text(String),
+    /// A picture on a web page: its address if it has one, its name, and the picture itself once it's let
+    /// go.
+    Picture {
+        address: String,
+        name: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// What was put on the shelf, and how it was there before. For Undo.
@@ -43,8 +55,6 @@ struct Note {
     number: u32,
     text: String,
     good: bool,
-    /// It was renamed. This is how it was before.
-    before: Option<Shelved>,
 }
 
 pub struct Shelf {
@@ -55,11 +65,17 @@ pub struct Shelf {
     rows: Rc<VecModel<Row>>,
     part: Part,
     copied: Cell<i64>,
+    /// Its text was copied, and not the file.
+    copied_words: Cell<bool>,
     /// These were just added.
     fresh: RefCell<Vec<i64>>,
     /// The one that is getting a new name. 0 is none.
     renaming: Cell<i64>,
     note: RefCell<Option<Note>>,
+    /// The last one that was renamed, the way it was before. The number says which rename it was.
+    renamed: RefCell<Option<(u32, Shelved)>>,
+    /// The text that is open, and the one on the shelf that it's from.
+    open: RefCell<Option<Shelved>>,
     /// Removed, but they can still come back. Each time has its own number.
     leaving: RefCell<Vec<(u32, i64)>>,
     count: Cell<u32>,
@@ -89,7 +105,7 @@ impl Load {
                 if files.len() < 2 { first } else { format!("{first} and {} more", files.len() - 1) }
             }
             Load::Link { address, name } if name.trim().is_empty() => spoken(address),
-            Load::Link { name, .. } => in_short(name),
+            Load::Link { name, .. } | Load::Picture { name, .. } => in_short(name),
             Load::Text(text) => in_short(text),
         }
     }
@@ -98,6 +114,7 @@ impl Load {
         match self {
             Load::Files(files) => files.is_empty(),
             Load::Link { address, .. } => address.trim().is_empty(),
+            Load::Picture { name, .. } => name.is_empty(),
             Load::Text(text) => text.trim().is_empty(),
         }
     }
@@ -106,6 +123,13 @@ impl Load {
 /// It's something on the disk, not only text.
 fn is_file(on: &Shelved) -> bool {
     matches!(on.what, What::File | What::Picture)
+}
+
+/// A file with only text in it, so the text can be copied too.
+fn has_words(on: &Shelved) -> bool {
+    const KINDS: [&str; 9] = ["txt", "md", "markdown", "csv", "tsv", "log", "json", "ini", "srt"];
+    let ending = Path::new(&on.value).extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    on.what == What::File && KINDS.contains(&ending.as_str())
 }
 
 /// The name that shows. Everyone knows that a screenshot is a picture, so that one has no ending.
@@ -127,9 +151,12 @@ impl Shelf {
             rows: Rc::default(),
             part: Part::default(),
             copied: Cell::new(0),
+            copied_words: Cell::new(false),
             fresh: RefCell::default(),
             renaming: Cell::new(0),
             note: RefCell::default(),
+            renamed: RefCell::default(),
+            open: RefCell::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
         });
@@ -141,12 +168,16 @@ impl Shelf {
             on_scroll => |shelf, above| shelf.scroll(above as usize);
             on_point => |shelf, row| shelf.point(row);
             on_copy => |shelf, id| shelf.copy(id as i64);
+            on_copy_words => |shelf, id| shelf.copy_words(id as i64);
             on_open => |shelf, id| shelf.open(id as i64);
             on_remove => |shelf, id| shelf.remove(id as i64);
             on_keep => |shelf, id| shelf.keep(id as i64);
             on_start_rename => |shelf, id| shelf.start_rename(id as i64);
             on_rename => |shelf, id| shelf.rename(id as i64);
             on_add => |shelf| shelf.add();
+            on_copy_text => |shelf| shelf.copy_text();
+            on_open_file => |shelf| shelf.open_file();
+            on_close_text => |shelf| shelf.close_text();
         );
         ui.global::<Screen>().set_rows(ModelRc::from(shelf.rows.clone()));
         shelf
@@ -186,6 +217,19 @@ impl Shelf {
             }
             Load::Link { address, .. } => put(What::Link, &load.name(), address.trim()).into_iter().collect(),
             Load::Text(text) => put(What::Text, &load.name(), text).into_iter().collect(),
+            Load::Picture { address, name, bytes } => {
+                let (stem, ending) = parts(Path::new(name));
+                let name = files::tidy(&stem).unwrap_or("Picture".into()) + &ending;
+                let path = Some(bytes).filter(|bytes| !bytes.is_empty());
+                match path.and_then(|bytes| self.computer.save_picture(&name, bytes)) {
+                    Some(path) => put(What::Picture, &shown(What::Picture, &path), &place(&path)),
+                    // The page didn't give the picture away, but its address is still good.
+                    None if !address.is_empty() => put(What::Link, &load.name(), address),
+                    None => None,
+                }
+                .into_iter()
+                .collect()
+            }
         }
     }
 
@@ -305,34 +349,39 @@ impl Shelf {
     fn row(&self, i: usize, on: Shelved, days: Option<i64>) -> Row {
         let note = self.note.borrow();
         let note = note.as_ref().filter(|note| note.id == on.id && !on.gone);
-        let renamed = note.is_some_and(|note| note.before.is_some());
+        let renamed = self.renamed.borrow().as_ref().is_some_and(|(_, before)| before.id == on.id);
         let copied = self.copied.get() == on.id;
         let lost = is_file(&on) && !self.computer.there(Path::new(&on.value));
         let line = match (note, days) {
             _ if on.gone => "Removed".into(),
+            _ if copied && self.copied_words.get() => "Text copied".into(),
             _ if copied => "Copied".into(),
             (Some(note), _) => note.text.clone(),
             _ if lost => "Not found".into(),
+            _ if renamed => if is_file(&on) { "File renamed" } else { "Renamed" }.into(),
             (_, Some(days)) if !on.kept => say::left(days * 1440 - on.since.until(self.computer.now())),
-            _ => "Stays".into(),
+            (_, Some(_)) => "Stays".into(),
+            // Nothing ever clears, so there is nothing to say.
+            _ => String::new(),
         };
-        let button = if on.gone || renamed {
-            "Undo"
-        } else if on.kept {
-            "Kept"
-        } else {
-            "Keep"
+        let button = match days {
+            _ if on.gone || renamed => "Undo",
+            None => "",
+            _ if on.kept => "Kept",
+            _ => "Keep",
         };
         Row {
             id: on.id as i32,
             name: on.name.as_str().into(),
+            file: on.what == What::File,
             line: line.into(),
             button: button.into(),
             good: copied || note.is_some_and(|note| note.good),
             kept: button == "Kept",
             gone: on.gone,
             quiet: on.gone || copied || note.is_some(),
-            opens: !lost && on.what != What::Text,
+            words: !lost && has_words(&on),
+            opens: !lost,
             renaming: self.renaming.get() == on.id && !on.gone,
             picked: self.part.is_lit(i),
             fresh: self.fresh.borrow().contains(&on.id),
@@ -372,9 +421,9 @@ impl Shelf {
     }
 
     /// The row says this for a while.
-    fn say(&self, id: i64, text: &str, wait: Duration, good: bool, before: Option<Shelved>) {
+    fn say(&self, id: i64, text: &str, wait: Duration, good: bool) {
         let number = self.next_number();
-        *self.note.borrow_mut() = Some(Note { id, number, text: text.into(), good, before });
+        *self.note.borrow_mut() = Some(Note { id, number, text: text.into(), good });
         self.refresh();
         self.later(wait, move |shelf| {
             if shelf.note.borrow().as_ref().is_some_and(|note| note.number == number) {
@@ -390,7 +439,7 @@ impl Shelf {
     fn get(&self, id: i64) -> Option<Shelved> {
         let on = self.saved(self.store.on_shelf(id))?.filter(|on| !on.gone)?;
         if is_file(&on) && !self.computer.there(Path::new(&on.value)) {
-            self.say(id, "Not found", SORRY, false, None);
+            self.say(id, "Not found", SORRY, false);
             return None;
         }
         Some(on)
@@ -403,10 +452,22 @@ impl Shelf {
             What::File | What::Picture => self.computer.copy_file(Path::new(&on.value)),
             What::Link | What::Text => self.computer.copy(&on.value),
         };
-        if !copied {
-            return;
+        if copied {
+            self.copied(id, false);
         }
+    }
+
+    /// Copies what is in a text file, and not the file.
+    fn copy_words(&self, id: i64) {
+        let Some(on) = self.get(id) else { return };
+        if self.words(&on).is_some_and(|text| self.computer.copy(&text)) {
+            self.copied(id, true);
+        }
+    }
+
+    fn copied(&self, id: i64, words: bool) {
         self.copied.set(id);
+        self.copied_words.set(words);
         self.refresh();
         self.ui().set_aside(true);
         self.later(COPIED, move |shelf| {
@@ -417,20 +478,87 @@ impl Shelf {
         });
     }
 
+    /// The text itself, or what is in a text file. If there's none, the row says why.
+    fn words(&self, on: &Shelved) -> Option<String> {
+        if on.what == What::Text {
+            return Some(on.value.clone());
+        }
+        let why = match self.computer.text_in(Path::new(&on.value)) {
+            Ok(text) if text.trim().is_empty() => "No text in it",
+            Ok(text) => return Some(text),
+            Err(why) => why,
+        };
+        self.say(on.id, why, SORRY, false);
+        None
+    }
+
     fn open(&self, id: i64) {
         let Some(on) = self.get(id) else { return };
         match on.what {
+            What::Text => return self.show_text(on),
+            What::File if has_words(&on) => return self.show_text(on),
             What::File | What::Picture => self.computer.open(Path::new(&on.value)),
             What::Link => self.computer.open_link(&on.value),
-            What::Text => return,
         }
-        self.say(id, "Opening", OPENING, true, None);
+        self.say(id, "Opening", OPENING, true);
+    }
+
+    // The screen with a text
+
+    /// Text opens right here, where it can be copied, or become a snippet.
+    fn show_text(&self, on: Shelved) {
+        let Some(text) = self.words(&on) else { return };
+        let ui = self.ui();
+        let screen = Screen::get(&ui);
+        screen.set_text_name(on.name.as_str().into());
+        screen.set_text(text.as_str().into());
+        screen.set_text_file(on.what == What::File);
+        screen.set_text_copied(false);
+        *self.open.borrow_mut() = Some(on);
+        ui.invoke_open_text();
+    }
+
+    /// The name for a snippet and its text.
+    pub fn opened_text(&self) -> (String, String) {
+        let ui = self.ui();
+        let name = match self.open.borrow().as_ref() {
+            Some(on) if on.what == What::File => parts(Path::new(&on.value)).0,
+            // The name of a text is only how it starts.
+            _ => String::new(),
+        };
+        (name, Screen::get(&ui).get_text().into())
+    }
+
+    fn copy_text(&self) {
+        let ui = self.ui();
+        let screen = Screen::get(&ui);
+        if self.computer.copy(&screen.get_text()) {
+            screen.set_text_copied(true);
+            ui.set_aside(true);
+            self.later(COPIED, |shelf| {
+                close(&shelf.ui(), Mode::Text);
+            });
+        }
+    }
+
+    /// With the app that the user has for it.
+    fn open_file(&self) {
+        if let Some(on) = self.open.borrow().as_ref() {
+            self.computer.open(Path::new(&on.value));
+        }
+        self.ui().invoke_fold();
+    }
+
+    fn close_text(&self) {
+        self.open.take();
+        self.refresh();
+        self.ui().invoke_open_shelf();
     }
 
     /// The green button: keep it, let it clear again, or undo what was just done.
     fn keep(&self, id: i64) {
         let Some(Some(on)) = self.saved(self.store.on_shelf(id)) else { return self.refresh() };
-        let renamed = self.note.borrow().as_ref().is_some_and(|note| note.id == id && note.before.is_some());
+        let renamed = self.renamed.borrow().as_ref().is_some_and(|(_, before)| before.id == id);
         if on.gone {
             self.leaving.borrow_mut().retain(|(_, other)| *other != id);
             self.saved(self.store.take_off(id, false));
@@ -496,7 +624,7 @@ impl Shelf {
                     && new != on.name
                     && self.saved(self.store.rename_shelved(id, &new, &on.value)).is_some()
                 {
-                    self.say(id, "Renamed", UNDO, false, Some(on));
+                    self.can_undo(on);
                 }
             }
         }
@@ -506,16 +634,29 @@ impl Shelf {
     /// If Windows doesn't want it, nothing changes and the row says why.
     fn move_file(&self, on: &Shelved, new: &Path, undo: bool) {
         if let Err(why) = self.computer.rename(Path::new(&on.value), new) {
-            return self.say(on.id, why, SORRY, false, None);
+            return self.say(on.id, why, SORRY, false);
         }
         self.saved(self.store.rename_shelved(on.id, &shown(on.what, new), &place(new)));
         if undo {
-            self.say(on.id, "File renamed", UNDO, false, Some(on.clone()));
+            self.can_undo(on.clone());
         }
     }
 
+    /// It has a new name. This is how it was before.
+    fn can_undo(&self, before: Shelved) {
+        let number = self.next_number();
+        *self.renamed.borrow_mut() = Some((number, before));
+        self.note.take();
+        self.later(UNDO_NAME, move |shelf| {
+            if shelf.renamed.borrow().as_ref().is_some_and(|(other, _)| *other == number) {
+                shelf.renamed.take();
+                shelf.refresh();
+            }
+        });
+    }
+
     fn undo_rename(&self, on: &Shelved) {
-        if let Some(before) = self.note.take().and_then(|note| note.before) {
+        if let Some((_, before)) = self.renamed.take() {
             if is_file(on) {
                 self.move_file(on, Path::new(&before.value), false);
             } else {
@@ -530,6 +671,10 @@ impl Shelf {
     /// Escape. False if it has nothing to do here, so TaDock closes.
     pub fn escape(&self) -> bool {
         let ui = self.ui();
+        if ui.get_mode() == Mode::Text {
+            self.close_text();
+            return true;
+        }
         if ui.get_mode() != Mode::Shelf {
             return false;
         }
@@ -556,5 +701,6 @@ impl Shelf {
         }
         self.copied.set(0);
         self.note.take();
+        self.open.take();
     }
 }

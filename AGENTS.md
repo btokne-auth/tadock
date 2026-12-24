@@ -31,11 +31,14 @@ cargo test -p tadock-core
 # on any computer: clicks and types in every screen. Run it before sending a change
 cargo test -p tadock
 
-# only on Windows, after a build: draws a few chats and lets Windows read them (GitHub runs these two too)
+# only on Windows, after a build: draws a few chats and lets Windows read them (GitHub runs these three too)
 cargo run --release --example reading
 
 # only on Windows, after a build: converts a few files with TaDock
 cargo run --release --example converting
+
+# only on Windows, after a build: moves the mouse, and drags a file onto the cat
+cargo run --release --example dragging
 ```
 
 ## Structure
@@ -53,7 +56,7 @@ cargo run --release --example converting
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, opening one, and the Recycle Bin also run there.
 - `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
 - `app/src/drop.rs`: hears it when files, links or text are dragged over her.
-- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, and staying on top.
+- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, staying on top, and what her eyes follow.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/pin.rs`: a snap that stays on top of other windows: moving, resizing and unpinning it.
@@ -61,7 +64,7 @@ cargo run --release --example converting
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste, also of files.
-- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs` and `converting.rs`: the checks that need a real Windows.
+- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
@@ -74,8 +77,8 @@ cargo run --release --example converting
   - `docx_in.rs`, `docx_out.rs`: Word. `xlsx_in.rs`: Excel. `md_in.rs`: Markdown and plain text. `pdf_out.rs`: writes a PDF, with `font.rs`.
   - `pdf_in.rs`: finds the lines, columns, lists and tables on a PDF page, from the letters that `pdf_file.rs`, `pdf_fonts.rs` and `pdf_ink.rs` read.
   - `pack.rs` and `xml.rs`: opening and packing the files inside a DOCX or XLSX.
-  - `picture.rs`: writes a PNG, puts a picture in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF.
-- `core/src/files.rs`: names for new files. Never on top of another one.
+  - `picture.rs`: writes a PNG, puts pictures in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF, also one that moves.
+- `core/src/files.rs`: names for new files, and their order. Never on top of another one.
 - `core/tests/files/`: documents to test with, and next to each one what should come out.
 - `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
@@ -87,10 +90,18 @@ cargo run --release --example converting
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
 - **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
-- **In progress:** changes after Pau's tests on Dec 24: a pin can be resized from every side and corner, the text in letter case stays until it's cleared, and only Copy copies it. Built, still to check on Pau's laptop
-- **In progress:** D8, converting documents and dropping files on her. Built, still to check on Pau's laptop, above all everything that needs the real Word and Excel
-- **In progress:** D9, converting images, the shelf, and Keep on the snap card and on the card for a dropped file. Built, still to check on Pau's laptop
-- **To check:** Unpin must not take the keyboard from the app in use. VS Code looked inactive in one of Pau's screenshots. It didn't happen in the test here, but `pin.rs` now gives the keyboard back if it does
+- **Done:** the changes after Pau's tests on Dec 24 (`d7b.patch`): a pin can be resized from every side and corner, the text in letter case stays until it's cleared, only Copy copies it, and Unpin leaves the keyboard with the app in use. All work on Pau's laptop
+- **Done:** D8, converting documents: MD to PDF, PDF to TXT, PDF pages as pictures, and the PDF button for a real Word and a real Excel file all work on Pau's laptop
+- **In progress:** D9, converting images, the shelf, and Keep on the snap card and on the card for a dropped file. Renaming the real file, a picture to GIF, and reading the text in a picture work on Pau's laptop. Still to check: dragging from a folder on the laptop, links and text from Opera, Keep on a snap, and the Recycle Bin
+- **Built, waits for Pau's test:** the changes after her tests on Dec 25 (`d9b.patch`):
+  - Convert says what a file becomes and what that is good for, and nothing starts before the green button is pressed. A few pictures become one moving GIF, or one PDF
+  - Text files on the shelf can be read, copied and added to snippets right there. Text can also be dropped on her as a new snippet
+  - Her eyes follow what is dragged, anywhere on the screen
+  - Dragging: while Convert is open she takes everything, and a picture from a web page is kept as the picture itself
+  - Undo for a new name stays for 2 minutes, also on the card of a new file
+  - A setting that copies a case as soon as it's picked. Off at first
+  - Better files: code and titles stay in order, and a wide Excel sheet fits on the page
+- **Next:** "How to use" in Settings: a short tour with a small moving picture for every step, grouped by feature (Pau's idea, Dec 25)
 - **Pending:** D10 (see `docs/scope.md`)
 
 ## Project rules

@@ -6,7 +6,10 @@ use crate::convert::{Converter, News, Zone};
 use crate::drawer::Drawer;
 use crate::rows::show;
 use crate::shelf::{Load, Put, Shelf};
-use crate::{Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Snap, TaDock};
+use crate::{
+    Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Shelf as Screen, Snap,
+    TaDock,
+};
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
@@ -35,13 +38,15 @@ pub trait Computer {
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
 
-    /// Lets the user pick a file to convert, or some for the shelf. The answer comes later, with
-    /// `Desk::file_chosen` or `Desk::files_added`.
+    /// Lets the user pick files to convert, or for the shelf. The answer comes later, with
+    /// `Desk::files_chosen` or `Desk::files_added`.
     fn choose(&self, for_shelf: bool);
     /// Is the program there that this needs?
     fn has(&self, way: Way) -> bool;
-    /// Starts to convert a file. How it goes comes later, with `Desk::converted` and this number.
-    fn convert(&self, number: u32, file: &Path, to: Kind);
+    /// Starts to convert a file, or a few pictures into one. How it goes comes later, with
+    /// `Desk::converted` and this number. In a moving GIF, every picture waits this many hundredths of a
+    /// second for the next.
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32);
     fn stop_converting(&self);
     /// Opens a file or a folder with the program that Windows uses for it.
     fn open(&self, path: &Path);
@@ -59,6 +64,10 @@ pub trait Computer {
     /// Saves the last snap as a picture in TaDock's own folder. None if it didn't work. The user already
     /// knows then.
     fn save_snap(&self, name: &str) -> Option<PathBuf>;
+    /// The same for a picture that was dragged from a web page. `name` has its ending, like "cat.jpg".
+    fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf>;
+    /// What is in a text file. If it doesn't work, this says why, for the user.
+    fn text_in(&self, path: &Path) -> Result<String, &'static str>;
     /// Moves the pictures in that folder to the Recycle Bin, except these.
     fn clean_up(&self, except: &[PathBuf]);
 }
@@ -297,11 +306,19 @@ impl Desk {
             on_copy => |desk| desk.copy_snap();
             on_keep => |desk| desk.keep_snap();
         );
+        // From the shelf to the snippets.
+        on!(self, ui.global::<Screen>(),
+            on_to_snippets => |desk| {
+                let (name, text) = desk.shelf.opened_text();
+                desk.drawer.add_text(&name, &text);
+            };
+        );
         on!(self, ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
             on_set_sound => |desk, on| desk.set("sound", if on { "on" } else { "off" });
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
+            on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
         );
         ui.global::<Reminders>().set_items(ModelRc::from(self.items.clone()));
     }
@@ -333,6 +350,7 @@ impl Desk {
             "never" => 2,
             _ => 1,
         });
+        settings.set_case_copies(self.setting("case", "shows") == "copies");
         settings.set_version(env!("CARGO_PKG_VERSION").into());
         self.computer.start_with_windows(start);
         self.follow_look();
@@ -1214,9 +1232,9 @@ impl Desk {
 
 /// Files: converting them, and dropping them on her. Links and text can be dropped too.
 impl Desk {
-    /// The user picked a file. None if they changed their mind.
-    pub fn file_chosen(&self, file: Option<&Path>) {
-        self.converter.picked(file);
+    /// The user picked files to convert. None if they changed their mind.
+    pub fn files_chosen(&self, files: &[PathBuf]) {
+        self.converter.picked(files);
     }
 
     /// The user picked files for the shelf.
@@ -1238,21 +1256,33 @@ impl Desk {
 
     /// Where it is now, counted from the panel's top left corner. False if nothing would happen here.
     pub fn moved(&self, x: f32, y: f32) -> bool {
+        self.watch(Some((x, y)));
         self.converter.move_over(x, y).is_some()
     }
 
     pub fn left(&self) {
+        self.watch(None);
         self.converter.left();
     }
 
+    /// Her eyes follow something that is dragged to here, counted the same way. None: it's over.
+    pub fn watch(&self, at: Option<(f32, f32)>) {
+        let ui = self.ui();
+        if let Some((x, y)) = at {
+            ui.set_seen_x(x);
+            ui.set_seen_y(y);
+        }
+        ui.set_watches(at.is_some());
+    }
+
     pub fn dropped(&self, load: &Load, x: f32, y: f32) {
+        self.watch(None);
         let Some(zone) = self.converter.move_over(x, y) else { return self.left() };
         self.converter.let_go();
         match (zone, load) {
-            (Zone::Convert, Load::Files(files)) => {
-                files.iter().take(1).for_each(|file| self.converter.chosen(file))
-            }
-            (Zone::Convert, _) => self.left(),
+            (Zone::Convert, Load::Files(files)) => self.converter.chosen(files),
+            (Zone::Snippet, Load::Text(text)) => self.drawer.add_text("", text),
+            (Zone::Convert | Zone::Snippet, _) => self.card_over(),
             (Zone::Remind, _) => self.remind_of(load),
             (Zone::Keep, _) => {
                 let put = self.shelf.put(load);
@@ -1271,7 +1301,7 @@ impl Desk {
         let (mut name, mut at, mut repeat, mut date) = (load.name(), tomorrow, Repeat::Once, None);
         let note = match load {
             Load::Files(_) => "",
-            Load::Link { address, .. } => address,
+            Load::Link { address, .. } | Load::Picture { address, .. } => address,
             Load::Text(text) => {
                 let heard = read(&name, now);
                 if let Some(when) = heard.when().filter(|when| *when > now && !heard.unclear) {

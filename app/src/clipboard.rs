@@ -12,7 +12,7 @@ use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock,
 const TEXT: u32 = 13;
 const FILES: u32 = 15;
 /// More letters than this in one go would make typing slow. It's about 40 pages.
-const MOST: usize = 100_000;
+pub const MOST_LETTERS: usize = 100_000;
 
 /// There is more text on the clipboard than TaDock takes.
 pub struct TooLong;
@@ -90,9 +90,9 @@ pub fn paste(owner: HWND) -> Result<String, TooLong> {
         let mut text = Ok(String::new());
         if !start.is_null() {
             let room = GlobalSize(block) / 2;
-            let letters = std::slice::from_raw_parts(start, room.min(MOST + 1));
+            let letters = std::slice::from_raw_parts(start, room.min(MOST_LETTERS + 1));
             text = match letters.iter().position(|letter| *letter == 0) {
-                None if room > MOST => Err(TooLong),
+                None if room > MOST_LETTERS => Err(TooLong),
                 end => Ok(String::from_utf16_lossy(&letters[..end.unwrap_or(room)]).replace("\r\n", "\n")),
             };
             GlobalUnlock(block);

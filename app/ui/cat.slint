@@ -20,6 +20,9 @@ component HeadShape inherits Path {
 
 export component CatHead {
     in property <Mood> mood: Mood.asleep;
+    // Where her eyes look, from -1 to 1. 0 is straight ahead.
+    in property <float> look-x;
+    in property <float> look-y;
     property <float> s: self.width / 96px;
     property <string> outline: "M10 96V52C10 44 11 38 13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C41 17 55 17 65 20C71 14.5 78 9.5 84.6 5C87.4 3 90.4 4.6 90 8C89 16 86 25 83 33C85 38 86 44 86 52V96Z";
     height: self.width;
@@ -47,6 +50,8 @@ export component CatHead {
     }
     if mood == Mood.awake: HeadShape {
         s: s;
+        x: (3 * look-x - 4) * 1px * s;
+        y: (2 * look-y - 4) * 1px * s;
         commands: "M28 43A3 6.5 0 0 1 34 43A3 6.5 0 0 1 28 43ZM62 43A3 6.5 0 0 1 68 43A3 6.5 0 0 1 62 43Z";
         fill: Look.cat;
     }
@@ -62,6 +67,8 @@ export component CatHead {
     }
     if mood == Mood.curious: HeadShape {
         s: s;
+        x: (3 * look-x - 4) * 1px * s;
+        y: (3 * look-y - 4) * 1px * s;
         commands: "M25 43A6 7 0 0 1 37 43A6 7 0 0 1 25 43ZM59 43A6 7 0 0 1 71 43A6 7 0 0 1 59 43Z";
         fill: Look.cat;
     }

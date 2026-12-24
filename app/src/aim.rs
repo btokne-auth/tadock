@@ -3,7 +3,7 @@
 use crate::computer::wide;
 use crate::picture::Picture;
 use crate::reader::Shot;
-use crate::window::no_fading;
+use crate::window::{no_fading, watch_mouse};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -257,7 +257,10 @@ unsafe extern "system" fn on_message(hwnd: HWND, message: u32, w: WPARAM, l: LPA
         WM_PAINT => aim.paint(),
         WM_ERASEBKGND => return 1,
         WM_LBUTTONDOWN => aim.start(),
-        WM_MOUSEMOVE => aim.drag(),
+        WM_MOUSEMOVE => {
+            aim.drag();
+            watch_mouse();
+        }
         WM_LBUTTONUP => {
             aim.let_go(true);
             unsafe { ReleaseCapture() };

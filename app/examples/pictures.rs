@@ -46,6 +46,10 @@ impl Platform for Paper {
     }
 }
 
+/// What is in every text file here.
+const NOTES: &str = "Site visit, Dec 22\n\nMeet at the front gate at 8. Bring an ID and the list of rooms. The guard \
+    keeps the keys until we're back.\n\nRooms: 201, 204 and the storage room beside the stairs.";
+
 /// A computer with its own time.
 #[derive(Clone)]
 struct Pretend(Rc<Cell<Moment>>);
@@ -78,7 +82,7 @@ impl reminders::Computer for Pretend {
     fn has(&self, _way: Way) -> bool {
         true
     }
-    fn convert(&self, _number: u32, _file: &Path, _to: Kind) {}
+    fn convert(&self, _number: u32, _files: &[PathBuf], _to: Kind, _wait: u32) {}
     fn stop_converting(&self) {}
     fn open(&self, _path: &Path) {}
     fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
@@ -96,6 +100,12 @@ impl reminders::Computer for Pretend {
     }
     fn save_snap(&self, name: &str) -> Option<PathBuf> {
         Some(format!("{name}.png").into())
+    }
+    fn save_picture(&self, name: &str, _bytes: &[u8]) -> Option<PathBuf> {
+        Some(name.into())
+    }
+    fn text_in(&self, _path: &Path) -> Result<String, &'static str> {
+        Ok(NOTES.into())
     }
     fn clean_up(&self, _except: &[PathBuf]) {}
 }
@@ -409,10 +419,21 @@ fn main() {
     snap("convert, a file over it");
     desk.dropped(&file("Report.docx"), 200.0, 60.0);
     snap("convert, choose a type");
-    desk.file_chosen(Some(Path::new("Minutes of the meeting with the sales team, final version.pdf")));
+    let choose = |names: &[&str]| desk.files_chosen(&names.iter().map(PathBuf::from).collect::<Vec<_>>());
+    choose(&["Minutes of the meeting with the sales team, final version.pdf"]);
+    ui.global::<Convert>().invoke_pick(1);
     snap("convert, a long name");
-    desk.file_chosen(Some(Path::new("Report.docx")));
-    ui.global::<Convert>().invoke_pick(0);
+    choose(&["Trip 3.jpg", "Trip 1.jpg", "Trip 2.png", "Trip 10.jpg"]);
+    snap("convert, a few pictures");
+    ui.global::<Convert>().invoke_pick(1);
+    snap("convert, a few pictures as a PDF");
+    choose(&["Beach.jpg"]);
+    ui.global::<Convert>().invoke_pick(2);
+    snap("convert, a picture");
+    choose(&["Party.gif"]);
+    snap("convert, only one kind");
+    choose(&["Report.docx"]);
+    ui.global::<Convert>().invoke_start();
     desk.converted(1, convert::News::Part(0.62));
     snap("converting");
     let made = |name: &str, count| convert::News::Made { path: name.into(), count, beside: true };
@@ -426,14 +447,15 @@ fn main() {
     snap("converted, a new name");
     press(Key::Return.into());
     view.dispatch_event(WindowEvent::PointerExited);
+    snap("converted, renamed");
     ui.invoke_fold();
     for (number, dark) in [(2, false), (3, true)] {
         ui.global::<Look>().set_dark(dark);
-        desk.file_chosen(Some(Path::new("Report.docx")));
+        choose(&["Report.docx"]);
         if dark {
             snap("convert, choose a type, dark");
         }
-        ui.global::<Convert>().invoke_pick(0);
+        ui.global::<Convert>().invoke_start();
         desk.converted(number, convert::News::Failed(convert::Why::NoWord));
         pass(800);
         snap(if dark { "not converted, dark" } else { "not converted" });
@@ -447,8 +469,9 @@ fn main() {
     }
     ui.global::<Convert>().invoke_begin();
     ui.invoke_open_convert();
-    desk.file_chosen(Some(Path::new("Scan.pdf")));
+    choose(&["Scan.pdf"]);
     ui.global::<Convert>().invoke_pick(1);
+    ui.global::<Convert>().invoke_start();
     desk.converted(4, convert::News::Part(0.3));
     point(280.0, 48.0 + 24.0);
     snap("converting, mouse on it, dark");
@@ -461,6 +484,11 @@ fn main() {
     desk.over(&file("song.mp3"));
     desk.moved(190.0, 40.0);
     snap("an unknown file over her");
+    desk.left();
+    pass(1000);
+    desk.over(&Load::Text("Room 301, ask for Leo".into()));
+    desk.moved(60.0, 40.0);
+    snap("text over her");
     desk.left();
 
     // The shelf.
@@ -524,6 +552,33 @@ fn main() {
     ui.global::<Look>().set_dark(false);
     ui.invoke_escaped();
     ui.invoke_fold();
+    // Text on the shelf.
+    pass(1000);
+    desk.files_added(&["Notes from the site visit in December, second version.txt".into()]);
+    pass(1500);
+    snap("shelf, a long name");
+    point(200.0, row(0.0));
+    snap("shelf, mouse on a text file");
+    click(280.0, row(0.0));
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("a text from the shelf");
+    ui.global::<Look>().set_dark(true);
+    snap("a text from the shelf, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.global::<Shelf>().invoke_to_snippets();
+    snap("a text becomes a snippet");
+    ui.global::<Snippets>().invoke_back();
+    ui.invoke_fold();
+    pass(1000);
+    ui.global::<Settings>().invoke_set_shelf(2);
+    ui.invoke_open();
+    pass(700);
+    tool(4.0);
+    point(200.0, row(1.0));
+    snap("shelf that never clears");
+    ui.global::<Settings>().invoke_set_shelf(1);
+    ui.invoke_fold();
+    pass(1000);
     let more: Vec<PathBuf> = (1..=20).map(|n| format!("Site visit, photo {n}.jpg").into()).collect();
     desk.files_added(&more);
     pass(1500);

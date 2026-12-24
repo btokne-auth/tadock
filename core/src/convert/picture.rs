@@ -3,6 +3,7 @@
 use super::Paper;
 use super::pack::{pack, sum};
 use super::pdf_out::{File, wide};
+use crate::resize::resize;
 use std::collections::HashMap;
 
 /// A picture in memory. Every pixel is four bytes: red, green, blue, and how solid it is.
@@ -92,6 +93,51 @@ impl Picture {
         }
         let pixels = self.on_white().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
         Picture { pixels, ..self }
+    }
+
+    /// Where it looks different from another one of the same size: the left side, the top, the width and
+    /// the height. One pixel if nothing is different.
+    pub fn changed(&self, before: &Picture) -> [usize; 4] {
+        let wide = self.w * 4;
+        let other = |y: &usize| self.pixels[y * wide..][..wide] != before.pixels[y * wide..][..wide];
+        let (Some(top), Some(low)) = ((0..self.h).find(other), (0..self.h).rfind(other)) else {
+            return [0, 0, 1, 1];
+        };
+        let other = |x: &usize| {
+            let pixel = |of: &Picture, y: usize| -> [u8; 4] {
+                let at = y * wide + x * 4;
+                [of.pixels[at], of.pixels[at + 1], of.pixels[at + 2], of.pixels[at + 3]]
+            };
+            (top..=low).any(|y| pixel(self, y) != pixel(before, y))
+        };
+        let left = (0..self.w).find(other).unwrap_or(0);
+        let right = (0..self.w).rfind(other).unwrap_or(left);
+        [left, top, right + 1 - left, low + 1 - top]
+    }
+
+    /// Cuts this part out: the left side, the top, the width and the height.
+    pub fn part(&self, [x, y, w, h]: [usize; 4]) -> Picture {
+        let rows = self.pixels.chunks_exact(self.w * 4).skip(y).take(h);
+        Picture { w, h, pixels: rows.flat_map(|row| &row[x * 4..(x + w) * 4]).copied().collect() }
+    }
+
+    /// In the middle of a white sheet of this size. It gets smaller if it has to, but never bigger.
+    pub fn on_sheet(&self, w: usize, h: usize) -> Picture {
+        let less = (w as f32 / self.w as f32).min(h as f32 / self.h as f32).min(1.0);
+        let new = |size: usize, most: usize| ((size as f32 * less).round() as usize).clamp(1, most);
+        let (new_w, new_h) = (new(self.w, w), new(self.h, h));
+        let small = match (new_w, new_h) == (self.w, self.h) {
+            true => self.on_white(),
+            false => resize(&self.on_white(), (self.w, self.h), (new_w, new_h)),
+        };
+        let (left, top) = ((w - new_w) / 2, (h - new_h) / 2);
+        let mut pixels = vec![255; w * h * 4];
+        for (row, old) in pixels.chunks_exact_mut(w * 4).skip(top).zip(small.chunks_exact(new_w * 3)) {
+            for (pixel, old) in row[left * 4..].chunks_exact_mut(4).zip(old.chunks_exact(3)) {
+                pixel[..3].copy_from_slice(old);
+            }
+        }
+        Picture { w, h, pixels }
     }
 
     /// Cameras save a photo the way they were held, and write down how it has to be turned: a number
@@ -243,62 +289,84 @@ pub enum Inside<'a> {
     Pixels(&'a Picture),
 }
 
-/// A PDF with one page, in the shape of the picture and as wide as the paper. None if this JPG can't go
-/// in as it is. Then its pixels can.
-pub fn to_pdf(inside: Inside, title: &str, paper: Paper) -> Option<Vec<u8>> {
-    let mut file = File::default();
-    let (picture, (w, h), how) = match inside {
-        Inside::Jpg(bytes) => {
-            let jpg = look_at_jpg(bytes).filter(|jpg| jpg.simple)?;
-            let colours = file.colours(&jpg);
-            let mirror = if jpg.inks == 4 && jpg.adobe { "/Decode[1 0 1 0 1 0 1 0]" } else { "" };
-            let about = format!("{}{mirror}/ColorSpace{colours}/Filter/DCTDecode", size(jpg.w, jpg.h));
-            let turned = jpg.turned >= 5;
-            let shape = if turned { (jpg.h, jpg.w) } else { (jpg.w, jpg.h) };
-            (file.raw(&about, bytes), shape, jpg.turned)
-        }
-        Inside::Pixels(p) => {
-            let few = p.clone().solid().few_colours();
-            let (colours, bytes, inks) = match few {
-                Some((colours, numbers)) => {
-                    let list: String =
-                        colours.iter().map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])).collect();
-                    let last = colours.len() - 1;
-                    (format!("[/Indexed/DeviceRGB {last}<{list}>]"), plain_rows(&numbers, p.w), 1)
-                }
-                None => ("/DeviceRGB".into(), rows(&p.on_white(), p.w * 3, 3), 3),
-            };
-            let about = format!(
-                "{}/ColorSpace{colours}/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors {inks}/Columns {}>>",
-                size(p.w, p.h),
-                p.w
-            );
-            (file.raw(&about, &pack(&bytes, true)), (p.w, p.h), 1)
-        }
-    };
-    let (across, down) = page(w as f32, h as f32, paper);
-    // Where the right side, the top and the bottom left corner of the picture go.
-    let place = match how {
-        2 => [-across, 0.0, 0.0, down, across, 0.0],
-        3 => [-across, 0.0, 0.0, -down, across, down],
-        4 => [across, 0.0, 0.0, -down, 0.0, down],
-        5 => [0.0, -down, -across, 0.0, across, down],
-        6 => [0.0, -down, across, 0.0, 0.0, down],
-        7 => [0.0, down, across, 0.0, 0.0, 0.0],
-        8 => [0.0, down, -across, 0.0, across, 0.0],
-        _ => [across, 0.0, 0.0, down, 0.0, 0.0],
-    };
-    let place = place.map(|n| format!("{n:.2}")).join(" ");
-    let ink = file.stream("", format!("q {place} cm /P Do Q").as_bytes());
-    let all = file.next();
-    let page = file.add(format!(
-        "<</Type/Page/Parent {all} 0 R/MediaBox[0 0 {across:.2} {down:.2}]/Contents {ink} 0 R\
-         /Resources<</XObject<</P {picture} 0 R>>>>>>"
-    ));
-    file.set(all, format!("<</Type/Pages/Count 1/Kids[{page} 0 R]>>"));
-    let main = file.add(format!("<</Type/Catalog/Pages {all} 0 R>>"));
-    let about = file.add(format!("<</Title{}/Producer(TaDock)>>", wide(title)));
-    Some(file.finish(main, about))
+/// A PDF with one picture on every page. A page has the shape of its picture, and is as wide as the paper.
+pub struct Album {
+    file: File,
+    paper: Paper,
+    /// The part that lists all the pages, and the pages.
+    all: usize,
+    pages: Vec<usize>,
+}
+
+impl Album {
+    pub fn new(paper: Paper) -> Album {
+        let mut file = File::default();
+        let all = file.next();
+        Album { file, paper, all, pages: Vec::new() }
+    }
+
+    /// Adds a page. False if this JPG can't go in as it is. Then its pixels can.
+    pub fn add(&mut self, inside: Inside) -> bool {
+        let file = &mut self.file;
+        let (picture, (w, h), how) = match inside {
+            Inside::Jpg(bytes) => {
+                let Some(jpg) = look_at_jpg(bytes).filter(|jpg| jpg.simple) else { return false };
+                let colours = file.colours(&jpg);
+                let mirror = if jpg.inks == 4 && jpg.adobe { "/Decode[1 0 1 0 1 0 1 0]" } else { "" };
+                let about = format!("{}{mirror}/ColorSpace{colours}/Filter/DCTDecode", size(jpg.w, jpg.h));
+                let turned = jpg.turned >= 5;
+                let shape = if turned { (jpg.h, jpg.w) } else { (jpg.w, jpg.h) };
+                (file.raw(&about, bytes), shape, jpg.turned)
+            }
+            Inside::Pixels(p) => {
+                let few = p.clone().solid().few_colours();
+                let (colours, bytes, inks) = match few {
+                    Some((colours, numbers)) => {
+                        let list: String =
+                            colours.iter().map(|c| format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])).collect();
+                        let last = colours.len() - 1;
+                        (format!("[/Indexed/DeviceRGB {last}<{list}>]"), plain_rows(&numbers, p.w), 1)
+                    }
+                    None => ("/DeviceRGB".into(), rows(&p.on_white(), p.w * 3, 3), 3),
+                };
+                let about = format!(
+                    "{}/ColorSpace{colours}/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors {inks}/Columns {}>>",
+                    size(p.w, p.h),
+                    p.w
+                );
+                (file.raw(&about, &pack(&bytes, true)), (p.w, p.h), 1)
+            }
+        };
+        let (across, down) = page(w as f32, h as f32, self.paper);
+        // Where the right side, the top and the bottom left corner of the picture go.
+        let place = match how {
+            2 => [-across, 0.0, 0.0, down, across, 0.0],
+            3 => [-across, 0.0, 0.0, -down, across, down],
+            4 => [across, 0.0, 0.0, -down, 0.0, down],
+            5 => [0.0, -down, -across, 0.0, across, down],
+            6 => [0.0, -down, across, 0.0, 0.0, down],
+            7 => [0.0, down, across, 0.0, 0.0, 0.0],
+            8 => [0.0, down, -across, 0.0, across, 0.0],
+            _ => [across, 0.0, 0.0, down, 0.0, 0.0],
+        };
+        let place = place.map(|n| format!("{n:.2}")).join(" ");
+        let ink = file.stream("", format!("q {place} cm /P Do Q").as_bytes());
+        self.pages.push(file.add(format!(
+            "<</Type/Page/Parent {} 0 R/MediaBox[0 0 {across:.2} {down:.2}]/Contents {ink} 0 R\
+             /Resources<</XObject<</P {picture} 0 R>>>>>>",
+            self.all
+        )));
+        true
+    }
+
+    pub fn finish(mut self, title: &str) -> Vec<u8> {
+        let pages: String = self.pages.iter().map(|page| format!("{page} 0 R ")).collect();
+        let list = format!("<</Type/Pages/Count {}/Kids[{}]>>", self.pages.len(), pages.trim_end());
+        self.file.set(self.all, list);
+        let main = self.file.add(format!("<</Type/Catalog/Pages {} 0 R>>", self.all));
+        let about = self.file.add(format!("<</Title{}/Producer(TaDock)>>", wide(title)));
+        self.file.finish(main, about)
+    }
 }
 
 fn size(w: usize, h: usize) -> String {
@@ -391,6 +459,34 @@ mod tests {
             above = new;
         }
         Picture { w, h, pixels }
+    }
+
+    #[test]
+    fn on_a_sheet() {
+        // Half as large, so there is white above and below.
+        let red = Picture { w: 20, h: 10, pixels: [200, 0, 0, 255].repeat(200) };
+        let sheet = red.on_sheet(10, 9);
+        let pixel = |x: usize, y: usize| &sheet.pixels[(y * 10 + x) * 4..][..4];
+        assert_eq!((sheet.w, sheet.h), (10, 9));
+        assert_eq!((pixel(0, 1), pixel(0, 2), pixel(9, 6), pixel(9, 7)), {
+            let (white, red) = (&[255; 4][..], &[200, 0, 0, 255][..]);
+            (white, red, red, white)
+        });
+        // It never gets bigger, and what was see-through is white.
+        let clear = Picture { w: 2, h: 1, pixels: vec![0, 0, 0, 0, 9, 9, 9, 255] };
+        assert_eq!(clear.on_sheet(4, 3).part([1, 1, 2, 1]).pixels, [255, 255, 255, 255, 9, 9, 9, 255]);
+        assert_eq!(red.on_sheet(20, 10), red);
+    }
+
+    #[test]
+    fn a_page_for_every_picture() {
+        let mut album = Album::new(Paper::A4);
+        assert!(album.add(Inside::Pixels(&sample(false))));
+        assert!(album.add(Inside::Pixels(&sample(true))));
+        assert!(!album.add(Inside::Jpg(b"not a photo")));
+        let pdf = String::from_utf8_lossy(&album.finish("Trip")).into_owned();
+        assert!(pdf.contains("/Count 2/Kids["));
+        assert_eq!(pdf.matches("/Type/Page/").count(), 2);
     }
 
     #[test]

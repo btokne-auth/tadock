@@ -242,28 +242,87 @@ fn unpack(packed: &[u8], bits: u8, most: usize) -> Vec<u8> {
     out
 }
 
-/// A GIF with one picture. `numbers` says for every pixel which of the colours it has. There are 256 of
-/// them at most, and one can be see-through. None if the picture is too large for a GIF.
-pub fn write(w: usize, h: usize, colours: &[[u8; 4]], numbers: &[u8]) -> Option<Vec<u8>> {
-    let size = [u16::try_from(w).ok()?.to_le_bytes(), u16::try_from(h).ok()?.to_le_bytes()].concat();
-    let bits = (1..8).find(|bits| colours.len() <= 1 << bits).unwrap_or(8u8);
+/// The start of the file. The list of colours can be empty, if every picture has its own.
+fn start(w: usize, h: usize, colours: &[[u8; 4]]) -> Option<Vec<u8>> {
     let mut out = b"GIF89a".to_vec();
-    out.extend(&size);
-    out.extend([0xF0 | (bits - 1), 0, 0]);
-    let list = colours.iter().chain(std::iter::repeat(&[0; 4])).take(1 << bits);
-    out.extend(list.flat_map(|c| [c[0], c[1], c[2]]));
-    if let Some(clear) = colours.iter().position(|c| c[3] == 0) {
-        out.extend([0x21, 0xF9, 4, 1, 0, 0, clear as u8, 0]);
+    for size in [w, h] {
+        out.extend(u16::try_from(size).ok()?.to_le_bytes());
     }
-    out.extend([0x2C, 0, 0, 0, 0]);
-    out.extend(&size);
-    out.extend([0, bits.max(2)]);
+    let about = if colours.is_empty() { 0x70 } else { 0xF0 | (bits(colours) - 1) };
+    out.extend([about, 0, 0]);
+    out.extend(packed_colours(colours));
+    Some(out)
+}
+
+/// How many bits a number needs, to stand for any of these colours.
+fn bits(colours: &[[u8; 4]]) -> u8 {
+    (1..8).find(|bits| colours.len() <= 1 << bits).unwrap_or(8)
+}
+
+/// Three bytes for every colour. The list has to be 2, 4, 8, and so on, up to 256 long.
+fn packed_colours(colours: &[[u8; 4]]) -> Vec<u8> {
+    let long = if colours.is_empty() { 0 } else { 1 << bits(colours) };
+    let list = colours.iter().chain(std::iter::repeat(&[0; 4])).take(long);
+    list.flat_map(|c| [c[0], c[1], c[2]]).collect()
+}
+
+/// One picture. `own` are its colours, if they aren't at the start of the file already.
+fn put(out: &mut Vec<u8>, place: [usize; 4], own: &[[u8; 4]], bits: u8, numbers: &[u8]) {
+    out.push(0x2C);
+    out.extend(place.iter().flat_map(|n| (*n as u16).to_le_bytes()));
+    out.push(if own.is_empty() { 0 } else { 0x80 | (bits - 1) });
+    out.extend(packed_colours(own));
+    out.push(bits.max(2));
     for piece in pack(numbers, bits.max(2)).chunks(255) {
         out.push(piece.len() as u8);
         out.extend(piece);
     }
-    out.extend([0, 0x3B]);
+    out.push(0);
+}
+
+/// A GIF with one picture. `numbers` says for every pixel which of the colours it has. There are 256 of
+/// them at most, and one can be see-through. None if the picture is too large for a GIF.
+pub fn write(w: usize, h: usize, colours: &[[u8; 4]], numbers: &[u8]) -> Option<Vec<u8>> {
+    let mut out = start(w, h, colours)?;
+    if let Some(clear) = colours.iter().position(|c| c[3] == 0) {
+        out.extend([0x21, 0xF9, 4, 1, 0, 0, clear as u8, 0]);
+    }
+    put(&mut out, [0, 0, w, h], &[], bits(colours), numbers);
+    out.push(0x3B);
     Some(out)
+}
+
+/// A GIF that moves: it shows one picture after the other, and then starts over.
+pub struct Moving {
+    out: Vec<u8>,
+    wait: u16,
+}
+
+impl Moving {
+    /// `wait` is how long every picture shows, in hundredths of a second. None if it's too large for a GIF.
+    pub fn new(w: usize, h: usize, wait: u16) -> Option<Moving> {
+        let mut out = start(w, h, &[])?;
+        out.extend(b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\0\0\0"); // over and over
+        Some(Moving { out, wait })
+    }
+
+    /// The next picture, or the part of it that is different from the one before. `place` is its left
+    /// side, its top, its width and its height.
+    pub fn add(&mut self, place: [usize; 4], colours: &[[u8; 4]], numbers: &[u8]) {
+        let [low, high] = self.wait.to_le_bytes();
+        self.out.extend([0x21, 0xF9, 4, 1 << 2, low, high, 0, 0]);
+        put(&mut self.out, place, colours, bits(colours), numbers);
+    }
+
+    /// How many bytes it has so far.
+    pub fn size(&self) -> usize {
+        self.out.len()
+    }
+
+    pub fn finish(mut self) -> Vec<u8> {
+        self.out.push(0x3B);
+        self.out
+    }
 }
 
 fn pack(numbers: &[u8], bits: u8) -> Vec<u8> {
@@ -338,6 +397,39 @@ mod tests {
             assert!(picture.pixels == wanted, "{w} x {h}, {count} colours");
         }
         assert!(write(70_000, 1, &[[0; 4]], &[0; 70_000]).is_none());
+    }
+
+    #[test]
+    fn one_after_the_other() {
+        // White, then a red spot, then nothing changes, then a blue one beside it.
+        let white = Picture { w: 9, h: 5, pixels: vec![255; 9 * 5 * 4] };
+        let spot = |mut picture: Picture, x: usize, y: usize, colour: [u8; 4]| {
+            let at = (y * 9 + x) * 4;
+            picture.pixels[at..at + 4].copy_from_slice(&colour);
+            picture
+        };
+        let red = spot(spot(white.clone(), 2, 1, [255, 0, 0, 255]), 5, 3, [250, 0, 0, 255]);
+        let blue = spot(red.clone(), 3, 1, [0, 0, 255, 255]);
+        let all = [white, red.clone(), red, blue];
+        let mut gif = Moving::new(9, 5, 50).unwrap();
+        let mut places = Vec::new();
+        for (i, now) in all.iter().enumerate() {
+            let place = if i == 0 { [0, 0, 9, 5] } else { now.changed(&all[i - 1]) };
+            let (colours, numbers) = now.part(place).few_colours().unwrap();
+            gif.add(place, &colours, &numbers);
+            places.push(place);
+        }
+        assert_eq!(places, [[0, 0, 9, 5], [2, 1, 4, 3], [0, 0, 1, 1], [3, 1, 1, 1]]);
+        let bytes = gif.finish();
+        // Half a second each, and it starts over at the end.
+        assert_eq!(bytes.windows(6).filter(|part| *part == [0x21, 0xF9, 4, 4, 50, 0]).count(), 4);
+        assert!(bytes.windows(11).any(|part| part == b"NETSCAPE2.0"));
+        let mut gif = Gif::open(&bytes).unwrap_or_else(|why| panic!("{why:?}"));
+        assert_eq!(gif.count(), 4);
+        for picture in &all {
+            assert!(gif.next_picture() == Some(picture));
+        }
+        assert!(Moving::new(70_000, 5, 1).is_none());
     }
 
     /// Ten by ten pixels in white, red and blue. This one is used in many explanations of how GIF works.

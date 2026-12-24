@@ -15,7 +15,7 @@ use windows::Win32::System::Com::{
     IDispatch,
 };
 use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
-use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_ERROR, VT_I4};
+use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_DISPATCH, VT_ERROR, VT_I2, VT_I4, VT_R8};
 use windows::core::{Error, GUID, HRESULT, HSTRING, PCWSTR};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -35,6 +35,10 @@ const LEFT_OUT: i32 = 0x8002_0004_u32 as i32;
 const WRONG_PASSWORD: HRESULT = HRESULT(0x800A_1520_u32 as i32);
 /// A password that nobody has. With it, a protected file gives an error instead of a question.
 const NO_PASSWORD: &str = "-";
+/// How wide a sheet can be, in points, before Excel cuts it into pieces. On a page that stands up, and on
+/// one that lies on its side.
+const STANDING: f64 = 490.0;
+const LYING: f64 = 740.0;
 
 /// The process of the Word or Excel that TaDock started. 0 is none.
 static OURS: AtomicU32 = AtomicU32::new(0);
@@ -102,10 +106,27 @@ impl Thing {
         thing(&self.ask(name, DISPATCH_PROPERTYGET, &[])?)
     }
 
-    fn count(&self) -> i32 {
-        let answer = self.ask("Count", DISPATCH_PROPERTYGET, &[]).unwrap_or_default();
+    /// 0 if it isn't a number.
+    fn number(&self, name: &str) -> f64 {
+        let answer = self.ask(name, DISPATCH_PROPERTYGET, &[]).unwrap_or_default();
         let inside = unsafe { &answer.Anonymous.Anonymous };
-        if inside.vt == VT_I4 { unsafe { inside.Anonymous.lVal } } else { 0 }
+        match inside.vt {
+            VT_I2 => unsafe { inside.Anonymous.iVal }.into(),
+            VT_I4 => unsafe { inside.Anonymous.lVal }.into(),
+            VT_R8 => unsafe { inside.Anonymous.dblVal },
+            _ => 0.0,
+        }
+    }
+
+    fn count(&self) -> i32 {
+        self.number("Count") as i32
+    }
+
+    /// True if this is a text, and not an empty one.
+    fn has_text(&self, name: &str) -> bool {
+        let answer = self.ask(name, DISPATCH_PROPERTYGET, &[]).unwrap_or_default();
+        let inside = unsafe { &answer.Anonymous.Anonymous };
+        inside.vt == VT_BSTR && unsafe { !inside.Anonymous.bstrVal.is_empty() }
     }
 }
 
@@ -229,12 +250,43 @@ fn work(app: &Thing, word: bool, from: &str, new: &str, to: Kind, step: &dyn Fn(
         // Don't update links to other files, and only read it.
         let how = [from.into(), 0.into(), true.into(), left_out(), NO_PASSWORD.into()];
         let book = thing(&app.get("Workbooks")?.run("Open", &how)?)?;
+        fit_on_pages(&book);
         step(0.6);
         let made = book.run("ExportAsFixedFormat", &[0.into(), new.into()]);
         step(0.9);
         let _ = book.run("Close", &[false.into()]);
         made.map(|_| ())
     }
+}
+
+/// Excel would cut a wide sheet into pages that nobody can put together again. So it gets smaller until
+/// it fits, and a very wide one lies on its side. This isn't saved in the original.
+fn fit_on_pages(book: &Thing) {
+    let Ok(sheets) = book.get("Worksheets") else { return };
+    for i in 1..=sheets.count() {
+        // If it doesn't work, that sheet is printed the way Excel would do it.
+        let _ = sheets.ask("Item", DISPATCH_PROPERTYGET, &[i.into()]).and_then(|sheet| fit(&thing(&sheet)?));
+    }
+}
+
+fn fit(sheet: &Thing) -> Result<()> {
+    let wide = sheet.get("UsedRange")?.number("Width");
+    if wide <= STANDING {
+        return Ok(());
+    }
+    let page = sheet.get("PageSetup")?;
+    if page.number("Zoom") != 100.0 || page.has_text("PrintArea") {
+        return Ok(()); // someone already set up how this one prints
+    }
+    if wide > 1.3 * STANDING {
+        page.set("Orientation", 2)?;
+    }
+    // Smaller than 40% would be too hard to read, so then it's more than one page wide after all.
+    let pages = (0.4 * wide / LYING).ceil() as i32;
+    page.set("Zoom", false)?;
+    page.set("FitToPagesWide", pages)?;
+    page.set("FitToPagesTall", false)?;
+    Ok(())
 }
 
 /// The processes of a program.

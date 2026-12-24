@@ -63,10 +63,19 @@ GitHub builds the app, so Pau does not need to install Rust or the C++ Build Too
 | PNG/JPG | PDF, JPG/PNG, GIF, TXT | Built in, with Windows' own picture tools; TXT uses OCR |
 | WEBP, BMP, HEIC | PNG, JPG, PDF, TXT | The same, if Windows can open them |
 | GIF | PNG | Built in, one image per frame |
+| A few pictures | GIF that moves, PDF | Built in, up to 100 at a time |
 
 - DOCX or XLSX to PDF, and PDF to DOCX, need Office installed. Without it, the app says so instead of producing a messy file.
 - Pairs that don't make sense (like GIF to XLSX) are not shown.
-- Choosing or dropping a file never converts it by itself. The user picks the type, and can still change the file.
+- Choosing or dropping a file never converts it by itself, and neither does picking a type. Only the green button does, and it says what will happen: "Convert to PDF" (changed after Pau's test, Dec 25). Until then the file can still be changed.
+
+As built after Pau's tests of D8 and D9 (Dec 25):
+- **What can become what** shows on the screen before a file is chosen. After that, one line says what the new file is good for, like "Only the words, without the design".
+- **A few pictures at once** become one moving GIF, or one PDF with a picture on every page. Choose them together, or drop them on Convert together. They go in the order of their names, so "Photo 2" comes before "Photo 10".
+- **The moving GIF** has the size that most of the pictures have, at most 1280 on the longer side. The others sit in the middle of a white sheet. Every picture shows for 0.2, 0.5, 1 or 2 seconds, and it starts over at the end. If the file gets larger than 25 MB, which is what most mail and chat apps take, the pictures get smaller.
+- **Excel to PDF:** a sheet that is wider than the page used to be cut into pieces. Now it gets smaller until it fits, and a much wider one lies on its side. It never gets smaller than about 40%, because nobody could read that. If someone already set up how a sheet prints, that stays. Nothing of this is saved in the original. Tested with a pretend Excel, still to check with the real one.
+- **PDF to TXT and MD:** a block of code keeps its lines in order, also when it's in two columns. **MD to PDF:** long lines of code get slightly smaller letters before they wrap.
+- **Excel to TXT and MD:** a title or a note above the table stays a line of text, and doesn't become the names of the columns.
 
 As built in D9 (images):
 - **JPG to PDF** puts the photo in as it is, so nothing gets lost. The page has the shape of the picture and is as wide as the paper, or smaller for a small picture.
@@ -76,7 +85,7 @@ As built in D9 (images):
 - PNG to JPG, JPG to PNG, and WEBP, BMP and HEIC weren't in the first plan. Windows' tools can do them at no extra weight, and pictures saved from a website are often WEBP. (Proposed)
 
 As built in D8:
-- **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time. A file that wasn't converted yet is still there the next time.
+- **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time, except pictures. A file that wasn't converted yet is still there the next time.
 - **Where the new one goes:** next to the original. If that name is taken, it becomes "Report (2).pdf". If Windows doesn't allow saving there, or the file was opened from inside a zip, it goes to Downloads and the card says so.
 - **PDF to PNG:** 200 dots per inch. One page is one picture. More pages go in a folder, "Report pages".
 - **Word and Excel** work in the background, with one of their own: nothing shows, macros are off, and the original is only read. What is already open in them isn't touched. If the user opens a document while they work and Windows hands it to that one, TaDock leaves it open.
@@ -85,6 +94,7 @@ As built in D8:
 - **What the simple layout keeps:** headings, bold, italic, lists, tables, links and code. Pictures, page headers and text boxes are left out. Excel to text gives every sheet that isn't hidden, with the last results of the formulas.
 - **Stop** works at any moment, also while Word is busy. Files over 300 MB are refused, and after 10 minutes TaDock gives up.
 - **If something fails:** the card says why. `converting.txt` in her folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
+- **Works with** the real Word and the real Excel on Pau's laptop (Dec 25).
 - **Memory:** converting happens in a second copy of TaDock that closes right after. A PDF of 1,600 pages took 2 seconds and 350 MB there, and TaDock itself stayed the same.
 - **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** puts it on the shelf.
 
@@ -143,8 +153,8 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
-- **Drag and drop:** works on a stand-in for Windows (D8). Still to check on Pau's laptop, from Explorer. Dragging files out is moved to later.
-- **Office conversions:** they depend on the Word or Excel version on the laptop. Tested so far with a pretend Word and Excel that behave like the real ones, not with the real ones.
+- **Drag and drop:** works on a stand-in for Windows, also from a real browser. Still to check on Pau's laptop, from a folder. GitHub now drags a file onto her with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
+- **Office conversions:** they depend on the Word or Excel version on the laptop. Both work on Pau's laptop (Dec 25). Hard cases, like a password or a question from Word, were only tested with a pretend Word and Excel.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
 
 ## Stages and tasks
@@ -240,8 +250,8 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 ## Editing names, notes and files (as designed in look F)
 - **Reminder name and note:** both sit at the top of the same screen as the date and time. Clicking a name opens it with the name selected. A cleared name goes back to the old one. The note shows in the list, and up to four lines of it when the reminder is due. Opening the reminder shows all of it, up to ten lines before it scrolls.
 - **Snap:** the text it read is saved as the note, so the original message stays with the reminder.
-- **Converted file:** click its name to rename the new file. The original is never renamed.
-- **Shelf:** renaming a file renames the real file on the laptop (decided by Pau, Dec 24). "File renamed" and Undo show for a few seconds. If Windows refuses because the file is open in another app, or a file with that name already exists, say so and change nothing. Renaming a web link changes only its label.
+- **Converted file:** click its name to rename the new file. The original is never renamed. Undo gives the old name back, for as long as the card is there.
+- **Shelf:** renaming a file renames the real file on the laptop (decided by Pau, Dec 24). "File renamed" and Undo show for 2 minutes, also after TaDock was closed. If Windows refuses because the file is open in another app, or a file with that name already exists, say so and change nothing. Renaming a web link changes only its label.
 - The file type (.pdf, .docx) can't be changed while renaming, and characters Windows doesn't allow are left out. Enter saves, Escape cancels.
 
 ## What a snap can give (as designed in look F)
@@ -277,6 +287,9 @@ As built in D6:
 
 As built in D9 (the shelf):
 - **What goes on it:** files and folders with Add (more than one at a time) or by dropping them on the cat and letting go on Keep. Links and text can be dragged from a browser or a document the same way. Keep on the card of a snap puts its picture there, under the name on the card.
+- **Text:** a text file, a CSV or a log, and text that was dropped, can be read right in TaDock with Open. There it can be copied or added to the snippets, and Copy text in the row does it in one click (asked by Pau, Dec 25). Up to 100,000 letters. Dropped text can also go straight to a new snippet.
+- **Pictures from a web page** are kept as the picture itself. If the page doesn't hand it over, its address is kept.
+- **If the shelf never clears**, there is no time left and no Keep button.
 - **Copying:** a click copies the file itself, and TaDock closes. Ctrl + V then puts a copy in a folder, an email or a chat. The original is never moved. A link or a text is copied as text.
 - **Text that says when:** dropped on Remind me, "Meeting bukas 3pm" fills in the time by itself. The user still saves it.
 - **Time left** shows in days, and in hours on the last day. Keep makes it stay. Taking that back starts its time again.
@@ -297,6 +310,7 @@ As built in D7:
 - **The text stays until the user clears it**, also after TaDock closes and whatever is copied in the meantime (asked by Pau, Dec 24). The x in the field clears it. It's never saved, so it's gone when TaDock quits.
 - An empty field starts with the text that was copied last. What was just cleared doesn't come back by itself, but Paste brings it back with one click. Text that a password manager marked as secret stays out.
 - **UPPER, lower, Sentence or Title only changes the text.** Another one starts from the original text again, and the same one again brings the original back.
+- **A setting makes it faster**, off at first (asked by Pau, Dec 25): "Picking a case also copies it". Then Case starts with the text that was copied last, and one click on a case copies the result. TaDock stays for as long as the mouse is on her, so another case can still be picked.
 - **Only Copy copies it**, and closes TaDock. Ctrl + Enter does the same. Before Pau's test, picking a case also copied right away, which was confusing: it said "Copied" without anyone pressing Copy.
 - With Sentence and Title, links, emails and short forms like PDF, DTR and HR stay as they are. Units after a number and names like GitHub get their right capitals: "2.4 mb" becomes "2.4 MB". Names keep their capitals if the text was typed normally. In a text that is all capitals, TaDock can't know what a name is, so Sentence only keeps the ones it knows, like days and months.
 - What it understands is listed in `core/tests/cases.md`.
@@ -321,9 +335,10 @@ As built in D7:
 | Shortcut to open | Ctrl + Alt + Q |
 | Shortcut to snap | Ctrl + Alt + W |
 | Shelf clears after | 7 days; or 1 day, or Never |
+| Picking a case also copies it | Off |
 | History | Clear, with Undo |
 
-- Built so far: Start with Windows, Sound, Look, Shelf clears after, and both shortcuts (they can't be changed yet). The other rows come with their features.
+- Built so far: Start with Windows, Sound, Look, Shelf clears after, Picking a case also copies it, and both shortcuts (they can't be changed yet). The other rows come with their features.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.

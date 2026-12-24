@@ -20,6 +20,8 @@ const MOST: usize = 100_000_000;
 const QUALITY: f32 = 0.92;
 
 type Failed = (Why, String);
+/// A few colours, and the number of one for every pixel.
+type Few = (Vec<[u8; 4]>, Vec<u8>);
 
 pub struct Tools(IWICImagingFactory);
 
@@ -37,19 +39,35 @@ impl Tools {
         // Only photos need to be turned, and only those come with colours that others don't know.
         let jpg = look_at_jpg(bytes);
         let picture = unsafe { self.pixels(bytes, jpg.is_some()) };
-        let picture =
-            picture.map_err(|why| (Why::NoPicture, format!("{:08X} {}", why.code().0, why.message())))?;
-        let picture = picture.ok_or((Why::TooBig, String::new()))?;
+        let picture = picture.map_err(cannot_open)?.ok_or((Why::TooBig, String::new()))?;
         Ok(picture.turned(jpg.map_or(1, |jpg| jpg.turned)))
+    }
+
+    /// Its width and height, without opening all of it.
+    pub fn size(&self, bytes: &[u8]) -> std::result::Result<(usize, usize), Failed> {
+        let size = unsafe {
+            let (mut w, mut h) = (0, 0);
+            self.first(bytes)
+                .and_then(|frame| frame.GetSize(&mut w, &mut h))
+                .map(|()| (w as usize, h as usize))
+        };
+        let (w, h) = size.map_err(cannot_open)?;
+        let on_its_side = look_at_jpg(bytes).is_some_and(|jpg| jpg.turned >= 5);
+        Ok(if on_its_side { (h, w) } else { (w, h) })
+    }
+
+    unsafe fn first(&self, bytes: &[u8]) -> Result<IWICBitmapFrameDecode> {
+        unsafe {
+            let stream = self.0.CreateStream()?;
+            stream.InitializeFromMemory(bytes)?;
+            self.0.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)
+        }
     }
 
     /// None if it's too large.
     unsafe fn pixels(&self, bytes: &[u8], photo: bool) -> Result<Option<Picture>> {
         unsafe {
-            let stream = self.0.CreateStream()?;
-            stream.InitializeFromMemory(bytes)?;
-            let file = self.0.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand)?;
-            let frame = file.GetFrame(0)?;
+            let frame = self.first(bytes)?;
             let (mut w, mut h) = (0, 0);
             frame.GetSize(&mut w, &mut h)?;
             let size = w as usize * h as usize;
@@ -106,11 +124,16 @@ impl Tools {
 
     pub fn gif(&self, picture: Picture) -> std::result::Result<Vec<u8>, Failed> {
         let picture = picture.there_or_not();
-        let (colours, numbers) = match picture.few_colours() {
-            Some(few) => few,
-            None => unsafe { self.fewer_colours(&picture) }.map_err(other)?,
-        };
+        let (colours, numbers) = self.colours(&picture)?;
         write_gif(picture.w, picture.h, &colours, &numbers).ok_or((Why::TooBig, String::new()))
+    }
+
+    /// The colours for a GIF, 256 at most, and which of them every pixel gets.
+    pub fn colours(&self, picture: &Picture) -> std::result::Result<Few, Failed> {
+        match picture.few_colours() {
+            Some(few) => Ok(few),
+            None => unsafe { self.fewer_colours(picture) }.map_err(other),
+        }
     }
 
     unsafe fn source(&self, picture: &Picture) -> Result<IWICBitmapSource> {
@@ -119,7 +142,7 @@ impl Tools {
     }
 
     /// The 256 colours that suit it best, and which of them every pixel gets.
-    unsafe fn fewer_colours(&self, picture: &Picture) -> Result<(Vec<[u8; 4]>, Vec<u8>)> {
+    unsafe fn fewer_colours(&self, picture: &Picture) -> Result<Few> {
         let clear = |pixel: &[u8]| pixel[3] == 0;
         let some_clear = picture.pixels.chunks_exact(4).any(clear);
         unsafe {
@@ -178,6 +201,10 @@ impl Tools {
             Ok(bytes)
         }
     }
+}
+
+fn cannot_open(why: Error) -> Failed {
+    (Why::NoPicture, format!("{:08X} {}", why.code().0, why.message()))
 }
 
 fn other(why: Error) -> Failed {

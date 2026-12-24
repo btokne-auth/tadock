@@ -3,7 +3,7 @@
 
 use std::fs::read as file;
 use tadock_core::convert::{
-    Block, Fonts, Gif, Inside, Kind, Paper, look_at_jpg, picture_to_pdf, read, to_docx, to_md, to_pdf, to_txt,
+    Album, Block, Fonts, Gif, Inside, Kind, Paper, look_at_jpg, read, to_docx, to_md, to_pdf, to_txt,
 };
 use tadock_core::snap::Piece;
 
@@ -133,7 +133,9 @@ fn a_photo() {
     let bytes = file(path("notice.jpg")).unwrap();
     let jpg = look_at_jpg(&bytes).unwrap();
     assert_eq!((jpg.w, jpg.h, jpg.turned), (360, 560, 6));
-    let pdf = picture_to_pdf(Inside::Jpg(&bytes), "Notice", Paper::A4).unwrap();
+    let mut album = Album::new(Paper::A4);
+    assert!(album.add(Inside::Jpg(&bytes)));
+    let pdf = album.finish("Notice");
     let has = |part: &[u8]| pdf.windows(part.len()).any(|some| some == part);
     assert!(has(&bytes) && has(b"/MediaBox[0 0 420.00 270.00]"));
     assert!(look_at_jpg(b"\x89PNG").is_none() && look_at_jpg(&bytes[..200]).is_none());

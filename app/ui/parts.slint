@@ -1,5 +1,6 @@
 // Small pieces used on every screen: icons, buttons and the text field.
 import { Look } from "look.slint";
+import { Names } from "data.slint";
 
 export component Icon inherits Path {
     in property <length> size: 22px;
@@ -30,6 +31,7 @@ export global Drawings {
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> clock: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M12 7.5V12L15 14";
     out property <string> convert: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19";
+    out property <string> snippets: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19";
     out property <string> shelf: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
@@ -226,47 +228,50 @@ export component Typing inherits Rectangle {
     public function select-all() { input.focus(); input.select-all(); }
     public function to-end() { input.focus(); input.set-selection-offsets(10000, 10000); }
 
-    area := TouchArea { clicked => { input.focus(); } }
-    box := Rectangle {
-        clip: true;
-        Text {
-            x: 3px;
-            width: parent.width - 3px;
-            text: hint;
-            visible: input.text == "";
-            color: Look.placeholder;
-            font-size: size;
-            font-weight: weight;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        input := TextInput {
-            // Long text slides along so the cursor stays in view.
-            x: min(3px, max(box.width - self.width - 3px, box.width / 2 - self.cursor-x));
-            property <length> cursor-x;
-            width: max(box.width - 6px, self.preferred-width + 2px);
-            height: box.height;
-            color: Look.text;
-            font-size: size;
-            font-weight: weight;
-            letter-spacing: spacing;
-            single-line: true;
-            vertical-alignment: center;
-            selection-background-color: Look.selection;
-            selection-foreground-color: Look.text;
-            accessible-role: text-input;
-            accessible-label: root.label;
-            cursor-position-changed(at) => { self.cursor-x = at.x; }
-            edited => { root.edited(self.text); }
-            accepted => { root.accepted(); }
-            key-pressed(event) => {
-                if (event.text == Key.UpArrow) { root.arrow(1); return accept; }
-                if (event.text == Key.DownArrow) { root.arrow(-1); return accept; }
-                reject
+    // The text is inside of this, so it also knows when the mouse is on the letters.
+    area := TouchArea {
+        clicked => { input.focus(); }
+        box := Rectangle {
+            clip: true;
+            Text {
+                x: 3px;
+                width: parent.width - 3px;
+                text: hint;
+                visible: input.text == "";
+                color: Look.placeholder;
+                font-size: size;
+                font-weight: weight;
+                vertical-alignment: center;
+                overflow: elide;
             }
-            changed has-focus => {
-                if (!self.has-focus) { root.left(); }
-                if (self.has-focus && all-at-once) { self.select-all(); }
+            input := TextInput {
+                // Long text slides along so the cursor stays in view.
+                x: min(3px, max(box.width - self.width - 3px, box.width / 2 - self.cursor-x));
+                property <length> cursor-x;
+                width: max(box.width - 6px, self.preferred-width + 2px);
+                height: box.height;
+                color: Look.text;
+                font-size: size;
+                font-weight: weight;
+                letter-spacing: spacing;
+                single-line: true;
+                vertical-alignment: center;
+                selection-background-color: Look.selection;
+                selection-foreground-color: Look.text;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                cursor-position-changed(at) => { self.cursor-x = at.x; }
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
+                key-pressed(event) => {
+                    if (event.text == Key.UpArrow) { root.arrow(1); return accept; }
+                    if (event.text == Key.DownArrow) { root.arrow(-1); return accept; }
+                    reject
+                }
+                changed has-focus => {
+                    if (!self.has-focus) { root.left(); }
+                    if (self.has-focus && all-at-once) { self.select-all(); }
+                }
             }
         }
     }
@@ -328,6 +333,7 @@ export component Note inherits Rectangle {
     in property <length> size: 14px;
     in property <length> pad: 10px; // above and below the text
     in property <length> right: 14px; // kept free, so a button can sit there
+    in property <bool> read-only;
     in-out property <string> text <=> input.text;
     out property <bool> active: input.has-focus;
     out property <bool> has-hover: area.has-hover;
@@ -364,44 +370,45 @@ export component Note inherits Rectangle {
             pulled = max(0px, min((lines - shown) * line, pulled - e.delta-y));
             accept
         }
-    }
-    Text {
-        x: 14px; y: pad; width: parent.width - 14px - right;
-        text: hint;
-        visible: input.text == "";
-        color: Look.placeholder;
-        font-size: size;
-        wrap: word-wrap;
-    }
-    Rectangle {
-        x: 14px; y: pad; width: parent.width - 14px - right; height: shown * line;
-        clip: true;
-        input := TextInput {
-            x: 0px;
-            y: -above * line;
-            width: parent.width;
-            height: max(parent.height, self.preferred-height);
-            color: Look.text;
+        Text {
+            x: 14px; y: pad; width: parent.width - 14px - right;
+            text: hint;
+            visible: input.text == "";
+            color: Look.placeholder;
             font-size: size;
-            single-line: false;
             wrap: word-wrap;
-            selection-background-color: Look.selection;
-            selection-foreground-color: Look.text;
-            accessible-role: text-input;
-            accessible-label: root.label;
-            edited => { root.edited(self.text); }
-            key-pressed(event) => {
-                if (event.text == Key.Return && event.modifiers.control) { root.accepted(); return accept; }
-                reject
-            }
-            // The line that is being typed always shows. (Slint also says where the cursor is a moment
-            // after the text was set from outside. That's no reason to scroll.)
-            cursor-position-changed(at) => {
-                if (self.has-focus && (at.x != cursor.x || at.y != cursor.y)) {
-                    if (at.y < above * line) { pulled = at.y; }
-                    if (at.y > (above + shown - 0.5) * line) { pulled = at.y - (shown - 1) * line; }
+        }
+        Rectangle {
+            x: 14px; y: pad; width: parent.width - 14px - right; height: shown * line;
+            clip: true;
+            input := TextInput {
+                x: 0px;
+                y: -above * line;
+                width: parent.width;
+                height: max(parent.height, self.preferred-height);
+                color: Look.text;
+                font-size: size;
+                single-line: false;
+                read-only: root.read-only;
+                wrap: word-wrap;
+                selection-background-color: Look.selection;
+                selection-foreground-color: Look.text;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                edited => { root.edited(self.text); }
+                key-pressed(event) => {
+                    if (event.text == Key.Return && event.modifiers.control) { root.accepted(); return accept; }
+                    reject
                 }
-                cursor = at;
+                // The line that is being typed always shows. (Slint also says where the cursor is a moment
+                // after the text was set from outside. That's no reason to scroll.)
+                cursor-position-changed(at) => {
+                    if (self.has-focus && (at.x != cursor.x || at.y != cursor.y)) {
+                        if (at.y < above * line) { pulled = at.y; }
+                        if (at.y > (above + shown - 0.5) * line) { pulled = at.y - (shown - 1) * line; }
+                    }
+                    cursor = at;
+                }
             }
         }
     }
@@ -494,6 +501,36 @@ export component RowText inherits Text {
     }
 }
 
+// The name of a file. When there isn't enough room, its middle is left out, so its ending always shows.
+export component FileName inherits Rectangle {
+    in property <string> text;
+    in property <length> size: 15px;
+    in property <int> weight: 500;
+    in property <color> ink: crossed ? Look.muted : Look.text;
+    in property <bool> crossed;
+    in property <bool> whole: true; // false: it isn't a file, so its end isn't special
+    out property <length> needs: start.preferred-width + end.preferred-width;
+    out property <length> used: min(self.width, needs);
+    start := Text {
+        x: 0px; width: min(self.preferred-width, root.width - end.preferred-width); height: parent.height;
+        text: whole ? Names.start(root.text) : root.text;
+        color: root.ink;
+        font-size: size;
+        font-weight: weight;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    end := Text {
+        x: start.width; height: parent.height;
+        text: whole ? Names.end(root.text) : "";
+        color: root.ink;
+        font-size: size;
+        font-weight: weight;
+        vertical-alignment: center;
+    }
+    if crossed: Rectangle { x: 0px; y: parent.height / 2 + 1px; width: used; height: 1px; background: Look.muted; }
+}
+
 component Tool {
     in property <string> text;
     in property <string> icon;
@@ -527,7 +564,7 @@ export component Tools inherits Rectangle {
         for tool[i] in [
             { text: "Snap", icon: "M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4H8.5M15.5 4H17.5A2.5 2.5 0 0 1 20 6.5V8.5M20 15.5V17.5A2.5 2.5 0 0 1 17.5 20H15.5M8.5 20H6.5A2.5 2.5 0 0 1 4 17.5V15.5M8.5 10H15.5M8.5 14H13" },
             { text: "Convert", icon: Drawings.convert },
-            { text: "Snippets", icon: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19" },
+            { text: "Snippets", icon: Drawings.snippets },
             { text: "Case", icon: "M3 18L8 6L13 18M4.7 14H11.3M14.5 15A3 3 0 0 1 20.5 15A3 3 0 0 1 14.5 15ZM20.5 11.8V18" },
             { text: "Shelf", icon: Drawings.shelf },
         ]: Tool {

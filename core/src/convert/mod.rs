@@ -22,9 +22,10 @@ mod xml;
 
 use crate::snap::Piece;
 pub use doc::Block;
-pub use gif::{Gif, write as write_gif};
+pub use gif::{Gif, Moving, write as write_gif};
 pub use pdf_out::Fonts;
-pub use picture::{Inside, Jpg, Picture, look_at_jpg};
+pub use picture::{Album, Inside, Jpg, Picture, look_at_jpg};
+pub use xml::text_of;
 
 /// The kinds of files that TaDock can convert.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +85,10 @@ impl Kind {
             Kind::Gif => "gif",
             Kind::Photo => "",
         }
+    }
+
+    pub fn is_picture(self) -> bool {
+        matches!(self, Kind::Png | Kind::Jpg | Kind::Gif | Kind::Photo)
     }
 
     /// What it can become, the one that people want most first.
@@ -186,9 +191,4 @@ pub fn to_docx(blocks: &[Block], title: &str, paper: Paper) -> Vec<u8> {
 
 pub fn to_pdf(blocks: &[Block], title: &str, paper: Paper, fonts: Fonts) -> Vec<u8> {
     pdf_out::write(blocks, title, paper, fonts)
-}
-
-/// A PDF with one picture in it. None if this JPG can't go in as it is, but its pixels can.
-pub fn picture_to_pdf(picture: Inside, title: &str, paper: Paper) -> Option<Vec<u8>> {
-    picture::to_pdf(picture, title, paper)
 }

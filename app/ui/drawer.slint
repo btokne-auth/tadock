@@ -94,7 +94,7 @@ export component SnippetScreen inherits Rectangle {
             hint: "Name"; label: "Name";
             size: 17px; weight: 600; spacing: -0.17px;
             text <=> Snippets.name;
-            accepted => { text.start(false); }
+            accepted => { if (Snippets.blank(Snippets.text)) { text.start(false); } else { Snippets.save(); } }
         }
         Line { x: 14px; y: 41px; width: parent.width - 28px; }
         text := Note {
