@@ -9,6 +9,7 @@ use crate::office;
 use crate::pages::Pages;
 use crate::photos::Tools;
 use crate::reader::{Shot, read as read_words};
+use crate::reminders::{PLAYS, Wish};
 use crate::sound;
 use crate::window::{CHOSEN, NEWS, our_window};
 use std::cell::RefCell;
@@ -18,15 +19,23 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio, exit};
 use std::ptr::{null, null_mut};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tadock_core::convert::{
     Album, Block, Fonts, Gif, Inside, Kind, Moving, Paper, Picture, Trouble, Way, check, read, to_docx,
     to_md, to_pdf, to_txt,
 };
 use tadock_core::{files, snap};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree,
+};
+use windows::Win32::UI::Shell::{
+    FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+    FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+};
+use windows::core::w;
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND, RECT};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IPAPERSIZE, LOCALE_RETURN_NUMBER};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -67,6 +76,8 @@ thread_local! {
     /// Closing this tells the second copy to stop.
     static WORKING: RefCell<Option<ChildStdin>> = const { RefCell::new(None) };
 }
+/// Can't be a folder. It means that the new file goes next to the original.
+const BESIDE: &str = "?beside";
 /// The second copy that shows the window to pick a file. 0 is none.
 static CHOOSING: AtomicU32 = AtomicU32::new(0);
 
@@ -89,12 +100,14 @@ fn send<T>(window: usize, message: u32, number: u32, what: T) {
 }
 
 /// Starts converting. How it goes comes as `NEWS` with this number. A few pictures become one file, and
-/// `wait` is how long each of them shows in it, in hundredths of a second.
-pub fn start(number: u32, files: &[PathBuf], to: Kind, wait: u32) {
+/// `wait` is how long each of them shows in it, in hundredths of a second. The new file goes into `folder`,
+/// or next to the original.
+pub fn start(number: u32, files: &[PathBuf], to: Kind, wait: u32, folder: Option<&Path>) {
     let window = our_window() as usize;
     let started = second_copy(CONVERT).and_then(|mut command| {
         let (first, more) = files.split_first().ok_or(ErrorKind::NotFound)?;
-        command.arg(first).arg(to.ending()).arg(wait.to_string()).args(more);
+        command.arg(first).arg(to.ending()).arg(wait.to_string());
+        command.arg(folder.unwrap_or(Path::new(BESIDE))).args(more);
         let mut helper: Child = command.stdin(Stdio::piped()).spawn()?;
         // So a message from Word can come to the front.
         unsafe { AllowSetForegroundWindow(helper.id()) };
@@ -127,20 +140,7 @@ pub fn stop() {
     WORKING.take();
 }
 
-/// What a file is picked for.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Wish {
-    Convert,
-    Shelf,
-    /// The sound of a reminder. TaDock keeps a copy of it, and the answer is its name and `PLAYS`, or only
-    /// its name if Windows can't play it.
-    Sound,
-}
-
-/// Can't be a file, because a name never has this in it.
-pub const PLAYS: &str = "?plays";
-
-/// Opens the window of Windows to pick a file. The answer comes as `CHOSEN`, with what it is for.
+/// Opens the window of Windows to pick a file or a folder. The answer comes as `CHOSEN`, with what it is for.
 pub fn choose(wish: Wish) {
     let open = CHOOSING.load(Ordering::Relaxed);
     if open != 0 {
@@ -154,6 +154,7 @@ pub fn choose(wish: Wish) {
         Wish::Convert => "convert",
         Wish::Shelf => "shelf",
         Wish::Sound => "sound",
+        Wish::Folder => "folder",
     };
     let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.arg(what).spawn()) else {
         return say_sorry("Windows didn't let TaDock open the window to choose a file.");
@@ -225,11 +226,18 @@ fn leave(code: i32) -> ! {
     exit(code)
 }
 
-/// `TaDock.exe --convert C:\Report.docx pdf`, or `TaDock.exe --convert C:\1.png gif 50 C:\2.png C:\3.png`
+/// Where the user wants the new file, if it isn't next to the original.
+static WANTED: OnceLock<PathBuf> = OnceLock::new();
+
+/// `TaDock.exe --convert C:\Report.docx pdf`, or with how long a picture shows, a folder and more pictures:
+/// `TaDock.exe --convert C:\1.png gif 50 C:\Reports C:\2.png C:\3.png`
 pub fn serve() {
     let mut names = std::env::args_os().skip(2);
     let (Some(first), Some(to)) = (names.next(), names.next()) else { exit(2) };
     let wait = names.next().and_then(|wait| wait.to_str()?.parse().ok()).unwrap_or(100);
+    if let Some(folder) = names.next().filter(|folder| folder != BESIDE) {
+        let _ = WANTED.set(folder.into());
+    }
     let from: Vec<PathBuf> = [first].into_iter().chain(names).map(PathBuf::from).collect();
     std::thread::spawn(|| {
         // TaDock closed this, or it isn't there anymore.
@@ -516,14 +524,15 @@ fn save(file: &Path, name: &str, to: Kind, bytes: &[u8]) -> Result<(PathBuf, boo
     place(file, |folder| files::save(folder, name, to.ending(), bytes))
 }
 
-/// Next to the original. If Windows doesn't allow that, or it's in a folder that gets emptied, like a
-/// file inside a zip, then in the user's Downloads.
+/// In the folder that the user picked, or next to the original. If it isn't there, or Windows doesn't allow
+/// that, or it's a folder that gets emptied, like for a file inside a zip, then in the user's Downloads.
 fn place<T>(file: &Path, make: impl Fn(&Path) -> std::io::Result<T>) -> Result<(T, bool), Failed> {
     let beside = file.parent().unwrap_or(Path::new("."));
+    let wanted = WANTED.get().map_or(beside, PathBuf::as_path);
     let mut why = None;
-    if !beside.starts_with(std::env::temp_dir()) {
-        match make(beside) {
-            Ok(made) => return Ok((made, true)),
+    if WANTED.get().is_some() || !beside.starts_with(std::env::temp_dir()) {
+        match make(wanted) {
+            Ok(made) => return Ok((made, wanted == beside)),
             Err(problem) if problem.kind() == ErrorKind::StorageFull => return Err(io(problem, true)),
             Err(problem) => why = Some(problem),
         }
@@ -560,19 +569,58 @@ fn paper() -> Paper {
     if known && size == 1 { Paper::Letter } else { Paper::A4 }
 }
 
-/// `TaDock.exe --choose convert`: shows the window to pick files, and prints the answer. With "sound", it also
-/// turns the file into the sound of a reminder. If a file is named after that, nobody is asked. That's how
-/// GitHub tries a few sounds.
+/// `TaDock.exe --choose convert`: shows the window to pick files, and prints the answer. With "folder", it's
+/// the one to pick a folder. With "sound", it also turns the file into the sound of a reminder. If a file is
+/// named after that, nobody is asked. That's how GitHub tries a few sounds.
 pub fn serve_choose() {
     let what = std::env::args().nth(2).unwrap_or_default();
-    let files = std::env::args_os().nth(3).map_or_else(|| ask(&what), |file| vec![file.into()]);
+    let files = match std::env::args_os().nth(3) {
+        Some(file) => vec![file.into()],
+        None if what == "folder" => in_front("Save new files in this folder", ask_folder),
+        None => ask(&what),
+    };
     files.iter().for_each(|file| println!("{}", file.display()));
     if what == "sound" && files.first().is_some_and(|file| sound::take(file)) {
         println!("{PLAYS}");
     }
 }
 
-/// The window of Windows to pick files. For the shelf, it shows every kind of file.
+/// Shows a window of Windows on top of everything and in the middle of the screen. After that, the app from
+/// before gets the keyboard back.
+fn in_front<T>(title: &str, show: impl FnOnce(HWND) -> T) -> T {
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let before = GetForegroundWindow();
+        // Such a window goes above the one it belongs to, and on the same place. So this one, which nobody
+        // sees, is on top and in the middle.
+        let mut screen = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
+        let (w, h) = (screen.right - screen.left, screen.bottom - screen.top);
+        let (class, title) = (wide("STATIC"), wide(title));
+        let owner = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            screen.left + w / 5,
+            screen.top + h / 5,
+            w * 3 / 5,
+            h * 3 / 5,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null(),
+        );
+        SetForegroundWindow(owner);
+        let answer = show(owner);
+        SetForegroundWindow(before);
+        // If something was picked, TaDock can take the keyboard after that.
+        AllowSetForegroundWindow(ASFW_ANY);
+        answer
+    }
+}
+
+/// The window to pick files. For the shelf, it shows every kind of file.
 fn ask(what: &str) -> Vec<PathBuf> {
     let (kinds, title) = match what {
         "shelf" => ("All files\0*.*\0".into(), "Add to your shelf"),
@@ -589,33 +637,10 @@ fn ask(what: &str) -> Vec<PathBuf> {
             )
         }
     };
-    let (kinds, title) = (wide(&kinds), wide(title));
     let mut name = vec![0u16; 32_768];
-    let picked = unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let before = GetForegroundWindow();
-        // The window to pick a file goes above the one it belongs to, and on the same place. So this one,
-        // which nobody sees, is on top and in the middle of the screen.
-        let mut screen = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
-        let (w, h) = (screen.right - screen.left, screen.bottom - screen.top);
-        let class = wide("STATIC");
-        let owner = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            class.as_ptr(),
-            title.as_ptr(),
-            WS_POPUP,
-            screen.left + w / 5,
-            screen.top + h / 5,
-            w * 3 / 5,
-            h * 3 / 5,
-            null_mut(),
-            null_mut(),
-            null_mut(),
-            null(),
-        );
-        SetForegroundWindow(owner);
-        let mut how: OPENFILENAMEW = std::mem::zeroed();
+    let picked = in_front(title, |owner| {
+        let (kinds, title) = (wide(&kinds), wide(title));
+        let mut how: OPENFILENAMEW = unsafe { std::mem::zeroed() };
         how.lStructSize = size_of::<OPENFILENAMEW>() as u32;
         how.hwndOwner = owner;
         how.lpstrFilter = kinds.as_ptr();
@@ -628,12 +653,8 @@ fn ask(what: &str) -> Vec<PathBuf> {
             | OFN_NOCHANGEDIR
             | OFN_DONTADDTORECENT
             | if what == "sound" { 0 } else { OFN_ALLOWMULTISELECT };
-        let picked = GetOpenFileNameW(&mut how) != 0;
-        // Back to the app that was in use. If a file was picked, TaDock can take the keyboard after that.
-        SetForegroundWindow(before);
-        AllowSetForegroundWindow(ASFW_ANY);
-        picked
-    };
+        unsafe { GetOpenFileNameW(&mut how) != 0 }
+    });
     if !picked {
         return Vec::new();
     }
@@ -646,6 +667,26 @@ fn ask(what: &str) -> Vec<PathBuf> {
         }
         _ => parts.iter().map(PathBuf::from).collect(),
     }
+}
+
+/// The window to pick a folder. Empty if the user changed their mind.
+fn ask_folder(owner: HWND) -> Vec<PathBuf> {
+    let ask = || unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
+        let window: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        // Only folders that are really on a disk, so not "This PC".
+        window.SetOptions(
+            FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR | FOS_DONTADDTORECENT,
+        )?;
+        window.SetTitle(w!("Save new files in this folder"))?;
+        window.SetOkButtonLabel(w!("Save here"))?;
+        window.Show(Some(windows::Win32::Foundation::HWND(owner)))?; // an error if nothing was picked
+        let name = window.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
+        CoTaskMemFree(Some(name.0.cast()));
+        windows::core::Result::Ok(path)
+    };
+    ask().into_iter().collect()
 }
 
 /// `TaDock.exe --recycle C:\...\Screenshot.png`

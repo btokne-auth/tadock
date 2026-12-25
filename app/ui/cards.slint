@@ -3,7 +3,7 @@ import { Cat, Look } from "look.slint";
 import { CatOnLedge, Mood } from "cat.slint";
 import { Box, Button, Choices, Drawings, Group, Icon, IconButton, More, Ring, Setting, Switch, Typing } from "parts.slint";
 import { MadeWithSlint } from "badge.slint";
-import { Card, Settings, Snap } from "data.slint";
+import { Card, Saving, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
 
 component Title inherits Text {
@@ -130,6 +130,20 @@ export component SnappedCard inherits Rectangle {
     }
 }
 
+// A setting that has a page of its own. It says what is picked there.
+component Page inherits Setting {
+    in property <string> picked;
+    callback open <=> area.clicked;
+    Rectangle {
+        border-top-left-radius: root.first ? 14px : 0px;
+        border-top-right-radius: root.first ? 14px : 0px;
+        background: area.has-hover ? Look.hover : transparent;
+    }
+    Text { x: parent.width / 2 - 40px; width: parent.width / 2 + 6px; text: picked; color: Look.muted; font-size: 13px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    Icon { x: parent.width - 30px; y: 9px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+    area := TouchArea { }
+}
+
 // A shortcut. A click on the keys waits for new ones.
 component Shortcut inherits Setting {
     in property <int> which;
@@ -178,13 +192,28 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <int> shown: max(1, min(5, floor((room - 172px) / 102px)));
+    property <[int]> rows: [3, 2, 2, 3, 2]; // how many every group has
+    property <length> space: room - 136px;
     property <length> pulled; // how far down it was scrolled
-    property <int> above: max(0, min(5 - shown, round(pulled / 102px)));
-    // The first group has a row more than the others.
-    property <length> start: above == 0 ? 36px : 0px;
-    property <length> groups-h: 36px + shown * 102px;
+    property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
+    property <int> end: root.end-from(above); // the first one that doesn't fit anymore
+    // How far down it goes: until the last group shows.
+    property <int> last: root.between(0, 5) <= space ? 0 : root.between(1, 5) <= space ? 1 : root.between(2, 5) <= space ? 2 : root.between(3, 5) <= space ? 3 : 4;
+    // The same size wherever it is scrolled to.
+    property <length> groups-h: max(root.fits(0), root.fits(1), root.fits(2), root.fits(3), root.fits(4));
     out property <length> full-h: 136px + groups-h;
+    pure function tall(group: int) -> length { return 30px + rows[group] * 36px; }
+    // From the top of one group to the top of another one.
+    pure function between(from: int, to: int) -> length {
+        return (from <= 0 && to > 0 ? root.tall(0) : 0px) + (from <= 1 && to > 1 ? root.tall(1) : 0px)
+            + (from <= 2 && to > 2 ? root.tall(2) : 0px) + (from <= 3 && to > 3 ? root.tall(3) : 0px)
+            + (from <= 4 && to > 4 ? root.tall(4) : 0px);
+    }
+    pure function end-from(from: int) -> int {
+        return root.between(from, 5) <= space ? 5 : root.between(from, 4) <= space && from < 4 ? 4
+            : root.between(from, 3) <= space && from < 3 ? 3 : root.between(from, 2) <= space && from < 2 ? 2 : from + 1;
+    }
+    pure function fits(from: int) -> length { return from > last ? 0px : root.between(from, root.end-from(from)); }
     callback back();
     callback how();
     callback notices();
@@ -206,8 +235,8 @@ export component SettingsScreen inherits Rectangle {
     groups := TouchArea {
         x: 12px; y: 96px; width: 400px; height: groups-h;
         scroll-event(e) => {
-            if (shown == 5) { return reject; }
-            pulled = max(0px, min((5 - shown) * 102px, pulled - e.delta-y));
+            if (last == 0) { return reject; }
+            pulled = max(0px, min(last * 102px, pulled - e.delta-y));
             accept
         }
         Group {
@@ -235,7 +264,7 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: start + (1 - above) * 102px; visible: above <= 1 && above + shown > 1;
+            y: root.between(above, 1); visible: above <= 1 && end > 1;
             name: "General";
             Setting {
                 y: 24px; first: true; name: "Start with Windows";
@@ -254,15 +283,9 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: start + (2 - above) * 102px; visible: above <= 2 && above + shown > 2;
+            y: root.between(above, 2); visible: above <= 2 && end > 2;
             name: "Reminders";
-            Setting {
-                y: 24px; first: true; name: "Notifications";
-                Rectangle { border-top-left-radius: 14px; border-top-right-radius: 14px; background: more.has-hover ? Look.hover : transparent; }
-                Text { x: parent.width - self.width - 34px; text: Settings.sound-line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-                Icon { x: parent.width - 30px; y: 9px; size: 18px; commands: Drawings.right; tint: Look.muted; }
-                more := TouchArea { clicked => { root.notices(); } }
-            }
+            Page { y: 24px; first: true; name: "Notifications"; picked: Settings.sound-line; open => { root.notices(); } }
             Setting {
                 y: 60px; name: "Finished reminders";
                 Text { x: clear.x - self.width - 4px; visible: Settings.cleared; text: "Cleared"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
@@ -278,10 +301,12 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: start + (3 - above) * 102px; visible: above <= 3 && above + shown > 3;
-            name: "Shelf and Case";
+            y: root.between(above, 3); visible: above <= 3 && end > 3;
+            rows: 3;
+            name: "Files and text";
+            Page { y: 24px; first: true; name: "Save new files in"; picked: Saving.picked; open => { Saving.open(); } }
             Setting {
-                y: 24px; first: true; name: "Shelf clears after";
+                y: 60px; name: "Shelf clears after";
                 Choices {
                     x: parent.width - self.width - 6px; y: 4px; height: 28px;
                     names: ["1 day", "7 days", "Never"];
@@ -292,18 +317,18 @@ export component SettingsScreen inherits Rectangle {
                 }
             }
             Setting {
-                y: 60px; name: "Picking a case also copies it";
+                y: 96px; name: "Picking a case also copies it";
                 Switch { x: parent.width - 46px; y: 7px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
             }
         }
         Group {
-            y: start + (4 - above) * 102px; visible: above + shown > 4;
+            y: root.between(above, 4); visible: end > 4;
             name: "Shortcuts";
             Shortcut { y: 24px; first: true; which: 1; name: "Open TaDock"; keys: Settings.shortcut; note: Settings.shortcut-note; }
             Shortcut { y: 60px; which: 2; name: "Snap"; keys: Settings.snap-shortcut; note: Settings.snap-note; }
         }
     }
-    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: root.shown; above: root.above; }
+    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: end - above; above: root.above; }
     Text { x: 26px; y: full-h - 38px; height: 28px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     MadeWithSlint { x: parent.width - self.width - 14px; y: full-h - 38px; }
 }

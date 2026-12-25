@@ -20,6 +20,8 @@ mod pretend;
 mod reminders;
 #[path = "../../src/rows.rs"]
 mod rows;
+#[path = "../../src/saving.rs"]
+mod saving;
 #[path = "../../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
@@ -34,6 +36,7 @@ mod stage {
 use convert::News;
 use film::Film;
 use pretend::{Paper, made, pass, words};
+use reminders::Wish;
 use shelf::Load;
 use slint::platform::Key;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -433,7 +436,8 @@ fn kinds(dark: bool) {
 fn gif(dark: bool) {
     let film = alone(340.0, dark);
     film.ui.invoke_open_convert();
-    film.desk.files_chosen(&["Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "Trip 4.jpg"].map(Into::into));
+    film.desk
+        .chosen(Wish::Convert, &["Trip 1.jpg", "Trip 2.jpg", "Trip 3.jpg", "Trip 4.jpg"].map(Into::into));
     film.still("gif");
 }
 
@@ -449,7 +453,7 @@ fn things(dark: bool) {
     film.time.set("2026-12-22 09:30".parse::<Moment>().unwrap());
     film.keep_snap(&["Floor plan", "Rooms 201 to 210"]);
     film.time.set("2026-12-24 14:15".parse::<Moment>().unwrap());
-    film.desk.files_added(&["Report.docx".into()]);
+    film.desk.chosen(Wish::Shelf, &["Report.docx".into()]);
     pass(4000);
     film.draw();
     film.mouse_is_at(film.on_panel(90.0, 0.0).0, 48.0 + 62.0 + 64.0);

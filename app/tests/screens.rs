@@ -15,11 +15,14 @@ mod history;
 mod reminders;
 #[path = "../src/rows.rs"]
 mod rows;
+#[path = "../src/saving.rs"]
+mod saving;
 #[path = "../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
 
 use convert::{News, Why};
+use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -67,9 +70,6 @@ impl reminders::Computer for Pretend {
         self.sounds.set(self.sounds.get() + 1);
         self.played.set(Some((sound, volume)));
     }
-    fn choose_sound(&self) {
-        self.asked.borrow_mut().push("choose a sound".into());
-    }
     fn copy(&self, text: &str) -> bool {
         *self.copied.borrow_mut() = text.into();
         true
@@ -94,16 +94,24 @@ impl reminders::Computer for Pretend {
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
     }
-    fn choose(&self, for_shelf: bool) {
-        self.asked.borrow_mut().push(if for_shelf { "choose for the shelf" } else { "choose" }.into());
+    fn choose(&self, wish: Wish) {
+        let what = match wish {
+            Wish::Convert => "choose",
+            Wish::Shelf => "choose for the shelf",
+            Wish::Sound => "choose a sound",
+            Wish::Folder => "choose a folder",
+        };
+        self.asked.borrow_mut().push(what.into());
     }
     fn has(&self, way: Way) -> bool {
         way != Way::Word || self.has_word.get()
     }
-    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32) {
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32, folder: Option<&Path>) {
         let names: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
         let wait = if to == Kind::Gif { format!(", {wait}") } else { String::new() };
-        self.asked.borrow_mut().push(format!("{number}: {} to {}{wait}", names.join(" + "), to.ending()));
+        let folder = folder.map_or(String::new(), |folder| format!(", in {}", folder.display()));
+        let line = format!("{number}: {} to {}{wait}{folder}", names.join(" + "), to.ending());
+        self.asked.borrow_mut().push(line);
     }
     fn stop_converting(&self) {
         self.asked.borrow_mut().push("stop".into());
@@ -151,9 +159,12 @@ impl reminders::Computer for Pretend {
             name => Ok(format!("What is in {name}\nand its second line\n")),
         }
     }
-    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf> {
+    fn downloads(&self) -> Option<PathBuf> {
+        Some("/downloads".into())
+    }
+    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf> {
         self.asked.borrow_mut().push(format!("save {name}.txt: {text}"));
-        Some(Path::new("/downloads").join(format!("{name}.txt")))
+        Some(folder.join(format!("{name}.txt")))
     }
     fn clean_up(&self, except: &[PathBuf]) {
         self.pictures.borrow_mut().retain(|picture| except.contains(picture));
@@ -400,20 +411,20 @@ fn converting_a_file() {
     assert_eq!(asked(&l), "choose");
     // The panel is out of the way while they look for it. Changing their mind changes nothing.
     assert!(l.ui.get_small());
-    l.desk.files_chosen(&[]);
+    l.desk.chosen(Wish::Convert, &[]);
     l.wait(1000);
     assert!(l.ui.get_small());
-    l.desk.files_chosen(&home(&["Notes.md"]));
+    l.desk.chosen(Wish::Convert, &home(&["Notes.md"]));
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
     // Change, and then not after all: that file is still there.
     l.click(382.0, 21.0);
     assert!(l.ui.get_small());
-    l.desk.files_chosen(&[]);
+    l.desk.chosen(Wish::Convert, &[]);
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Notes.md"));
     l.click(382.0, 21.0);
-    l.desk.files_chosen(&home(&["Report 1.2.docx"]));
+    l.desk.chosen(Wish::Convert, &home(&["Report 1.2.docx"]));
     l.wait(400);
     let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
     assert_eq!(
@@ -502,7 +513,7 @@ fn converting_without_word() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
     l.has_word.set(false);
-    l.desk.files_chosen(&home(&["Report.docx"]));
+    l.desk.chosen(Wish::Convert, &home(&["Report.docx"]));
     l.wait(400);
     assert_eq!(c.get_action(), "Convert to TXT", "it starts with one that works");
     l.click(45.0, 80.0);
@@ -542,7 +553,7 @@ fn converting_a_picture() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
     let kinds = |name: &str| {
-        l.desk.files_chosen(&home(&[name]));
+        l.desk.chosen(Wish::Convert, &home(&[name]));
         l.wait(400);
         let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
         kinds.join(" ")
@@ -591,7 +602,7 @@ fn a_few_pictures_become_one_file() {
     l.wait(400);
 
     // Or one PDF. There's no speed then.
-    l.desk.files_chosen(&home(&["a.png", "b.png"]));
+    l.desk.chosen(Wish::Convert, &home(&["a.png", "b.png"]));
     l.wait(400);
     l.click(131.0, 80.0);
     assert_eq!((c.get_action().as_str(), c.get_moving()), ("Convert to PDF", false));
@@ -601,10 +612,10 @@ fn a_few_pictures_become_one_file() {
     l.wait(1000);
 
     // Anything else goes one at a time.
-    l.desk.files_chosen(&home(&["a.png", "Report.docx"]));
+    l.desk.chosen(Wish::Convert, &home(&["a.png", "Report.docx"]));
     assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "One file at a time"));
     let many: Vec<String> = (0..101).map(|n| format!("{n}.png")).collect();
-    l.desk.files_chosen(&home(&many.iter().map(String::as_str).collect::<Vec<_>>()));
+    l.desk.chosen(Wish::Convert, &home(&many.iter().map(String::as_str).collect::<Vec<_>>()));
     assert_eq!(c.get_problem(), "Too many pictures");
 }
 
@@ -612,7 +623,7 @@ fn a_few_pictures_become_one_file() {
 fn stopping_a_conversion() {
     let l = Laptop::new();
     let c = l.ui.global::<Convert>();
-    l.desk.files_chosen(&home(&["Scan.pdf"]));
+    l.desk.chosen(Wish::Convert, &home(&["Scan.pdf"]));
     l.wait(400);
     let kinds: Vec<String> = c.get_kinds().iter().map(Into::into).collect();
     assert_eq!(kinds.join(" "), "Word PNG TXT MD");
@@ -743,7 +754,7 @@ fn dropping_a_file_on_the_cat() {
     }
     assert!(!l.desk.over(&files(&[])));
     // A picked file that TaDock doesn't know says so.
-    l.desk.files_chosen(&home(&["song.mp3"]));
+    l.desk.chosen(Wish::Convert, &home(&["song.mp3"]));
     assert_eq!((l.ui.get_mode(), c.get_problem().as_str()), (Mode::Problem, "Can’t convert this one"));
 }
 
@@ -757,7 +768,7 @@ fn picking_a_file_while_something_is_due() {
     l.wait(1000);
     l.clock("2026-12-24 14:20");
     assert_eq!(l.ui.get_mode(), Mode::Due);
-    l.desk.files_chosen(&home(&["Report.docx"]));
+    l.desk.chosen(Wish::Convert, &home(&["Report.docx"]));
     l.wait(1000);
     assert_eq!(l.ui.get_mode(), Mode::Due, "that goes first");
     l.ui.global::<Card>().invoke_done();
@@ -767,7 +778,7 @@ fn picking_a_file_while_something_is_due() {
 
     // Two that end while something else is open: one after the other.
     l.convert();
-    l.desk.files_chosen(&home(&["Notes.md"]));
+    l.desk.chosen(Wish::Convert, &home(&["Notes.md"]));
     l.wait(400);
     assert_eq!((l.ui.get_mode(), c.get_name().as_str(), c.get_busy()), (Mode::Convert, "Notes.md", true));
     l.desk.converted(1, made("/home/ana/Report.pdf"));
@@ -793,9 +804,9 @@ fn the_shelf() {
     assert_eq!(s.get_none(), "Drag a file onto TaDock to keep it here");
     l.click(380.0, 32.0); // Add
     assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("choose for the shelf", true));
-    l.desk.files_added(&[]);
+    l.desk.chosen(Wish::Shelf, &[]);
     assert!(l.ui.get_small());
-    l.desk.files_added(&home(&["Report.pdf", "Budget.xlsx"]));
+    l.desk.chosen(Wish::Shelf, &home(&["Report.pdf", "Budget.xlsx"]));
     l.wait(400);
     assert_eq!(l.ui.get_mode(), Mode::Shelf);
     assert_eq!(l.shelf(), ["Report.pdf | 7 days left | Keep", "Budget.xlsx | 7 days left | Keep"]);
@@ -833,7 +844,7 @@ fn the_shelf() {
     assert_eq!(l.shelf().len(), 1);
     // The same file again is there only once.
     l.ui.invoke_fold();
-    l.desk.files_added(&home(&["Budget.xlsx", "Report.pdf"]));
+    l.desk.chosen(Wish::Shelf, &home(&["Budget.xlsx", "Report.pdf"]));
     l.wait(400);
     assert_eq!(l.shelf().len(), 2);
     l.write("bud");
@@ -879,7 +890,7 @@ fn the_shelf() {
 fn renaming_on_the_shelf() {
     let l = Laptop::new();
     let s = l.ui.global::<Shelf>();
-    l.desk.files_added(&home(&["Report.pdf", "lost.docx"]));
+    l.desk.chosen(Wish::Shelf, &home(&["Report.pdf", "lost.docx"]));
     l.wait(400);
     l.click_row(0, 227.0); // the pencil
     assert!(s.get_rows().row_data(0).unwrap().renaming);
@@ -937,7 +948,7 @@ fn renaming_on_the_shelf() {
 fn text_on_the_shelf() {
     let l = Laptop::new();
     let s = l.ui.global::<Shelf>();
-    l.desk.files_added(&home(&["Notes.txt", "huge.log", "empty.md", "Report.pdf"]));
+    l.desk.chosen(Wish::Shelf, &home(&["Notes.txt", "huge.log", "empty.md", "Report.pdf"]));
     l.wait(400);
     let words: Vec<bool> = s.get_rows().iter().map(|row| row.words).collect();
     assert_eq!(words, [true, true, true, false]);
@@ -1457,7 +1468,7 @@ fn wrong_input() {
     let shelf = l.ui.global::<Shelf>();
     l.ui.invoke_fold();
     l.wait(400);
-    l.desk.files_added(&home(&["Report.pdf"]));
+    l.desk.chosen(Wish::Shelf, &home(&["Report.pdf"]));
     l.wait(400);
     let id = shelf.get_rows().row_data(0).unwrap().id;
     for (typed, says) in [
@@ -1471,7 +1482,7 @@ fn wrong_input() {
         shelf.invoke_rename(id);
         assert_eq!(l.shelf(), [format!("Report.pdf | {says} | Keep")]);
     }
-    l.desk.files_chosen(&home(&["Report.docx"]));
+    l.desk.chosen(Wish::Convert, &home(&["Report.docx"]));
     l.ui.global::<Convert>().invoke_start();
     l.desk.converted(1, made("/home/Report.pdf"));
     l.wait(1000);
@@ -1578,14 +1589,10 @@ fn settings_on_a_small_screen() {
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
-    // 1366 x 768 still shows all of them.
-    for screen in [900.0, 768.0] {
-        l.ui.set_screen_h(screen);
-        l.wait(400);
-        assert_eq!(height(), 682.0);
-    }
-    // On a smaller one they scroll, one whole group at a time.
-    for (screen, fits) in [(720.0, 580.0), (614.0, 478.0), (540.0, 478.0), (400.0, 274.0)] {
+    // On a small one they scroll, one whole group at a time.
+    let sizes =
+        [(900.0, 718.0), (768.0, 616.0), (720.0, 616.0), (614.0, 478.0), (540.0, 478.0), (400.0, 340.0)];
+    for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
         l.wait(400);
         assert_eq!(height(), fits, "{screen}");
@@ -1699,7 +1706,7 @@ fn five_hundred_things_on_the_shelf() {
     let l = Laptop::new();
     let s = l.ui.global::<Shelf>();
     let names: Vec<String> = (0..500).map(|n| format!("File {n}.pdf")).collect();
-    l.desk.files_added(&home(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    l.desk.chosen(Wish::Shelf, &home(&names.iter().map(String::as_str).collect::<Vec<_>>()));
     l.wait(400);
     assert_eq!((l.shelf().len(), s.get_hint().as_str()), (5, "Find in 500 items"));
     for _ in 0..7 {
@@ -2073,7 +2080,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 378.0 + 138.0);
+    l.click(390.0, 96.0 + 138.0 + 2.0 * 102.0 + 24.0 + 90.0);
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -2852,16 +2859,16 @@ fn choosing_a_sound() {
     // The user's own needs a file. The panel makes room for the window to pick one.
     pick(5);
     assert_eq!((asked(&l).as_str(), s.get_sound(), l.ui.get_small()), ("choose a sound", 0, true));
-    l.desk.sound_chosen(None::<(&str, bool)>); // changed their mind
+    l.desk.chosen(Wish::Sound, &[]); // changed their mind
     l.wait(400);
     assert_eq!((l.ui.get_mode(), s.get_sound()), (Mode::Notices, 0));
     l.click(370.0, 52.0 + 96.0 + 18.0);
-    l.desk.sound_chosen(Some(("notes.docx", false)));
+    l.desk.chosen(Wish::Sound, &["/home/ana/notes.docx".into()]);
     l.wait(400);
     assert_eq!((l.ui.get_mode(), s.get_sound()), (Mode::Notices, 0));
     assert_eq!(s.get_sound_note(), "Windows can’t play that one");
     l.click(370.0, 52.0 + 96.0 + 18.0);
-    l.desk.sound_chosen(Some(("doorbell.mp3", true)));
+    l.desk.chosen(Wish::Sound, &["/home/ana/doorbell.mp3".into(), reminders::PLAYS.into()]);
     l.wait(400);
     assert_eq!((s.get_sound(), s.get_own_sound().as_str()), (5, "doorbell.mp3"));
     assert_eq!((s.get_sound_note().as_str(), l.played.get()), ("", Some((Sound::Mine, 100))));
@@ -2944,6 +2951,116 @@ fn heads_up_and_ringing_again() {
 }
 
 #[test]
+fn where_new_files_go() {
+    let l = Laptop::new();
+    let (c, s) = (l.ui.global::<Convert>(), l.ui.global::<Saving>());
+    let folders = || -> Vec<String> {
+        let line = |f: Folder| format!("{}{} | {}", if f.picked { "* " } else { "" }, f.name, f.line);
+        s.get_folders().iter().map(line).collect()
+    };
+    let row = |i: u32| l.click(150.0, 54.0 + 24.0 + 48.0 * i as f32);
+    let another = || l.click(200.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0);
+    let save_in = || l.click(200.0, 102.0 + 16.0);
+    let choose = |file: &str| {
+        l.desk.chosen(Wish::Convert, &[file.into()]);
+        l.wait(400);
+    };
+    choose("/home/ana/Report.docx");
+    assert_eq!((l.ui.get_mode(), s.get_picked().as_str()), (Mode::Convert, "Same folder"));
+    // The row under the button opens the page. One click there, and it goes back.
+    save_in();
+    assert_eq!(l.ui.get_mode(), Mode::Saving);
+    assert_eq!(folders(), ["* Same folder | Next to the original", "Downloads | /downloads"]);
+    row(1);
+    assert_eq!((l.ui.get_mode(), s.get_picked().as_str()), (Mode::Convert, "Downloads"));
+    l.convert();
+    assert_eq!(asked(&l), "1: /home/ana/Report.docx to pdf, in /downloads");
+    l.desk.converted(1, News::Made { path: "/downloads/Report.pdf".into(), count: 1, beside: false });
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), c.get_where().as_str()), (Mode::Made, "In your Downloads"));
+    c.invoke_close();
+    // A folder of the user's own. The panel makes room for the window to pick it.
+    choose("/home/ana/Minutes.pdf");
+    save_in();
+    another();
+    assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("choose a folder", true));
+    l.desk.chosen(Wish::Folder, &[]); // changed their mind
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), s.get_picked().as_str()), (Mode::Saving, "Downloads"));
+    another();
+    l.desk.chosen(Wish::Folder, &["/work/Reports".into()]);
+    l.wait(400);
+    // Back at the file, which is still there.
+    assert_eq!((l.ui.get_mode(), c.get_name().as_str()), (Mode::Convert, "Minutes.pdf"));
+    assert_eq!(s.get_picked(), "Reports");
+    l.convert();
+    assert_eq!(asked(&l), "2: /home/ana/Minutes.pdf to docx, in /work/Reports");
+    let pages = News::Made { path: "/work/Reports/Minutes pages".into(), count: 3, beside: false };
+    l.desk.converted(2, pages);
+    l.wait(1000);
+    assert_eq!(c.get_where(), "3 pictures, in Reports");
+    c.invoke_close();
+    l.wait(1000);
+
+    // The same page from the settings, and back there.
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let from_settings = || l.click(200.0, 96.0 + 138.0 + 2.0 * 102.0 + 42.0);
+    from_settings();
+    assert_eq!(l.ui.get_mode(), Mode::Saving);
+    l.desk_escape();
+    assert_eq!(l.ui.get_mode(), Mode::Settings);
+    // The last three folders stay in the list, the newest first. Downloads is there already.
+    for folder in ["/work/School", "/usb/lost", "/work/School", "/work/Photos", "/downloads"] {
+        from_settings();
+        another();
+        l.desk.chosen(Wish::Folder, &[folder.into()]);
+        l.wait(400);
+        assert_eq!(l.ui.get_mode(), Mode::Settings);
+    }
+    from_settings();
+    assert_eq!(
+        folders(),
+        [
+            "Same folder | Next to the original",
+            "* Downloads | /downloads",
+            "Photos | /work/Photos",
+            "School | /work/School",
+            "lost | It isn’t there right now",
+        ]
+    );
+    row(3);
+    assert_eq!((l.ui.get_mode(), s.get_picked().as_str()), (Mode::Settings, "School"));
+
+    // A text goes there, too.
+    let shelf = l.ui.global::<Shelf>();
+    l.desk.dropped(&Load::Text("Good day!\n\nThe notes".into()), 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 272.0);
+    assert_eq!(l.ui.get_mode(), Mode::Text);
+    shelf.invoke_save_text();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_where().as_str()), (Mode::Made, "In School"));
+    c.invoke_close();
+    // Next to the original doesn't work for a text, because it has none.
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    from_settings();
+    row(0);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 272.0);
+    shelf.invoke_save_text();
+    l.wait(400);
+    assert_eq!((s.get_picked().as_str(), c.get_where().as_str()), ("Same folder", "In your Downloads"));
+}
+
+#[test]
 fn a_card_waits_behind_a_long_video() {
     let l = Laptop::new();
     let card = l.ui.global::<Card>();
@@ -2972,7 +3089,8 @@ fn own_shortcuts() {
     l.wait(400);
     let s = l.ui.global::<Settings>();
     let press = |keys: &str| l.desk.heard_keys(Keys::read(keys));
-    let (open, snap) = (96.0 + 138.0 + 3.0 * 102.0 + 42.0, 96.0 + 138.0 + 3.0 * 102.0 + 78.0);
+    let shortcuts = 96.0 + 2.0 * 138.0 + 2.0 * 102.0 + 24.0;
+    let (open, snap) = (shortcuts + 18.0, shortcuts + 54.0);
     assert_eq!(
         (s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()),
         ("Ctrl + Alt + Q", "Ctrl + Alt + W")

@@ -1,6 +1,7 @@
 //! What the examples that draw pictures need: a computer that is only pretended, and a clock that only
 //! moves when we say so.
 
+use crate::reminders::Wish;
 use crate::{convert, reminders};
 use slint::PlatformError;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -58,7 +59,6 @@ impl reminders::Computer for Pretend {
     fn sound(&self, sound: Sound, volume: u32) {
         println!("(sound) {sound:?}, {volume}%");
     }
-    fn choose_sound(&self) {}
     fn copy(&self, text: &str) -> bool {
         println!("(copied) {text}");
         true
@@ -80,11 +80,11 @@ impl reminders::Computer for Pretend {
         Duration::ZERO
     }
     fn pin_again(&self) {}
-    fn choose(&self, _for_shelf: bool) {}
+    fn choose(&self, _wish: Wish) {}
     fn has(&self, _way: Way) -> bool {
         true
     }
-    fn convert(&self, _number: u32, _files: &[PathBuf], _to: Kind, _wait: u32) {}
+    fn convert(&self, _number: u32, _files: &[PathBuf], _to: Kind, _wait: u32, _folder: Option<&Path>) {}
     fn stop_converting(&self) {}
     fn open(&self, _path: &Path) {}
     fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
@@ -112,8 +112,11 @@ impl reminders::Computer for Pretend {
     fn text_in(&self, _path: &Path) -> Result<String, &'static str> {
         Ok(NOTES.into())
     }
-    fn save_text(&self, name: &str, _text: &str) -> Option<PathBuf> {
-        Some(format!("{name}.txt").into())
+    fn downloads(&self) -> Option<PathBuf> {
+        Some(r"C:\Users\Pau\Downloads".into())
+    }
+    fn save_text(&self, name: &str, _text: &str, folder: &Path) -> Option<PathBuf> {
+        Some(folder.join(format!("{name}.txt")))
     }
     fn clean_up(&self, _except: &[PathBuf]) {}
 }

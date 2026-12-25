@@ -4,7 +4,8 @@
 //! Like in `reminders.rs`, there is no Windows code in here, so it can be tested anywhere. The computer
 //! does the work, and says how it goes with `News`.
 
-use crate::reminders::{Computer, on};
+use crate::reminders::{Computer, Wish, on};
+use crate::saving::Saving;
 use crate::shelf::Load;
 use crate::{Convert, Dropped, Mode, Names, TaDock};
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
@@ -31,7 +32,7 @@ pub enum News {
     Part(f32),
     /// Word or Excel shows a message, and waits for an answer.
     Asks,
-    /// The new file, or a folder with this many pictures. False: it couldn't be saved beside the original.
+    /// The new file, or a folder with this many pictures. `beside`: it's next to the original.
     Made {
         path: PathBuf,
         count: usize,
@@ -211,6 +212,8 @@ pub struct Converter {
     me: Weak<Converter>,
     ui: slint::Weak<TaDock>,
     computer: Rc<dyn Computer>,
+    /// Where the new files go.
+    saving: Rc<Saving>,
     /// What is on the Convert screen. It stays there until it's converted or changed.
     chosen: RefCell<Option<Chosen>>,
     job: RefCell<Option<Job>>,
@@ -271,11 +274,12 @@ fn is_taken(mode: Mode) -> bool {
 }
 
 impl Converter {
-    pub fn new(ui: &TaDock, computer: Rc<dyn Computer>) -> Rc<Converter> {
+    pub fn new(ui: &TaDock, computer: Rc<dyn Computer>, saving: Rc<Saving>) -> Rc<Converter> {
         let converter = Rc::new_cyclic(|me| Converter {
             me: me.clone(),
             ui: ui.as_weak(),
             computer,
+            saving,
             chosen: RefCell::default(),
             job: RefCell::default(),
             started: Cell::new(None),
@@ -344,7 +348,7 @@ impl Converter {
 
     /// Lets the user pick a file. The panel folds, so it's never in front of that window.
     fn choose(&self) {
-        self.computer.choose(false);
+        self.computer.choose(Wish::Convert);
         self.ui().invoke_fold();
     }
 
@@ -439,7 +443,7 @@ impl Converter {
         match from.way(*to) {
             Way::Word if !self.computer.has(Way::Word) => self.end(job, News::Failed(Why::NoWord)),
             Way::Excel if !self.computer.has(Way::Excel) => self.end(job, News::Failed(Why::NoExcel)),
-            _ => self.computer.convert(number, files, *to, wait),
+            _ => self.computer.convert(number, files, *to, wait, self.saving.folder().as_deref()),
         }
     }
 
@@ -510,9 +514,9 @@ impl Converter {
         ui.set_menu(false);
         match news {
             News::Made { path, count, beside } => {
-                let folder = if beside { "Next to the original" } else { "In your Downloads" };
+                let folder = if beside { "Next to the original".into() } else { self.place_of(&path) };
                 let where_ = match count {
-                    0 | 1 => folder.to_string(),
+                    0 | 1 => folder,
                     many => format!("{many} pictures, {}{}", folder[..1].to_lowercase(), &folder[1..]),
                 };
                 self.show_made(path, where_);
@@ -555,7 +559,14 @@ impl Converter {
 
     /// A text was saved as a file of its own.
     pub fn saved(&self, path: &Path) {
-        self.show_made(path.into(), "In your Downloads".into());
+        self.show_made(path.into(), self.place_of(path));
+    }
+
+    /// The folder that this file is in, in words.
+    fn place_of(&self, path: &Path) -> String {
+        let folder = path.parent().unwrap_or(path);
+        let downloads = self.computer.downloads().is_some_and(|downloads| downloads == folder);
+        if downloads { "In your Downloads".into() } else { format!("In {}", name(folder)) }
     }
 
     fn show_made(&self, path: PathBuf, place: String) {

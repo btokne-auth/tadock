@@ -87,7 +87,7 @@ As built in D9 (images):
 
 As built in D8:
 - **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time, except pictures. A file that wasn't converted yet is still there the next time.
-- **Where the new one goes:** next to the original. If that name is taken, it becomes "Report (2).pdf". If Windows doesn't allow saving there, or the file was opened from inside a zip, it goes to Downloads and the card says so.
+- **Where the new one goes:** next to the original, or to Downloads, or to any folder the user picks (asked by Pau, Dec 26). "Save in" on the Convert screen says which, and a click there changes it. The last three folders stay in the list. It's the same setting as in Settings, so it stays until it's changed. If that name is taken, it becomes "Report (2).pdf". If the folder isn't there anymore, or Windows doesn't allow saving there, or the file was opened from inside a zip, it goes to Downloads. The card always says where it is.
 - **PDF to PNG:** 200 dots per inch. One page is one picture. More pages go in a folder, "Report pages".
 - **Word and Excel** work in the background, with one of their own: nothing shows, macros are off, and the original is only read. What is already open in them isn't touched. If the user opens a document while they work and Windows hands it to that one, TaDock leaves it open.
 - **PDF to DOCX:** Word may first ask about converting the PDF. TaDock brings that message to the front and says "Word has a question for you". It doesn't change a setting in Word to hide it.
@@ -298,7 +298,7 @@ As built in D9 (the shelf):
 - **What goes on it:** files and folders with Add (more than one at a time) or by dropping them on the cat and letting go on Keep. Links and text can be dragged from a browser or a document the same way. Keep on the card of a snap puts its picture there, under the name on the card.
 - **Text:** a text file, a CSV or a log, and text that was dropped, can be read right in TaDock with Open. There it can be copied or added to the snippets, and Copy text in the row does it in one click (asked by Pau, Dec 25). Up to 100,000 letters. Dropped text can also go straight to a new snippet.
 - **Keep in Case** puts the text there on the shelf, just as it is (asked by Pau, Dec 25).
-- **A snap keeps its text**, too (asked by Pau, Dec 25). The picture and the text are one thing on the shelf: a click copies the picture, Copy text copies the text, and the search finds it by its words. Save as TXT makes a real file of the text, in Downloads.
+- **A snap keeps its text**, too (asked by Pau, Dec 25). The picture and the text are one thing on the shelf: a click copies the picture, Copy text copies the text, and the search finds it by its words. Save as TXT makes a real file of the text, in Downloads or in the folder picked at "Save new files in".
 - **Changing a text:** text that TaDock keeps itself, also the one in a snap, can be changed right there. It's saved on the way out, and the row offers Undo for 2 minutes. With nothing in it, the old text stays. A real text file only changes in its own app.
 - **Pictures from a web page** are kept as the picture itself. If the page doesn't hand it over, its address is kept.
 - **If the shelf never clears**, there is no time left and no Keep button.
@@ -368,11 +368,12 @@ As built in D7:
 | Look | Auto, which follows Windows; or Light, or Dark |
 | Shortcut to open | Ctrl + Alt + Q |
 | Shortcut to snap | Ctrl + Alt + W |
+| Save new files in | Same folder as the original; or Downloads, or a folder of the user's own |
 | Shelf clears after | 7 days; or 1 day, or Never |
 | Picking a case also copies it | Off |
 | Finished reminders | Clear, with Undo |
 
-- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Notifications, which opens a page of its own, and Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
+- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
 - Not built yet: Hide when I share my screen.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
@@ -383,7 +384,7 @@ As built in D7:
 In this order, one patch each:
 1. **Own shortcuts, and a snap that can be taken again or removed.** Built (`d13.patch`)
 2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, the heads-up before, and if it rings again. Built (`d14.patch`)
-3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT.
+3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT. Built (`d15.patch`)
 4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again.
 5. **Dragging files out of the shelf.**
 6. **Hide TaDock while the screen is shared.**

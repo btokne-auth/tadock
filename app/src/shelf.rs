@@ -4,7 +4,7 @@
 
 use crate::convert::{name, parts};
 use crate::drawer::{COPIED, FRESH, close};
-use crate::reminders::{Computer, on};
+use crate::reminders::{Computer, Wish, on};
 use crate::rows::{Part, ROWS, show};
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
@@ -276,7 +276,7 @@ impl Shelf {
 
     /// The Add button: the window of Windows to pick files.
     fn add(&self) {
-        self.computer.choose(true);
+        self.computer.choose(Wish::Shelf);
         self.ui().invoke_fold();
     }
 
@@ -596,10 +596,10 @@ impl Shelf {
     }
 
     /// Makes a TXT file of it, and says where that is.
-    pub fn save_text(&self) -> Option<PathBuf> {
+    pub fn save_text(&self, folder: &Path) -> Option<PathBuf> {
         let (name, text) = self.opened_text();
         let name = files::tidy(&name).or_else(|| files::tidy(&in_short(&text))).unwrap_or("Text".into());
-        self.computer.save_text(&name, &text)
+        self.computer.save_text(&name, &text, folder)
     }
 
     fn copy_text(&self) {

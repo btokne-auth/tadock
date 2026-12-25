@@ -354,6 +354,23 @@ export global Tour {
     in-out property <int> page;
 }
 
+// A folder where new files can go.
+export struct Folder {
+    name: string, // "Downloads"
+    line: string, // the whole path, or that it isn't there
+    picked: bool,
+}
+
+// Where converted files and saved texts go.
+export global Saving {
+    in property <[Folder]> folders;
+    in property <string> picked: "Same folder"; // in short
+    callback open(); // from Convert or from the settings, and Back goes there again
+    callback pick(int);
+    callback choose(); // the window of Windows to pick a folder
+    callback back();
+}
+
 export global Settings {
     in property <bool> start: true;
     in property <int> sound: 1; // 0: off, 1: Windows, 2: chime, 3: bell, 4: meow, 5: the user's own

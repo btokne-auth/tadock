@@ -578,6 +578,15 @@ component Pins inherits Stage {
     }
 }
 
+// Where the new file goes, below the kinds.
+component SaveIn inherits Rectangle {
+    x: 0px;
+    height: 22px;
+    Text { x: 16px; text: "Save in"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    Text { x: parent.width - self.width - 32px; text: "Same folder"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    Icon { x: parent.width - 29px; y: 3px; size: 16px; commands: Drawings.right; tint: Look.muted; }
+}
+
 // A file is pulled up to the cat. On Convert, the next screen opens. On Keep, it's on the shelf.
 component Dragged inherits Stage {
     in property <int> place; // 0 is Convert, 2 is Keep
@@ -595,8 +604,8 @@ component Dragged inherits Stage {
     }
     Notch {
         w: card ? 324px : after ? (place == 0 ? 344px : 336px) : 64px;
-        h: card ? 80px : after ? (place == 0 ? 100px : 42px) : 20px;
-        top: card ? 48px : after ? (place == 0 ? 44px : 38px) : 28px;
+        h: card ? 80px : after ? (place == 0 ? 122px : 42px) : 20px;
+        top: card ? 48px : after ? (place == 0 ? 40px : 38px) : 28px;
         cat: card ? 66px : after ? (place == 0 ? 56px : 50px) : 42px;
         mood: held ? Mood.curious : after ? (place == 0 ? Mood.awake : Mood.happy) : Mood.asleep;
         look-x: !held || Look.calm ? 0 : t < 6 ? -0.8 : t == 6 ? 0.1 : place == 0 ? 0.3 : 0.95;
@@ -604,12 +613,13 @@ component Dragged inherits Stage {
         animate look-x, look-y { duration: 300ms; }
         Shown { on: card; width: 324px; height: 80px; Places { on: t >= 8 ? place : -1; } }
         Shown {
-            on: after && place == 0; width: 344px; height: 100px;
+            on: after && place == 0; width: 344px; height: 122px;
             Sheet { x: 14px; y: 12px; }
             Text { x: 52px; y: 9px; height: 21px; text: "Report.docx"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
             Text { x: 52px; y: 30px; height: 17px; text: "Looks the same everywhere, to send or to print"; color: Look.muted; font-size: 12px; vertical-alignment: center; }
             Choices { x: 10px; y: 56px; height: 34px; names: ["PDF", "TXT", "MD"]; each: 52px; picked: 0; }
             Button { x: 178px; y: 56px; height: 34px; width: parent.width - 188px; main: true; text: "Convert to PDF"; }
+            SaveIn { y: 94px; }
         }
         Shown { on: after && place != 0; width: 336px; height: 42px; Said { name: "Report.docx"; said: "On your shelf"; } }
     }
@@ -628,15 +638,16 @@ component Picking inherits Stage {
     property <float> part: t < 11 ? 0.05 : t < 12 ? 0.4 : t < 13 ? 0.75 : 1;
     animate part { duration: Look.calm ? 0ms : 480ms; }
     Notch {
-        w: making ? 280px : made ? 312px : 368px; h: making || made ? 58px : 104px; top: 46px; cat: 58px;
+        w: making ? 280px : made ? 312px : 368px; h: making || made ? 58px : 126px; top: making || made ? 46px : 40px; cat: 58px;
         mood: making || made ? Mood.happy : Mood.awake;
         Shown {
-            on: !making && !made; width: 368px; height: 104px;
+            on: !making && !made; width: 368px; height: 126px;
             Sheet { x: 16px; y: 13px; }
             Text { x: 54px; y: 9px; height: 22px; text: "Report.docx"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
             Text { x: 54px; y: 31px; height: 18px; text: txt ? "Only the words, without the design" : "Looks the same everywhere, to send or to print"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
             Choices { x: 10px; y: 58px; height: 36px; names: ["PDF", "TXT", "MD"]; each: 58px; picked: txt ? 1 : 0; }
             Button { x: 196px; y: 58px; width: 162px; main: true; text: txt ? "Convert to TXT" : "Convert to PDF"; }
+            SaveIn { y: 98px; }
         }
         Shown {
             on: making; width: 280px; height: 58px;
@@ -652,7 +663,7 @@ component Picking inherits Stage {
             Button { x: parent.width - 73px; y: 11px; width: 62px; main: true; text: "Open"; }
         }
     }
-    Pointer { to-x: t < 2 ? 383px : t < 6 ? 114px : t < 11 ? 300px : 370px; to-y: t < 2 ? 140px : t < 11 ? 124px : 144px; down: t == 3 || t == 4 || t == 8 || t == 9; }
+    Pointer { to-x: t < 2 ? 383px : t < 6 ? 114px : t < 11 ? 300px : 370px; to-y: t < 2 ? 140px : t < 11 ? 118px : 144px; down: t == 3 || t == 4 || t == 8 || t == 9; }
 }
 
 // What can become what.
@@ -869,7 +880,7 @@ export component TourScreen inherits Rectangle {
         ] },
         { name: "Convert", line: "Turn a file into another kind", pages: [
             { title: "Pull a file up to the cat", text: "Press on the file, keep holding the button, and let go on Convert. Or open Convert and press Choose file." },
-            { title: "Pick a kind, then press the green button", text: "Nothing starts before that. The new file goes next to your own, which stays as it is." },
+            { title: "Pick a kind, then press the green button", text: "Nothing starts before that. The new file goes next to your own, or in the folder you pick at Save in." },
             { title: "What can become what", text: "TaDock only shows the kinds that work for your file." },
             { title: "A few pictures, one file", text: "Choose or drop more than one picture to make a GIF that moves, or a PDF with all of them." },
         ] },

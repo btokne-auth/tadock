@@ -13,7 +13,7 @@ use crate::full_screen::{FullScreen, class};
 use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
 use crate::reader::{Shot, Words, ask};
-use crate::reminders::{Computer as _, Desk};
+use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
 use crate::{Look, Mode, Snap, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -1006,14 +1006,9 @@ impl Notch {
             }
             CHOSEN => {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
-                match w {
-                    0 => self.desk.files_chosen(&files),
-                    1 => self.desk.files_added(&files),
-                    _ => {
-                        let name = files.first().and_then(|file| file.file_name());
-                        let name = name.map(|name| name.to_string_lossy());
-                        self.desk.sound_chosen(name.map(|name| (name, files.len() > 1)));
-                    }
+                let wishes = [Wish::Convert, Wish::Shelf, Wish::Sound, Wish::Folder];
+                if let Some(wish) = wishes.into_iter().find(|wish| *wish as usize == w) {
+                    self.desk.chosen(wish, &files);
                 }
             }
             PIN_AGAIN => {

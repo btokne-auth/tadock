@@ -1,9 +1,8 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
-use crate::reminders::Computer;
+use crate::reminders::{Computer, Wish};
 use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, listen, our_window};
-use crate::workshop::Wish;
 use crate::{office, sound, workshop};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -45,10 +44,6 @@ impl Computer for Laptop {
 
     fn sound(&self, sound: Sound, volume: u32) {
         sound::play(sound, volume);
-    }
-
-    fn choose_sound(&self) {
-        workshop::choose(Wish::Sound);
     }
 
     fn copy(&self, text: &str) -> bool {
@@ -118,16 +113,16 @@ impl Computer for Laptop {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
     }
 
-    fn choose(&self, for_shelf: bool) {
-        workshop::choose(if for_shelf { Wish::Shelf } else { Wish::Convert });
+    fn choose(&self, wish: Wish) {
+        workshop::choose(wish);
     }
 
     fn has(&self, way: Way) -> bool {
         office::has(way)
     }
 
-    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32) {
-        workshop::start(number, files, to, wait);
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32, folder: Option<&Path>) {
+        workshop::start(number, files, to, wait, folder);
     }
 
     fn stop_converting(&self) {
@@ -214,15 +209,17 @@ impl Computer for Laptop {
         if text.chars().count() > MOST_LETTERS { Err(TOO_MUCH) } else { Ok(text) }
     }
 
-    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf> {
+    fn downloads(&self) -> Option<PathBuf> {
+        downloads()
+    }
+
+    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf> {
         let text = text.trim_end().replace("\r\n", "\n").replace('\n', "\r\n") + "\r\n";
-        let Some(folder) = downloads() else {
-            self.trouble("Your Downloads folder can't be found.");
-            return None;
-        };
-        files::save(&folder, name, "txt", text.as_bytes())
-            .inspect_err(|why| self.trouble(&why.to_string()))
-            .ok()
+        let save = |folder: &Path| files::save(folder, name, "txt", text.as_bytes());
+        let first = save(folder);
+        // That folder is gone, or on a disk that isn't there right now.
+        let saved = first.or_else(|why| downloads().map_or(Err(why), |folder| save(&folder)));
+        saved.inspect_err(|why| self.trouble(&why.to_string())).ok()
     }
 
     /// Only the names of the files count, because Windows can write the same folder in more than one way.

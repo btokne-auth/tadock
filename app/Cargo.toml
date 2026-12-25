@@ -39,6 +39,8 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Ole",
     "Win32_System_SystemServices",
     "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
 ] }
 # A part of the one above. It has to be named here so files can be dropped on TaDock.
 windows-core = "0.62.2"

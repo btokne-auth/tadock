@@ -37,6 +37,8 @@ mod reminders;
 #[cfg(windows)]
 mod rows;
 #[cfg(windows)]
+mod saving;
+#[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
 mod sound;

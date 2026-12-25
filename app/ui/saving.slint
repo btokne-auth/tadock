@@ -1,0 +1,32 @@
+// Where new files go: next to the first file, in Downloads, or in a folder that the user picked.
+import { Look } from "look.slint";
+import { Button, Drawings, Icon, IconButton, Line } from "parts.slint";
+import { Saving } from "data.slint";
+
+export component SavingScreen inherits Rectangle {
+    property <int> count: Saving.folders.length;
+    out property <length> full-h: 118px + 48px * count;
+    callback back();
+    IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
+    Text { x: 46px; y: 10px; height: 36px; text: "Save new files in"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    Rectangle {
+        x: 12px; y: 54px; width: 400px; height: 48px * count;
+        border-radius: 14px;
+        background: Look.field;
+        border-width: 1px;
+        border-color: Look.field-line;
+        clip: true;
+        for folder[i] in Saving.folders: Rectangle {
+            y: 48px * i;
+            height: 48px;
+            background: area.has-hover ? Look.hover : transparent;
+            if i > 0: Line { x: 14px; y: 0px; width: parent.width - 22px; }
+            Icon { x: 14px; y: 14px; size: 20px; tint: Look.muted; commands: i == 0 ? Drawings.file : i == 1 ? Drawings.down-here : Drawings.folder; }
+            Text { x: 44px; y: 6px; height: 20px; width: parent.width - 84px; text: folder.name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+            Text { x: 44px; y: 25px; height: 17px; width: parent.width - 84px; text: folder.line; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+            if folder.picked: Icon { x: parent.width - 32px; y: 15px; size: 18px; stroke-width: 1.7px; commands: Drawings.check; tint: Look.accent-text; }
+            area := TouchArea { clicked => { Saving.pick(i); } }
+        }
+    }
+    Button { x: 12px; y: full-h - 48px; width: 400px; text: "Choose another folder"; clicked => { Saving.choose(); } }
+}

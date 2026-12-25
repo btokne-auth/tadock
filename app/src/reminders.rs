@@ -2,10 +2,11 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
-use crate::convert::{Converter, News, Zone};
+use crate::convert::{Converter, News, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
 use crate::rows::show;
+use crate::saving::Saving;
 use crate::shelf::{LONGEST_NAME, Load, Put, Shelf, in_short as named};
 use crate::{
     Card, Cat, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
@@ -22,14 +23,27 @@ use tadock_core::snap::{Found, Piece, find};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, read, reading, say};
 
+/// What the user picks a file for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wish {
+    /// One to convert, or a few pictures.
+    Convert,
+    Shelf,
+    /// The sound of a reminder. TaDock keeps a copy of it, so the answer is the file, and `PLAYS` after it if
+    /// Windows can play it.
+    Sound,
+    /// A folder for new files.
+    Folder,
+}
+
+/// Can't be a file, because a name never has this in it.
+pub const PLAYS: &str = "?plays";
+
 /// What the computer does for the reminders.
 pub trait Computer {
     fn now(&self) -> Moment;
     /// `volume` goes from 0 to 100.
     fn sound(&self, sound: Sound, volume: u32);
-    /// Lets the user pick a sound file, and keeps a copy of it. The answer comes later, with
-    /// `Desk::sound_chosen`.
-    fn choose_sound(&self);
     /// False if it didn't work. The user already knows then.
     fn copy(&self, text: &str) -> bool;
     /// The text that was copied last. None if it's a password.
@@ -46,15 +60,14 @@ pub trait Computer {
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
 
-    /// Lets the user pick files to convert, or for the shelf. The answer comes later, with
-    /// `Desk::files_chosen` or `Desk::files_added`.
-    fn choose(&self, for_shelf: bool);
+    /// Lets the user pick a file or a folder. The answer comes later, with `Desk::chosen`.
+    fn choose(&self, wish: Wish);
     /// Is the program there that this needs?
     fn has(&self, way: Way) -> bool;
     /// Starts to convert a file, or a few pictures into one. How it goes comes later, with
     /// `Desk::converted` and this number. In a moving GIF, every picture waits this many hundredths of a
-    /// second for the next.
-    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32);
+    /// second for the next. `folder` is where the new one goes. None is next to the original.
+    fn convert(&self, number: u32, files: &[PathBuf], to: Kind, wait: u32, folder: Option<&Path>);
     fn stop_converting(&self);
     /// Opens a file or a folder with the program that Windows uses for it.
     fn open(&self, path: &Path);
@@ -77,9 +90,11 @@ pub trait Computer {
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf>;
     /// What is in a text file. If it doesn't work, this says why, for the user.
     fn text_in(&self, path: &Path) -> Result<String, &'static str>;
-    /// Saves a text as a TXT file in the user's Downloads. None if it didn't work. The user already knows
-    /// then.
-    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf>;
+    /// The user's Downloads. None if there is no such folder.
+    fn downloads(&self) -> Option<PathBuf>;
+    /// Saves a text as a TXT file in this folder, or in Downloads if that isn't there. None if it didn't work.
+    /// The user already knows then.
+    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf>;
     /// Moves the pictures in that folder to the Recycle Bin, except these.
     fn clean_up(&self, except: &[PathBuf]);
 }
@@ -215,6 +230,8 @@ pub struct Desk {
     converter: Rc<Converter>,
     shelf: Rc<Shelf>,
     history: Rc<History>,
+    /// Where new files go.
+    saving: Rc<Saving>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -286,15 +303,17 @@ fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 impl Desk {
     pub fn new(ui: &TaDock, store: Store, computer: Rc<dyn Computer>) -> Rc<Desk> {
         let store = Rc::new(store);
+        let saving = Saving::new(ui, store.clone(), computer.clone());
         let desk = Rc::new_cyclic(|me| Desk {
             me: me.clone(),
             ui: ui.as_weak(),
             store: store.clone(),
             computer: computer.clone(),
             drawer: Drawer::new(ui, store.clone(), computer.clone()),
-            converter: Converter::new(ui, computer.clone()),
+            converter: Converter::new(ui, computer.clone(), saving.clone()),
             shelf: Shelf::new(ui, store.clone(), computer.clone()),
             history: History::new(ui, store, computer),
+            saving: saving.clone(),
             items: Rc::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -402,7 +421,8 @@ impl Desk {
                 desk.drawer.add_text(&name, &text);
             };
             on_save_text => |desk| {
-                if let Some(path) = desk.shelf.save_text() {
+                let folder = desk.saving.folder_for_text().unwrap_or_default();
+                if let Some(path) = desk.shelf.save_text(&folder) {
                     desk.converter.saved(&path);
                 }
             };
@@ -540,18 +560,18 @@ impl Desk {
 
     /// The panel folds, so it's never in front of the window to pick a file.
     fn choose_sound(&self) {
-        self.computer.choose_sound();
+        self.computer.choose(Wish::Sound);
         self.ui().invoke_fold();
     }
 
     /// The user picked this sound file. False if Windows can't play it, and None if they changed their mind.
-    pub fn sound_chosen(&self, file: Option<(impl AsRef<str>, bool)>) {
+    fn sound_chosen(&self, file: Option<(&str, bool)>) {
         let ui = self.ui();
         let settings = Settings::get(&ui);
         settings.set_sound_note("".into());
         match file {
             Some((name, true)) => {
-                self.saved(self.store.set("own sound", name.as_ref()));
+                self.saved(self.store.set("own sound", name));
                 self.set("sound", Sound::Mine.word());
                 self.play();
             }
@@ -1357,6 +1377,7 @@ impl Desk {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
             Mode::Notices => self.ui().set_mode(Mode::Settings),
+            Mode::Saving => self.saving.back(),
             Mode::Tour => self.ui().invoke_leave_page(),
             _ if self.history.escape()
                 || self.drawer.escape()
@@ -1800,15 +1821,17 @@ impl Desk {
 
 /// Files: converting them, and dropping them on the cat. Links and text can be dropped too.
 impl Desk {
-    /// The user picked files to convert. None if they changed their mind.
-    pub fn files_chosen(&self, files: &[PathBuf]) {
-        self.converter.picked(files);
-    }
-
-    /// The user picked files for the shelf.
-    pub fn files_added(&self, files: &[PathBuf]) {
-        if !files.is_empty() {
-            self.shelf.added(files);
+    /// The user picked something in the window of Windows. Nothing, if they changed their mind.
+    pub fn chosen(&self, wish: Wish, files: &[PathBuf]) {
+        match wish {
+            Wish::Convert => self.converter.picked(files),
+            Wish::Shelf if files.is_empty() => {}
+            Wish::Shelf => self.shelf.added(files),
+            Wish::Sound => {
+                let name = files.first().map(|file| name(file));
+                self.sound_chosen(name.as_deref().map(|name| (name, files.len() > 1)));
+            }
+            Wish::Folder => self.saving.chosen(files.first().map(PathBuf::as_path)),
         }
     }
 

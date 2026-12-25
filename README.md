@@ -127,7 +127,9 @@ before, and let a reminder ring again until it's done.
 2. Pick what it should become.
 3. Press the green button. Nothing starts before that.
 
-The new file goes next to your own, which stays as it is.
+The new file goes next to your own, which stays as it is. To put it somewhere
+else, click **Save in** below the green button and pick Downloads or any folder.
+TaDock remembers it for the next file.
 
 | From | To |
 |---|---|
@@ -264,7 +266,7 @@ for an hour, open the settings, or quit.
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name, General, Reminders, Shelf and Case, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name, General, Reminders, Files and text, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
 
 ## Install
 

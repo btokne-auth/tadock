@@ -73,8 +73,9 @@ Sizes are in px at 100% zoom, width x height.
 | Nap (only the cat and its ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
-| Settings | 424 x 682, less on a small screen | 22 | 48 |
+| Settings | 424 x 718, less on a small screen | 22 | 48 |
 | Notifications, a page of the settings | 424 x 298 | 22 | 48 |
+| Save new files in | 424 wide, 118 high and 48 for every folder | 22 | 48 |
 | Banner, below a panel that is in use | as wide as the panel, 56 high | 18 | 8 below the panel |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
@@ -103,13 +104,14 @@ Sizes are in px at 100% zoom, width x height.
 - **Notifications** in the settings is a row with the picked sound on it, and it opens a page of its own: Sound (six choices side by side, the volume, and a file of the user's own) and Timing (heads-up before, ring again). A click on a sound plays it, and the volume plays when the mouse lets go. Try it, at the top right, shows the banner.
 - **A slider** is a thin line with a round knob. Green up to the knob, in steps of 5, with the number on the right.
 - **The card of a snap** has two small icons at the top right: take it again, and remove it (asked by Pau, Dec 26).
-- **Settings** are in groups with a small name above each: Your cat, General, Reminders, Shelf and Case, Shortcuts. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
+- **Settings** are in groups with a small name above each: Your cat, General, Reminders, Files and text, Shortcuts. A setting with more to it is a row that says what is picked and opens a page, with an arrow at its end. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
 - **A place for a file:** a thin dashed line with the button inside it. While a file is over it, the line is green and it says "Drop it here".
 - **Your cat**, the first group: all six side by side, as big as they are while they nap. The picked one is awake on a grey background, and the others nap. One opens its eyes when the mouse is on it, and the kind of that one shows on the right, above them. A click changes the cat right away, with a wag, and the settings stay open. Below them is the field for its name, up to 20 letters, saved while it's typed (asked by Pau, Dec 25).
 - **The name of the cat** shows where nothing is left to do: "Nothing left to do, Mochi". Without a name, only the first part.
 - **A file, link or text over the cat:** three big places to let go, side by side: Convert, Remind me and Keep. For text, the first one is Snippet. The one under the mouse is green, and what can't be done with it is greyed out. The whole card counts, so nobody has to aim well. They also come up while Convert is open, if what is dragged isn't for Convert. TaDock never refuses something without showing why (changed after Pau's test, Dec 25).
-- **What a file becomes:** first the place for a file, and below it a short list of what can become what. Then the file, one line that says what the new one is good for, the kinds side by side, and one green button that says exactly what will happen: "Convert to PDF". Picking a kind starts nothing. Only the button does (changed after Pau's test, Dec 25: it wasn't clear when it converts, and to what).
+- **What a file becomes:** first the place for a file, and below it a short list of what can become what. Then the file, one line that says what the new one is good for, the kinds side by side, and one green button that says exactly what will happen: "Convert to PDF". Picking a kind starts nothing. Only the button does (changed after Pau's test, Dec 25: it wasn't clear when it converts, and to what). Below that, a quiet row says where the new file goes: "Save in" on the left, the folder and an arrow on the right (asked by Pau, Dec 26).
+- **Save new files in** is a page of its own: Same folder, Downloads, and the last three folders, each with its whole path below its name and a green tick on the picked one. One click picks and goes back. Below them one button, "Choose another folder".
 - **Making a file:** its name and a thin bar that never goes back. Stop shows when the mouse is on the card. Then the new name, where it is, and Open. The name lights up under the mouse, because a click on it changes it.
 - **When it can't:** what couldn't be made, why, and one button with what works instead.
 - **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders.
