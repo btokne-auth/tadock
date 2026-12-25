@@ -550,6 +550,55 @@ export component FileName inherits Rectangle {
     if crossed: Rectangle { x: 0px; y: parent.height / 2 + 1px; width: used; height: 1px; background: Look.muted; }
 }
 
+// One setting: its name, and what can be changed on the right.
+export component Setting inherits Rectangle {
+    in property <string> name;
+    in property <bool> first;
+    height: 36px;
+    if !first: Line { x: 14px; y: 0px; width: parent.width - 22px; }
+    Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
+    @children
+}
+
+// Settings that belong together, with a name above them.
+export component Group inherits Rectangle {
+    in property <string> name;
+    in property <int> rows: 2;
+    width: 400px;
+    height: 24px + rows * 36px;
+    Text { x: 14px; y: 0px; height: 22px; text: name; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    Rectangle { y: 24px; height: rows * 36px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
+    @children
+}
+
+// A line with a round knob on it. From 0 to 100, in steps of 5.
+export component Slider inherits Rectangle {
+    in property <int> value;
+    in property <bool> off;
+    callback moved(int); // while it's being dragged
+    callback let-go();
+    height: 28px;
+    property <length> knob: (self.width - 16px) * value / 100;
+    function slide() { root.moved(max(0, min(20, round((area.mouse-x - 8px) / (root.width - 16px) * 20))) * 5); }
+    Rectangle { x: 0px; y: 12px; height: 4px; border-radius: 2px; background: Look.switch-off; }
+    if !off: Rectangle { x: 0px; y: 12px; width: knob + 8px; height: 4px; border-radius: 2px; background: Look.accent; }
+    Rectangle {
+        x: knob - 1px; y: 5px; width: 18px; height: 18px;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: Look.bar-line;
+        background: off ? Look.off : Look.knob;
+    }
+    area := TouchArea {
+        enabled: !off;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.slide(); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.let-go(); }
+        }
+        moved => { root.slide(); }
+    }
+}
+
 component Tool {
     in property <string> text;
     in property <string> icon;

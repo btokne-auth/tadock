@@ -20,12 +20,16 @@ use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
-use tadock_core::{Day, Heard, Keys, Moment, Repeat, read, reading, say};
+use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, read, reading, say};
 
 /// What the computer does for the reminders.
 pub trait Computer {
     fn now(&self) -> Moment;
-    fn sound(&self);
+    /// `volume` goes from 0 to 100.
+    fn sound(&self, sound: Sound, volume: u32);
+    /// Lets the user pick a sound file, and keeps a copy of it. The answer comes later, with
+    /// `Desk::sound_chosen`.
+    fn choose_sound(&self);
     /// False if it didn't work. The user already knows then.
     fn copy(&self, text: &str) -> bool;
     /// The text that was copied last. None if it's a password.
@@ -82,9 +86,16 @@ pub trait Computer {
 
 /// Later than this, a reminder was missed, not just due.
 const ON_TIME: i64 = 2;
-/// The pill peeks out this many minutes before something is due, for this long.
-const HEADS_UP: i64 = 10;
+/// The pill peeks out this many minutes before something is due. The user picks one of these.
+const HEADS_UP: [(&str, i64); 4] = [("off", 0), ("5", 5), ("10", 10), ("30", 30)];
+/// For this long.
 const PEEK: Duration = Duration::from_secs(8);
+/// A reminder that nobody answered can ring again, every so many minutes.
+const AGAIN: [(&str, i64); 3] = [("never", 0), ("5", 5), ("15", 15)];
+/// But not longer than this, in case nobody is there.
+const RING_FOR: i64 = 60;
+/// "10 min" on the banner.
+const SHORT_SNOOZE: i64 = 10;
 /// Nobody touched the laptop for this long, so nobody saw the card.
 const AWAY: Duration = Duration::from_secs(55);
 /// How long something just ticked or deleted stays in the list, so it can be taken back.
@@ -212,6 +223,14 @@ pub struct Desk {
     pick: RefCell<Option<Pick>>,
     /// The reminder on the due card.
     on_card: Cell<Option<i64>>,
+    /// The one on the banner, which shows while TaDock is in use.
+    on_banner: Cell<Option<i64>>,
+    /// What a button on the banner just did. The number says which time that was.
+    banner_undo: RefCell<Option<(u32, How)>>,
+    /// The banner only shows how it looks.
+    trying: Cell<Option<u32>>,
+    /// When something rang again for the last time.
+    rang: Cell<Option<Moment>>,
     /// The card came up while nobody was at the laptop.
     unseen: Cell<bool>,
     /// Due or missed, but not shown on a card yet.
@@ -283,6 +302,10 @@ impl Desk {
             heard: RefCell::default(),
             pick: RefCell::default(),
             on_card: Cell::new(None),
+            on_banner: Cell::new(None),
+            banner_undo: RefCell::default(),
+            trying: Cell::new(None),
+            rang: Cell::new(None),
             unseen: Cell::new(false),
             due: RefCell::default(),
             missed: RefCell::default(),
@@ -324,6 +347,7 @@ impl Desk {
             on_look_again => |desk| desk.look_again();
             on_card_over => |desk| desk.card_ignored();
             on_next_card => |desk| desk.show_cards();
+            on_other_screen => |desk| desk.show_banner();
         );
         on!(self, ui.global::<Reminders>(),
             on_hear => |desk, _text| desk.hear();
@@ -355,6 +379,9 @@ impl Desk {
             on_later => |desk| desk.card_over();
             on_see => |desk| desk.see_missed();
             on_undo => |desk| desk.undo();
+            on_banner_done => |desk| desk.banner_done();
+            on_banner_snooze => |desk| desk.banner_snooze();
+            on_banner_undo => |desk| desk.banner_back();
         );
         on!(self, ui.global::<Snap>(),
             on_remind => |desk| desk.remind_snap();
@@ -385,7 +412,15 @@ impl Desk {
         );
         on!(self, ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
-            on_set_sound => |desk, on| desk.set("sound", if on { "on" } else { "off" });
+            on_set_sound => |desk, i| desk.pick_sound(i);
+            on_set_volume => |desk, volume| {
+                desk.set("volume", &volume.clamp(0, 100).to_string());
+                desk.play();
+            };
+            on_choose_sound => |desk| desk.choose_sound();
+            on_set_heads_up => |desk, i| desk.set("heads up", HEADS_UP[i as usize % 4].0);
+            on_set_again => |desk, i| desk.set("again", AGAIN[i as usize % 3].0);
+            on_try_banner => |desk| desk.try_banner();
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
             on_set_cat => |desk, cat| desk.set("cat", cat_word(cat));
             on_name_cat => |desk, name| desk.name_cat(&name);
@@ -414,7 +449,27 @@ impl Desk {
         let settings = Settings::get(&ui);
         let start = self.setting("start", "on") == "on";
         settings.set_start(start);
-        settings.set_sound(self.setting("sound", "on") == "on");
+        let (sound, volume) = (self.sound(), self.volume());
+        let i = sound.map_or(0, |sound| 1 + Sound::ALL.iter().position(|other| *other == sound).unwrap_or(0));
+        settings.set_sound(i as i32);
+        settings.set_volume(volume as i32);
+        settings.set_own_sound(self.setting("own sound", "").into());
+        settings.set_sound_line(match sound {
+            None => "No sound".into(),
+            Some(_) if volume == 0 => "No sound".into(),
+            Some(sound) => {
+                let name = match sound {
+                    Sound::Windows => "Windows sound",
+                    Sound::Chime => "Chime",
+                    Sound::Bell => "Bell",
+                    Sound::Meow => "Meow",
+                    Sound::Mine => "My own",
+                };
+                if volume == 100 { name.into() } else { format!("{name}, {volume}%").into() }
+            }
+        });
+        settings.set_heads_up(self.which("heads up", "10", &HEADS_UP));
+        settings.set_again(self.which("again", "never", &AGAIN));
         settings.set_look(match self.setting("look", "auto").as_str() {
             "light" => 1,
             "dark" => 2,
@@ -433,6 +488,80 @@ impl Desk {
         );
         self.computer.start_with_windows(start);
         self.follow_look();
+    }
+
+    /// Which one of these is saved.
+    fn which(&self, name: &str, usual: &str, all: &[(&str, i64)]) -> i32 {
+        let saved = self.setting(name, usual);
+        let find = |word: &str| all.iter().position(|(other, _)| *other == word);
+        find(&saved).or_else(|| find(usual)).unwrap_or(0) as i32
+    }
+
+    /// The pill comes out this many minutes before something is due. None if it never does.
+    fn heads_up(&self) -> Option<i64> {
+        Some(HEADS_UP[self.which("heads up", "10", &HEADS_UP) as usize].1).filter(|minutes| *minutes > 0)
+    }
+
+    /// How often a reminder rings again that nobody answered.
+    fn rings_again(&self) -> Option<i64> {
+        Some(AGAIN[self.which("again", "never", &AGAIN) as usize].1).filter(|minutes| *minutes > 0)
+    }
+
+    // Sound
+
+    /// What plays when something is due. None is silence.
+    fn sound(&self) -> Option<Sound> {
+        match self.setting("sound", "on").as_str() {
+            "off" => None,
+            word => Some(Sound::read(word).unwrap_or(Sound::Windows)),
+        }
+    }
+
+    fn volume(&self) -> u32 {
+        self.setting("volume", "100").parse().unwrap_or(100).min(100)
+    }
+
+    fn play(&self) {
+        let volume = self.volume();
+        if let Some(sound) = self.sound().filter(|_| volume > 0) {
+            self.computer.sound(sound, volume);
+        }
+    }
+
+    /// Picks a sound and plays it. The user's own needs a file first.
+    fn pick_sound(&self, i: i32) {
+        let sound = (i > 0).then(|| Sound::ALL[(i as usize - 1) % Sound::ALL.len()]);
+        if sound == Some(Sound::Mine) && self.setting("own sound", "").is_empty() {
+            return self.choose_sound();
+        }
+        self.set("sound", sound.map_or("off", Sound::word));
+        self.play();
+    }
+
+    /// The panel folds, so it's never in front of the window to pick a file.
+    fn choose_sound(&self) {
+        self.computer.choose_sound();
+        self.ui().invoke_fold();
+    }
+
+    /// The user picked this sound file. False if Windows can't play it, and None if they changed their mind.
+    pub fn sound_chosen(&self, file: Option<(impl AsRef<str>, bool)>) {
+        let ui = self.ui();
+        let settings = Settings::get(&ui);
+        settings.set_sound_note("".into());
+        match file {
+            Some((name, true)) => {
+                self.saved(self.store.set("own sound", name.as_ref()));
+                self.set("sound", Sound::Mine.word());
+                self.play();
+            }
+            Some((_, false)) => settings.set_sound_note("Windows can’t play that one".into()),
+            None => {}
+        }
+        // Back to where it was asked, if nothing else is going on.
+        if ui.get_small() {
+            ui.invoke_open_notices();
+        }
     }
 
     // Shortcuts
@@ -604,19 +733,37 @@ impl Desk {
         if !self.missed.borrow().is_empty() {
             Card::get(&self.ui()).set_missed_why(why.into());
         }
-        if sound && Settings::get(&self.ui()).get_sound() {
-            self.computer.sound();
+        // Once in a minute, however often this looks.
+        if let Some(every) = self.rings_again()
+            && self.rang.replace(Some(now)) != Some(now)
+        {
+            for reminder in self.store.waiting().unwrap_or_default() {
+                let late = reminder.when().until(now);
+                let again = late > 0 && late <= RING_FOR && late % every == 0;
+                if !again || self.missed.borrow().contains(&reminder.id) {
+                    continue;
+                }
+                sound = true;
+                let mut due = self.due.borrow_mut();
+                if !due.contains(&reminder.id) {
+                    due.push(reminder.id);
+                }
+            }
+        }
+        if sound {
+            self.play();
         }
         self.refresh();
         self.show_cards();
         self.peek(now);
     }
 
-    /// Ten minutes before something is due, the pill comes out for a few seconds and goes back.
+    /// Some minutes before something is due, the pill comes out for a few seconds and goes back.
     fn peek(&self, now: Moment) {
+        let Some(ahead) = self.heads_up() else { return };
         let waiting = self.store.waiting().unwrap_or_default();
         // A little later is fine too, in case the laptop was asleep.
-        let soon = waiting.iter().any(|r| (HEADS_UP - 2..=HEADS_UP).contains(&now.until(r.when())));
+        let soon = waiting.iter().any(|r| (ahead - 2..=ahead).contains(&now.until(r.when())));
         if soon && matches!(self.ui().get_mode(), Mode::Nap | Mode::Rest) {
             Reminders::get(&self.ui()).set_peek(true);
             self.refresh();
@@ -639,7 +786,8 @@ impl Desk {
         self.shelf.clean_up();
     }
 
-    /// When to look again: the next reminder, ten minutes before one (the pill peeks out), or midnight.
+    /// When to look again: the next reminder, some minutes before one (the pill peeks out), when one rings
+    /// again, or midnight.
     /// None if nothing changed since the last time this was asked.
     pub fn next_wake(&self) -> Option<Moment> {
         if !self.changed.replace(false) {
@@ -649,8 +797,15 @@ impl Desk {
         let midnight = Moment::new(now.day().plus(1), 0);
         let waiting = self.store.waiting().unwrap_or_default();
         let next = waiting.iter().map(Reminder::when).find(|at| *at > now);
-        let before = waiting.iter().map(|r| r.when().plus(-HEADS_UP)).find(|at| *at > now);
-        [before, next, Some(midnight)].into_iter().flatten().min()
+        let before = self
+            .heads_up()
+            .and_then(|ahead| waiting.iter().map(|r| r.when().plus(-ahead)).find(|at| *at > now));
+        let again = self.rings_again().and_then(|every| {
+            let late = waiting.iter().map(|r| (r.when(), r.when().until(now))).filter(|(_, late)| *late >= 0);
+            let next = late.map(|(at, late)| (at, (late / every + 1) * every));
+            next.filter(|(_, wait)| *wait <= RING_FOR).map(|(at, wait)| at.plus(wait)).min()
+        });
+        [before, next, again, Some(midnight)].into_iter().flatten().min()
     }
 
     // The list and the pill
@@ -738,6 +893,7 @@ impl Desk {
         screen.set_pill_name(name.into());
         screen.set_pill_time(time.into());
         screen.set_late(late > 0);
+        self.show_banner();
     }
 
     /// While a screen is open: keeps "in 45 min" and the picker true.
@@ -1200,6 +1356,7 @@ impl Desk {
         match self.ui().get_mode() {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
+            Mode::Notices => self.ui().set_mode(Mode::Settings),
             Mode::Tour => self.ui().invoke_leave_page(),
             _ if self.history.escape()
                 || self.drawer.escape()
@@ -1231,6 +1388,8 @@ impl Desk {
             self.due.take();
         }
         self.undo.take();
+        self.banner_undo.take();
+        self.trying.take();
         self.show_cards();
     }
 
@@ -1256,16 +1415,123 @@ impl Desk {
                 ui.set_mode(Mode::Missed);
             }
             Mode::Nap | Mode::Rest if !self.due.borrow().is_empty() => self.show_due(),
-            // TaDock was left open to get text for a snippet. It's still there the next time, and the
-            // card comes up as soon as this is closed.
-            Mode::Snippet | Mode::Convert if ui.get_aside() && !self.nothing_waits() => ui.invoke_fold(),
             Mode::Nap | Mode::Rest => self.converter.show_card(),
             _ => {}
         }
+        self.show_banner();
     }
 
-    fn nothing_waits(&self) -> bool {
-        self.due.borrow().is_empty() && self.missed.borrow().is_empty()
+    // The banner
+
+    /// Something is due while TaDock is in use. Then it shows on a small banner under the panel, and
+    /// whatever is being typed can go on.
+    fn show_banner(&self) {
+        let ui = self.ui();
+        let (card, mode) = (Card::get(&ui), ui.get_mode());
+        // At rest, the large card comes up. The others are over in a few seconds, and then it does, too.
+        let at_rest = matches!(mode, Mode::Nap | Mode::Rest | Mode::Due);
+        let busy = !at_rest && !matches!(mode, Mode::Said | Mode::Aim | Mode::Dropped);
+        if !busy {
+            self.banner_undo.take();
+        } else if self.banner_undo.borrow().is_some() {
+            return card.set_banner(true); // what was just done, for a moment
+        }
+        card.set_banner_said("".into());
+        let now = self.computer.now();
+        let late = if busy { self.not_answered(mode, now) } else { Vec::new() };
+        self.on_banner.set(late.first().map(|r| r.id));
+        if let Some(first) = late.first() {
+            let at = first.when();
+            let line = if at.until(now) <= ON_TIME { "Due now" } else { "Missed" };
+            let more = if late.len() > 1 { format!(", and {} more", late.len() - 1) } else { String::new() };
+            card.set_banner_name(first.name.as_str().into());
+            card.set_banner_line(format!("{line}, {}{more}", clock(at.minute())).into());
+        } else if busy && self.trying.get().is_some() {
+            card.set_banner_name("Just a test".into());
+            card.set_banner_line(format!("Due now, {}", clock(now.minute())).into());
+        }
+        card.set_banner(!late.is_empty() || (busy && self.trying.get().is_some()));
+    }
+
+    /// What is due or was missed, except what this screen is already about.
+    fn not_answered(&self, mode: Mode, now: Moment) -> Vec<Reminder> {
+        let open = self.pick.borrow().as_ref().and_then(|pick| pick.id);
+        let mut ids = self.due.borrow().clone();
+        if mode != Mode::Missed {
+            ids.extend(self.missed.borrow().iter());
+        }
+        let known = ids.into_iter().filter(|id| Some(*id) != open);
+        known.filter_map(|id| self.store.get(id).ok()?).filter(|r| r.when() <= now).collect()
+    }
+
+    /// Shows the banner and plays the sound, so nobody has to wait for a real reminder to see how it is.
+    fn try_banner(&self) {
+        let number = self.next_number();
+        self.trying.set(Some(number));
+        self.play();
+        self.show_banner();
+        self.later(PEEK, move |desk| {
+            if desk.trying.get() == Some(number) {
+                desk.trying.take();
+                desk.show_banner();
+            }
+        });
+    }
+
+    fn banner_done(&self) {
+        self.trying.take();
+        let now = self.computer.now();
+        if let Some(id) = self.on_banner.get()
+            && let Some(Some(ticked)) = self.saved(self.store.tick(id, now))
+        {
+            let said = ticked.next.map_or("Done".into(), |next| format!("Next: {}", soon(next, now)));
+            self.banner_says(&said, How::Ticked(ticked));
+        }
+        self.refresh();
+    }
+
+    fn banner_snooze(&self) {
+        self.trying.take();
+        let until = self.computer.now().plus(SHORT_SNOOZE);
+        if let Some(id) = self.on_banner.get()
+            && let Some(Some(before)) = self.saved(self.store.snooze(id, until))
+        {
+            self.banner_says(&format!("Again at {}", clock(until.minute())), How::Was(before));
+        }
+        self.refresh();
+    }
+
+    /// Says what happened for a few seconds, with Undo. After that the next one shows, if there is one.
+    fn banner_says(&self, said: &str, how: How) {
+        let number = self.next_number();
+        let answered = self.on_banner.get();
+        self.due.borrow_mut().retain(|id| Some(*id) != answered);
+        self.missed.borrow_mut().retain(|id| Some(*id) != answered);
+        if self.on_card.get() == answered {
+            self.on_card.take(); // its large card was up before
+        }
+        self.banner_undo.replace(Some((number, how)));
+        let ui = self.ui();
+        Card::get(&ui).set_banner_said(said.into());
+        ui.invoke_wag();
+        self.later(UNDO, move |desk| {
+            let same = matches!(&*desk.banner_undo.borrow(), Some((other, _)) if *other == number);
+            if same {
+                desk.banner_undo.take();
+                desk.show_banner();
+            }
+        });
+    }
+
+    fn banner_back(&self) {
+        let Some((_, how)) = self.banner_undo.take() else { return };
+        self.take_back(&how);
+        let id = match &how {
+            How::Ticked(ticked) => ticked.before.id,
+            How::Was(before) => before.id,
+        };
+        self.due.borrow_mut().insert(0, id);
+        self.refresh();
     }
 
     /// Shows the first reminder that is due, and says how many more there are.

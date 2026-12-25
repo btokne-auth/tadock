@@ -1,6 +1,7 @@
 //! Converts a few files with TaDock itself, and says how it went. Turning PDF pages into pictures, and
 //! reading photos and scanned pages, needs a real Windows, so GitHub runs this after every build:
 //! cargo run --release --example converting
+//! It also tries sound files of every kind, as if a user picked them for a reminder.
 
 use std::fs;
 use std::io::Write;
@@ -22,6 +23,16 @@ const FILES: [(&str, &str); 12] = [
     ("notice.jpg", "pdf"),
     ("moving.gif", "png"),
     ("certificate.docx", "pdf"), // needs Word, which GitHub doesn't have
+];
+
+/// The first four are in `app/examples/sounds`. The last ones come with Windows, or can't be played.
+const SOUNDS: [&str; 6] = [
+    "app/examples/sounds/chime.mp3",
+    "app/examples/sounds/chime.m4a",
+    "app/examples/sounds/chime.wma",
+    "app/examples/sounds/chime.flac",
+    r"C:\Windows\Media\Alarm01.wav",
+    "core/tests/files/budget.xlsx",
 ];
 
 /// Shows up on the page of the build, so it's easy to look at.
@@ -95,4 +106,32 @@ fn main() {
         };
         report(&format!("{name} to {to} ({took} ms): {more}"));
     }
+
+    // TaDock keeps its own copy of a sound, always as a WAV file. This one goes somewhere else, so it never
+    // replaces the one that a user picked.
+    let copy = work.join(r"TaDock\sound.wav");
+    for file in SOUNDS {
+        let _ = fs::remove_file(&copy);
+        let start = Instant::now();
+        let mut command = Command::new(&app);
+        let out = command.args(["--choose", "sound", file]).env("LOCALAPPDATA", &work).output();
+        let took = start.elapsed().as_millis();
+        let plays = out.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().count() == 2);
+        let more = match fs::read(&copy) {
+            Ok(wav) if plays && wav.len() > 44 => {
+                let four = |at: usize| u32::from_le_bytes(wav[at..at + 4].try_into().unwrap()) as f32;
+                let data = wav[44..].as_chunks::<2>().0;
+                let loudest = data.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap_or(0);
+                let long = (wav.len() - 44) as f32 / four(28);
+                format!("{long:.2} s, {} Hz, {} at its loudest", four(24), loudest)
+            }
+            _ => "can't be played".into(),
+        };
+        report(&format!("{file} as a sound ({took} ms): {more}"));
+    }
+    // The file behind Windows' own sound, which TaDock needs to play it quieter.
+    let path = r"HKCU\AppEvents\Schemes\Apps\.Default\Notification.Reminder\.Current";
+    let out = Command::new("reg").args(["query", path, "/ve"]).output();
+    let said = out.map(|out| String::from_utf8_lossy(&out.stdout).trim().replace(['\r', '\n'], " "));
+    report(&format!("Windows' own sound for reminders: {}", said.unwrap_or_default()));
 }

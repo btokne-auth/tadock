@@ -245,7 +245,10 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Laptop was off or asleep:** one card shows on return, like "3 missed", with Later and See them. In the list they are labelled Missed. Opening one suggests the next full hour.
 - **Ignored while the laptop was on:** it waits at the top as "Missed 3:00 PM" until it is ticked, snoozed or changed. A reminder never disappears by itself.
 - **Several due at the same time:** show the first and say how many more. (Rule only, not in the demo.)
-- **Ringing while someone is typing in TaDock:** the sound plays, and the card waits until the panel is closed.
+- **Due while someone is busy in TaDock:** the sound plays, and a small banner comes up below the open panel, with Snooze (ten minutes) and Done. Typing goes on. If nobody answers, the large card comes up when the panel is closed (changed on Dec 26: before, nothing showed until then, so a user saw it too late). It's the same for what was missed while a panel was left open.
+- **Heads-up:** the pill comes out for a few seconds before something is due. 10 minutes at first, or 5, 30, or never.
+- **Ringing again:** off at first. A reminder that nobody ticked, snoozed or changed can ring again every 5 or 15 minutes, for an hour at most.
+- **Sound:** the one Windows uses for reminders, or TaDock's own chime, bell and meow, or a file of the user's own, or none. All with their own volume. TaDock's own are made by its code (`core/src/sound.rs`), so nobody else has rights to them. A user's file (WAV, MP3, M4A, WMA, FLAC and what else Windows can play) is turned into a WAV once, 15 seconds at most, so it still plays when the first file is gone.
 - **Nobody touches the card for a minute:** the card closes, but the cat keeps its eyes open until the reminder is ticked, snoozed or changed. Pointing at the cat says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
@@ -357,7 +360,10 @@ As built in D7:
 | Your cat | Black |
 | Name of the cat | Empty |
 | Start with Windows | On |
-| Sound when something is due | On |
+| Notifications: sound | The one Windows uses; or Chime, Bell, Meow, a file, or Off |
+| Notifications: volume | 100%, which is as loud as Windows plays it |
+| Notifications: heads-up before | 10 min; or 5, 30, or Off |
+| Notifications: ring again until it's done | Never; or every 5 or 15 min |
 | Hide when I share my screen | On |
 | Look | Auto, which follows Windows; or Light, or Dark |
 | Shortcut to open | Ctrl + Alt + Q |
@@ -366,7 +372,7 @@ As built in D7:
 | Picking a case also copies it | Off |
 | Finished reminders | Clear, with Undo |
 
-- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Sound, Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
+- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Notifications, which opens a page of its own, and Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
 - Not built yet: Hide when I share my screen.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
@@ -376,7 +382,7 @@ As built in D7:
 ## After v0.1.0 (asked by Pau, Dec 26)
 In this order, one patch each:
 1. **Own shortcuts, and a snap that can be taken again or removed.** Built (`d13.patch`)
-2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, and how it shows.
+2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, the heads-up before, and if it rings again. Built (`d14.patch`)
 3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT.
 4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again.
 5. **Dragging files out of the shelf.**

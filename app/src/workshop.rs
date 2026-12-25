@@ -9,6 +9,7 @@ use crate::office;
 use crate::pages::Pages;
 use crate::photos::Tools;
 use crate::reader::{Shot, read as read_words};
+use crate::sound;
 use crate::window::{CHOSEN, NEWS, our_window};
 use std::cell::RefCell;
 use std::fs;
@@ -126,9 +127,21 @@ pub fn stop() {
     WORKING.take();
 }
 
-/// Opens the window of Windows to pick a file to convert, or some for the shelf. The answer comes as
-/// `CHOSEN`, with 0 or 1.
-pub fn choose(for_shelf: bool) {
+/// What a file is picked for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Wish {
+    Convert,
+    Shelf,
+    /// The sound of a reminder. TaDock keeps a copy of it, and the answer is its name and `PLAYS`, or only
+    /// its name if Windows can't play it.
+    Sound,
+}
+
+/// Can't be a file, because a name never has this in it.
+pub const PLAYS: &str = "?plays";
+
+/// Opens the window of Windows to pick a file. The answer comes as `CHOSEN`, with what it is for.
+pub fn choose(wish: Wish) {
     let open = CHOOSING.load(Ordering::Relaxed);
     if open != 0 {
         // One is enough. It comes back to the front.
@@ -137,7 +150,11 @@ pub fn choose(for_shelf: bool) {
         return;
     }
     let window = our_window() as usize;
-    let what = if for_shelf { "shelf" } else { "convert" };
+    let what = match wish {
+        Wish::Convert => "convert",
+        Wish::Shelf => "shelf",
+        Wish::Sound => "sound",
+    };
     let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.arg(what).spawn()) else {
         return say_sorry("Windows didn't let TaDock open the window to choose a file.");
     };
@@ -147,7 +164,7 @@ pub fn choose(for_shelf: bool) {
         let answer = helper.wait_with_output().map(|out| out.stdout).unwrap_or_default();
         CHOOSING.store(0, Ordering::Relaxed);
         let files: Vec<PathBuf> = String::from_utf8_lossy(&answer).lines().map(PathBuf::from).collect();
-        send(window, CHOSEN, for_shelf as u32, files);
+        send(window, CHOSEN, wish as u32, files);
     });
 }
 
@@ -543,13 +560,27 @@ fn paper() -> Paper {
     if known && size == 1 { Paper::Letter } else { Paper::A4 }
 }
 
-/// `TaDock.exe --choose convert`: shows the window to pick files, and prints the answer. With "shelf",
-/// it shows every kind of file.
+/// `TaDock.exe --choose convert`: shows the window to pick files, and prints the answer. With "sound", it also
+/// turns the file into the sound of a reminder. If a file is named after that, nobody is asked. That's how
+/// GitHub tries a few sounds.
 pub fn serve_choose() {
-    let for_shelf = std::env::args_os().nth(2).is_some_and(|what| what == "shelf");
-    let (kinds, title) = match for_shelf {
-        true => ("All files\0*.*\0".into(), "Add to your shelf"),
-        false => {
+    let what = std::env::args().nth(2).unwrap_or_default();
+    let files = std::env::args_os().nth(3).map_or_else(|| ask(&what), |file| vec![file.into()]);
+    files.iter().for_each(|file| println!("{}", file.display()));
+    if what == "sound" && files.first().is_some_and(|file| sound::take(file)) {
+        println!("{PLAYS}");
+    }
+}
+
+/// The window of Windows to pick files. For the shelf, it shows every kind of file.
+fn ask(what: &str) -> Vec<PathBuf> {
+    let (kinds, title) = match what {
+        "shelf" => ("All files\0*.*\0".into(), "Add to your shelf"),
+        "sound" => {
+            let known = "*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac;*.ogg";
+            (format!("Sounds\0{known}\0All files\0*.*\0"), "Choose a sound for your reminders")
+        }
+        _ => {
             let known = "*.docx;*.xlsx;*.pdf;*.md;*.markdown;*.txt;*.png;*.jpg;*.jpeg;*.jfif;*.gif;*.webp;*.bmp;\
                          *.tif;*.tiff;*.heic";
             (
@@ -596,24 +627,24 @@ pub fn serve_choose() {
             | OFN_HIDEREADONLY
             | OFN_NOCHANGEDIR
             | OFN_DONTADDTORECENT
-            | OFN_ALLOWMULTISELECT;
+            | if what == "sound" { 0 } else { OFN_ALLOWMULTISELECT };
         let picked = GetOpenFileNameW(&mut how) != 0;
         // Back to the app that was in use. If a file was picked, TaDock can take the keyboard after that.
         SetForegroundWindow(before);
         AllowSetForegroundWindow(ASFW_ANY);
         picked
     };
-    if picked {
-        // One file is its whole path. More of them are the folder first, and then every name.
-        let parts = name.split(|c| *c == 0).take_while(|part| !part.is_empty());
-        let parts: Vec<String> = parts.map(String::from_utf16_lossy).collect();
-        match &parts[..] {
-            [one] => println!("{one}"),
-            [folder, names @ ..] => {
-                names.iter().for_each(|name| println!("{}", Path::new(folder).join(name).display()));
-            }
-            [] => {}
+    if !picked {
+        return Vec::new();
+    }
+    // One file is its whole path. More of them are the folder first, and then every name.
+    let parts = name.split(|c| *c == 0).take_while(|part| !part.is_empty());
+    let parts: Vec<String> = parts.map(String::from_utf16_lossy).collect();
+    match &parts[..] {
+        [folder, names @ ..] if !names.is_empty() => {
+            names.iter().map(|name| Path::new(folder).join(name)).collect()
         }
+        _ => parts.iter().map(PathBuf::from).collect(),
     }
 }
 

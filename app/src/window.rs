@@ -15,7 +15,7 @@ use crate::pin::{self, Pin, UNPIN};
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk};
 use crate::shelf::Load;
-use crate::{Look, Mode, Settings, Snap, TaDock};
+use crate::{Look, Mode, Snap, TaDock};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
@@ -846,7 +846,8 @@ impl Notch {
                 }
                 if left {
                     let to_type = self.ui.get_mode() == Mode::Case && self.ui.get_on_text();
-                    if self.ui.get_stays_open() || to_type {
+                    // The banner only wants an answer. The other window keeps the keyboard.
+                    if (self.ui.get_stays_open() || to_type) && !self.ui.get_on_banner() {
                         self.ui.set_aside(false); // back from the other window
                     }
                     unsafe { SetCapture(self.hwnd) };
@@ -1007,7 +1008,12 @@ impl Notch {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
                 match w {
                     0 => self.desk.files_chosen(&files),
-                    _ => self.desk.files_added(&files),
+                    1 => self.desk.files_added(&files),
+                    _ => {
+                        let name = files.first().and_then(|file| file.file_name());
+                        let name = name.map(|name| name.to_string_lossy());
+                        self.desk.sound_chosen(name.map(|name| (name, files.len() > 1)));
+                    }
                 }
             }
             PIN_AGAIN => {

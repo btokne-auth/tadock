@@ -1,7 +1,7 @@
 // The cards that come up by themselves, and the settings.
 import { Cat, Look } from "look.slint";
 import { CatOnLedge, Mood } from "cat.slint";
-import { Box, Button, Choices, Drawings, Icon, IconButton, Line, More, Ring, Switch, Typing } from "parts.slint";
+import { Box, Button, Choices, Drawings, Group, Icon, IconButton, More, Ring, Setting, Switch, Typing } from "parts.slint";
 import { MadeWithSlint } from "badge.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
@@ -130,16 +130,6 @@ export component SnappedCard inherits Rectangle {
     }
 }
 
-// One setting: its name, and what can be changed on the right.
-component Setting inherits Rectangle {
-    in property <string> name;
-    in property <bool> first;
-    height: 36px;
-    if !first: Line { x: 14px; y: 0px; width: parent.width - 22px; }
-    Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
-    @children
-}
-
 // A shortcut. A click on the keys waits for new ones.
 component Shortcut inherits Setting {
     in property <int> which;
@@ -164,17 +154,6 @@ component Shortcut inherits Setting {
         text: waits ? "Press new keys" : keys == "" ? "Off" : keys;
         clicked => { Settings.learn(waits ? 0 : which); }
     }
-}
-
-// Settings that belong together, with a name above them.
-component Group inherits Rectangle {
-    in property <string> name;
-    in property <int> rows: 2;
-    width: 400px;
-    height: 24px + rows * 36px;
-    Text { x: 14px; y: 0px; height: 22px; text: name; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    Rectangle { y: 24px; height: rows * 36px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
-    @children
 }
 
 // All six cats, as big as they are while they nap. The picked one is awake, and so is the one under the mouse.
@@ -208,6 +187,7 @@ export component SettingsScreen inherits Rectangle {
     out property <length> full-h: 136px + groups-h;
     callback back();
     callback how();
+    callback notices();
     callback wag();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
@@ -277,8 +257,11 @@ export component SettingsScreen inherits Rectangle {
             y: start + (2 - above) * 102px; visible: above <= 2 && above + shown > 2;
             name: "Reminders";
             Setting {
-                y: 24px; first: true; name: "Sound when something is due";
-                Switch { x: parent.width - 46px; y: 7px; on: Settings.sound; clicked => { Settings.set-sound(!Settings.sound); } }
+                y: 24px; first: true; name: "Notifications";
+                Rectangle { border-top-left-radius: 14px; border-top-right-radius: 14px; background: more.has-hover ? Look.hover : transparent; }
+                Text { x: parent.width - self.width - 34px; text: Settings.sound-line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+                Icon { x: parent.width - 30px; y: 9px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+                more := TouchArea { clicked => { root.notices(); } }
             }
             Setting {
                 y: 60px; name: "Finished reminders";

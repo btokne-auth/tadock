@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::{cell::Cell, rc::Rc, time::Duration};
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
-use tadock_core::{Keys, Moment};
+use tadock_core::{Keys, Moment, Sound};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
@@ -55,9 +55,10 @@ impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
         self.time.get()
     }
-    fn sound(&self) {
-        println!("(sound)");
+    fn sound(&self, sound: Sound, volume: u32) {
+        println!("(sound) {sound:?}, {volume}%");
     }
+    fn choose_sound(&self) {}
     fn copy(&self, text: &str) -> bool {
         println!("(copied) {text}");
         true

@@ -13,17 +13,19 @@ import { CaseScreen, SnippetScreen, SnippetsScreen } from "drawer.slint";
 import { ShelfScreen, TextScreen } from "shelf.slint";
 import { ConvertScreen, DropCard, MadeCard, MakingCard, ProblemCard } from "convert.slint";
 import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
+import { Banner, NoticesScreen } from "notices.slint";
 import { Pinned } from "pin.slint";
 import { TourScreen } from "tour.slint";
 
 export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
 
-// nap: only the cat. rest: the pill. open (the list), history, edit, settings, tour ("How to use"), snippets, snippet
-// (adding or changing one), case, convert, shelf and text (one from the shelf) take the keyboard.
+// nap: only the cat. rest: the pill. open (the list), history, edit, settings, notices (a page of the settings), tour
+// ("How to use"), snippets, snippet (adding or changing one), case, convert, shelf and text (one from the shelf) take
+// the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
 // dropped: a file is over the cat. making, made and problem: a new file is on its way, is there, or isn't.
-export enum Mode { nap, rest, open, history, edit, settings, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
+export enum Mode { nap, rest, open, history, edit, settings, notices, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -68,7 +70,7 @@ export component TaDock inherits Window {
     // The panel is open, but another window has the keyboard: for a moment after something was copied,
     // while the text for a new snippet is copied from there, or while a file is dragged from there.
     in-out property <bool> aside;
-    out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.history || mode == Mode.edit || mode == Mode.settings || mode == Mode.tour
+    out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.history || mode == Mode.edit || mode == Mode.settings || mode == Mode.notices || mode == Mode.tour
         || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf
         || mode == Mode.text || (mode == Mode.made && Convert.renaming));
     // These stay open next to other windows.
@@ -81,6 +83,7 @@ export component TaDock inherits Window {
         || (mode == Mode.case && case.on-text) || (mode == Mode.made && made.on-text) || (mode == Mode.shelf && shelf.on-text)
         || (mode == Mode.text && text.on-text);
     out property <bool> on-link: aim.on-link;
+    out property <bool> on-banner: Card.banner && banner.has-hover;
     out property <length> goal-w: goal.w;
     out property <length> goal-top: goal.top;
     callback check-mouse();
@@ -90,6 +93,7 @@ export component TaDock inherits Window {
     callback look-again(); // once in a while, but only while someone is looking
     callback card-over(); // nobody touched the card for a while
     callback next-card(); // the card is free again, if something else is waiting
+    callback other-screen(); // the banner may have to come or go
     callback hide-for-an-hour();
     callback quit();
 
@@ -160,6 +164,7 @@ export component TaDock inherits Window {
             root.open-shelf();
         }
     }
+    public function open-notices() { root.go(Mode.notices); }
     public function open-tour() {
         Tour.topic = -1;
         root.go(Mode.tour);
@@ -204,12 +209,13 @@ export component TaDock inherits Window {
         : mode == Mode.problem ? { w: 372px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.05 }
         : mode == Mode.tour ? { w: 424px, h: Tour.topic < 0 ? 344px : 362px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.notices ? { w: 424px, h: notices.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : { w: mode == Mode.said ? said.full-w : 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
-    property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
+    property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover || on-banner;
     property <bool> stays: near || menu || sliding || Reminders.peek;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
     property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.history || mode == Mode.shelf || mode == Mode.text || copied ? Mood.happy
@@ -218,7 +224,10 @@ export component TaDock inherits Window {
         : small && watches ? Mood.curious
         : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
 
-    changed mode => { if (Settings.learning != 0 && mode != Mode.settings) { Settings.learn(0); } }
+    changed mode => {
+        if (Settings.learning != 0 && mode != Mode.settings) { Settings.learn(0); }
+        other-screen();
+    }
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
 
     // Goes back to sleep shortly after the mouse leaves.
@@ -241,7 +250,7 @@ export component TaDock inherits Window {
     Timer {
         interval: mode == Mode.said ? 5s : mode == Mode.made ? 20s : 60s;
         running: (mode == Mode.said || mode == Mode.due || mode == Mode.snapped || mode == Mode.made || mode == Mode.problem)
-            && !Convert.renaming && !panel-area.has-hover && !hidden;
+            && !Convert.renaming && !panel-area.has-hover && !on-banner && !hidden;
         triggered => { card-over(); }
     }
     // A case was picked and copied. TaDock stays open for as long as the mouse is on it.
@@ -381,7 +390,12 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.settings;
                 x: 0px; y: 0px; width: 424px; height: settings.full-h;
-                settings := SettingsScreen { room: screen-h - 48px - 12px; back => { root.open(); } how => { root.open-tour(); } wag => { root.wag(); } }
+                settings := SettingsScreen { room: screen-h - 48px - 12px; back => { root.open(); } how => { root.open-tour(); } notices => { root.open-notices(); } wag => { root.wag(); } }
+            }
+            Screen {
+                on: mode == Mode.notices;
+                x: 0px; y: 0px; width: 424px; height: notices.full-h;
+                notices := NoticesScreen { back => { mode = Mode.settings; } }
             }
             // Only there while it's open, because its scenes keep moving.
             if mode == Mode.tour: TourScreen {
@@ -502,6 +516,15 @@ export component TaDock inherits Window {
         }
     }
 
+    // Something is due, but the panel is in use. On a small screen this covers the end of a long panel.
+    banner := Banner {
+        x: left; width: w;
+        y: min(top + h + 8px, max(top, screen-h - 64px));
+        opacity: Card.banner && !small ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Look.quick; }
+    }
+
     // Right-click menu.
     if menu && small: Rectangle {
         x: left + 8px;
@@ -529,5 +552,5 @@ export component TaDock inherits Window {
 
     // How much room the window needs right now. The app keeps it as small as it can.
     out property <length> canvas-w: goal.w + 2 * (shift < 0px ? -shift : shift) + (!small ? 96px : mode == Mode.nap && watches ? 80px : 32px);
-    out property <length> canvas-h: small ? (menu ? 204px : 84px) : goal.top + goal.h + 56px;
+    out property <length> canvas-h: small ? (menu ? 204px : 84px) : goal.top + goal.h + (Card.banner ? 120px : 56px);
 }

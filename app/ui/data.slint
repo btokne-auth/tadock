@@ -149,6 +149,15 @@ export global Card {
     in property <string> said-name;
     in property <string> said; // "Tomorrow, 9 AM"
     callback undo();
+
+    // Something is due while TaDock is in use, so it shows on a small banner under the panel.
+    in property <bool> banner;
+    in property <string> banner-name;
+    in property <string> banner-line; // "Due now, 3:00 PM"
+    in property <string> banner-said; // what a button did, with Undo. Empty before that
+    callback banner-done();
+    callback banner-snooze();
+    callback banner-undo();
 }
 
 // A box dragged on the screen, and the reminder found in it.
@@ -347,7 +356,13 @@ export global Tour {
 
 export global Settings {
     in property <bool> start: true;
-    in property <bool> sound: true;
+    in property <int> sound: 1; // 0: off, 1: Windows, 2: chime, 3: bell, 4: meow, 5: the user's own
+    in-out property <int> volume: 100;
+    in property <string> own-sound; // the name of that file
+    in property <string> sound-note; // why it can't be used
+    in property <string> sound-line: "Windows sound"; // what is picked, in short
+    in property <int> heads-up: 2; // 0: off, then 5, 10 and 30 minutes before
+    in property <int> again; // 0: never, then every 5 and 15 minutes
     in property <int> look; // 0: like Windows, 1: light, 2: dark
     in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <bool> case-copies; // picking a case also copies the text
@@ -362,7 +377,12 @@ export global Settings {
     in-out property <string> cat-name; // what the user calls the cat
     in property <string> version;
     callback set-start(bool);
-    callback set-sound(bool);
+    callback set-sound(int);
+    callback set-volume(int);
+    callback choose-sound();
+    callback set-heads-up(int);
+    callback set-again(int);
+    callback try-banner();
     callback set-look(int);
     callback set-cat(Cat);
     callback name-cat(string);

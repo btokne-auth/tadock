@@ -101,7 +101,13 @@ name, note, day or time. Click its ring when it's done.
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/due-dark.png"><img src="docs/pictures/due-light.png" width="400" alt="A reminder that is due, with buttons to snooze it and Done"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/missed-dark.png"><img src="docs/pictures/missed-light.png" width="400" alt="Three reminders that were missed while the laptop was off"></picture> |
 
-A reminder never disappears by itself. If you miss one, it waits for you.
+A reminder never disappears by itself. If you miss one, it waits for you. If
+you're busy in TaDock when one is due, it shows right below, so you can go on
+typing.
+
+Under **Settings** > **Notifications** you pick the sound, or a sound file of
+your own, and how loud it is. You can also get a heads-up 5, 10 or 30 minutes
+before, and let a reminder ring again until it's done.
 
 | What you finished | |
 |---|---|
@@ -305,6 +311,7 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 | `tadock.db` | Reminders, what you finished, snippets, the shelf, and your settings and cat |
 | `tadock-backup.db` | A copy of it, made once a day |
 | `shelf` | Snaps and web pictures you put on the shelf |
+| `sound.wav` | The sound file you picked for reminders, if you did |
 | `hidden.txt` | When TaDock hid behind a full screen app, to find mistakes |
 | `converting.txt` | Why a file couldn't be converted, without its name |
 

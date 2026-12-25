@@ -3,20 +3,20 @@
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::reminders::Computer;
 use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, listen, our_window};
-use crate::{office, workshop};
+use crate::workshop::Wish;
+use crate::{office, sound, workshop};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Picture, Way, text_of};
-use tadock_core::{Day, Keys, Moment, files};
+use tadock_core::{Day, Keys, Moment, Sound, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
     ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND,
     SYSTEMTIME,
 };
-use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, MoveFileExW};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
@@ -43,11 +43,12 @@ impl Computer for Laptop {
         Moment::new(day, t.wHour as u32 * 60 + t.wMinute as u32)
     }
 
-    /// The sound Windows uses for reminders, so it follows the user's own sound settings.
-    fn sound(&self) {
-        let name = wide("Notification.Reminder");
-        let how = SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM;
-        unsafe { PlaySoundW(name.as_ptr(), null_mut(), how) };
+    fn sound(&self, sound: Sound, volume: u32) {
+        sound::play(sound, volume);
+    }
+
+    fn choose_sound(&self) {
+        workshop::choose(Wish::Sound);
     }
 
     fn copy(&self, text: &str) -> bool {
@@ -118,7 +119,7 @@ impl Computer for Laptop {
     }
 
     fn choose(&self, for_shelf: bool) {
-        workshop::choose(for_shelf);
+        workshop::choose(if for_shelf { Wish::Shelf } else { Wish::Convert });
     }
 
     fn has(&self, way: Way) -> bool {
@@ -288,7 +289,7 @@ pub fn message_open() -> bool {
 }
 
 /// A piece of text from the registry, still in Windows' own letters.
-fn text(path: &str, name: &str) -> Vec<u16> {
+pub fn text(path: &str, name: &str) -> Vec<u16> {
     let (path, name) = (wide(path), wide(name));
     let mut out = vec![0u16; 1024];
     let mut size = (out.len() * 2) as u32;

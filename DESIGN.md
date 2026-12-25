@@ -74,6 +74,8 @@ Sizes are in px at 100% zoom, width x height.
 | Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
 | Settings | 424 x 682, less on a small screen | 22 | 48 |
+| Notifications, a page of the settings | 424 x 298 | 22 | 48 |
+| Banner, below a panel that is in use | as wide as the panel, 56 high | 18 | 8 below the panel |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
 | How to use: the topics, and one page | 424 x 344, 424 x 362 | 22 | 48 |
@@ -97,6 +99,9 @@ Sizes are in px at 100% zoom, width x height.
 - **The sample in the first field** is another one every time TaDock opens, never on a timer (asked by Pau, Dec 25). Every sample is a line that really works, whatever day it is.
 - **What was finished:** opens from the line "3 done today" under the list, which always has an arrow at its end. The arrow in front of the field goes back. Days are small bold names, closer to what is below them than to what is above, with how many were done on the right. A green tick in front of each reminder, and the time it was finished behind it. With the mouse on it, that time makes room for Put back or Do again, and Remove. With the mouse on a day, Copy.
 - **A shortcut** in the settings is a button with its keys on it. While it waits for new ones it says "Press new keys" in green, with Turn off beside it. Why some keys can't be used stands left of the button, in grey.
+- **The banner:** something is due while TaDock is in use. It comes up below the open panel, with the name, "Due now, 3:00 PM", Snooze and Done. It never takes the keyboard, so typing goes on, and it has no green button, because the panel above it may have one. Snooze is ten minutes. What was done stays for 5 seconds, with Undo, and then the next one shows. On a small screen it covers the end of a long panel (asked by Pau, Dec 26, after a reminder came up too late).
+- **Notifications** in the settings is a row with the picked sound on it, and it opens a page of its own: Sound (six choices side by side, the volume, and a file of the user's own) and Timing (heads-up before, ring again). A click on a sound plays it, and the volume plays when the mouse lets go. Try it, at the top right, shows the banner.
+- **A slider** is a thin line with a round knob. Green up to the knob, in steps of 5, with the number on the right.
 - **The card of a snap** has two small icons at the top right: take it again, and remove it (asked by Pau, Dec 26).
 - **Settings** are in groups with a small name above each: Your cat, General, Reminders, Shelf and Case, Shortcuts. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.

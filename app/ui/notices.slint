@@ -1,0 +1,134 @@
+// What happens when something is due: the small banner under an open panel, and the page in the settings.
+import { Look } from "look.slint";
+import { Button, Choices, Drawings, FileName, Group, IconButton, Setting, Slider } from "parts.slint";
+import { Card, Settings } from "data.slint";
+
+// Something is due while TaDock is in use. It never takes the keyboard, so typing goes on.
+export component Banner inherits Rectangle {
+    property <bool> said: Card.banner-said != "";
+    out property <bool> has-hover: area.has-hover;
+    height: 56px;
+    border-radius: 18px;
+    background: Look.panel;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: Look.shadow.with-alpha(0.24);
+    Rectangle { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; border-radius: 19px; border-width: 1px; border-color: Look.outline; }
+    // Also between the buttons, so a click there never lands on what is behind.
+    area := TouchArea {
+        Text {
+            x: 16px; y: 9px; height: 20px; width: buttons.x - 24px;
+            text: Card.banner-name;
+            color: Look.text;
+            font-size: 15px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: 16px; y: 29px; height: 18px; width: buttons.x - 24px;
+            text: said ? Card.banner-said : Card.banner-line;
+            color: said ? Look.muted : Look.accent-text;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        buttons := Rectangle {
+            x: parent.width - self.width - 10px; y: 10px; width: said ? 58px : 152px; height: 36px;
+            if said: Button { width: 58px; link: true; pad: 8px; text: "Undo"; clicked => { Card.banner-undo(); } }
+            if !said: Button { x: 0px; width: 80px; pad: 8px; text: "Snooze"; clicked => { Card.banner-snooze(); } }
+            if !said: Button { x: 88px; width: 64px; pad: 8px; text: "Done"; clicked => { Card.banner-done(); } }
+        }
+    }
+    Rectangle { border-radius: 18px; border-width: 1px; border-color: Look.panel-edge; }
+}
+
+export component NoticesScreen inherits Rectangle {
+    out property <length> full-h: 298px;
+    callback back();
+    IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
+    Text { x: 46px; y: 10px; height: 36px; text: "Notifications"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    Button {
+        x: parent.width - self.width - 12px; y: 12px; width: self.min-width; height: 32px;
+        radius: 8px;
+        pad: 12px;
+        text: "Try it";
+        clicked => { Settings.try-banner(); }
+    }
+    Group {
+        x: 12px; y: 52px;
+        rows: 3;
+        name: "Sound";
+        Choices {
+            x: 6px; y: 28px; height: 28px;
+            names: ["Off", "Windows", "Chime", "Bell", "Meow", "My own"];
+            each: 64px;
+            size: 13px;
+            picked: Settings.sound;
+            pick(i) => { Settings.set-sound(i); }
+        }
+        Setting {
+            y: 60px; name: "Volume";
+            Slider {
+                x: 110px; y: 4px; width: 226px;
+                off: Settings.sound == 0;
+                value: Settings.volume;
+                moved(to) => { Settings.volume = to; }
+                let-go => { Settings.set-volume(Settings.volume); }
+            }
+            Text { x: parent.width - self.width - 14px; text: Settings.volume + "%"; color: Settings.sound == 0 ? Look.off : Look.muted; font-size: 13px; vertical-alignment: center; }
+        }
+        Setting {
+            y: 96px; name: "Your own sound";
+            if Settings.sound-note != "": Text {
+                x: choose.x - self.width - 10px;
+                text: Settings.sound-note;
+                color: Look.muted;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            if Settings.sound-note == "": FileName {
+                property <length> room: choose.x - 146px;
+                x: choose.x - 10px - min(room, self.needs); width: min(room, self.needs);
+                text: Settings.own-sound;
+                size: 13px;
+                weight: 400;
+                ink: Look.muted;
+            }
+            choose := Button {
+                x: parent.width - self.width - 6px; y: 4px; width: self.min-width; height: 28px;
+                radius: 8px;
+                pad: 12px;
+                text: Settings.own-sound == "" ? "Choose file" : "Change";
+                clicked => { Settings.choose-sound(); }
+            }
+        }
+    }
+    Group {
+        x: 12px; y: 190px;
+        name: "Timing";
+        Setting {
+            y: 24px; first: true; name: "Heads-up before";
+            Choices {
+                x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                names: ["Off", "5 min", "10 min", "30 min"];
+                each: 56px;
+                size: 13px;
+                picked: Settings.heads-up;
+                pick(i) => { Settings.set-heads-up(i); }
+            }
+        }
+        Setting {
+            y: 60px; name: "Ring again until it’s done";
+            Choices {
+                x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                names: ["Never", "5 min", "15 min"];
+                each: 56px;
+                size: 13px;
+                picked: Settings.again;
+                pick(i) => { Settings.set-again(i); }
+            }
+        }
+    }
+}

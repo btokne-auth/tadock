@@ -10,10 +10,12 @@ pub mod repeat;
 pub mod resize;
 pub mod say;
 pub mod snap;
+pub mod sound;
 pub mod store;
 
 pub use clock::{Day, Moment};
 pub use keys::Keys;
 pub use reading::{Heard, read};
 pub use repeat::Repeat;
+pub use sound::Sound;
 pub use store::{Finished, Reminder, Store};

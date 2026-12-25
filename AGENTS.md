@@ -57,7 +57,7 @@ cargo run --release --example dragging
 - `app/ui/`: the screens, in Slint.
   - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, and the markings of each kind. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
-  - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
+  - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings. `notices.slint`: the banner for something that is due while TaDock is in use, and the Notifications page.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on the cat.
   - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
@@ -75,10 +75,11 @@ cargo run --release --example dragging
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/pin.rs`: a snap that stays on top of other windows: moving, resizing and unpinning it.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
-- `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, the sound, starting with Windows.
+- `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows.
+- `app/src/sound.rs`: plays the sound of a reminder, and turns a file that the user picked into a short WAV, with the media tools of Windows. That part runs in the second copy.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste, also of files.
-- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows.
+- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows. `converting.rs` also tries the sounds in `app/examples/sounds/`.
 - `app/examples/readme/`: makes the pictures in README.md. A mouse and a keyboard use the real screens in front of a simple desktop (`stage.slint`), and `film.rs` takes the pictures. `app/examples/pretend/` is the computer without Windows that it shares with `pictures.rs`.
 - `docs/pictures/`: those pictures, in light and in dark. When a screen changes, make them again.
 - `docs/libraries.md`: the libraries inside the app and their licences, which have to go along with it. `app/examples/libraries.rs` makes it.
@@ -88,6 +89,7 @@ cargo run --release --example dragging
 - `core/src/store.rs`: saves reminders, snippets, the shelf, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
+- `core/src/sound.rs`: TaDock's own sounds, made by code, and how loud a sound is.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
 - `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
 - `core/src/convert/`: reads and writes documents. Everything becomes the same simple blocks first (`doc.rs`: headings, text, lists, tables, code), and those are written as another kind.
@@ -120,6 +122,7 @@ cargo run --release --example dragging
 - **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
 - **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
 - **Built, waits for Pau's test:** own shortcuts, and a snap that can be taken again or removed (`d13.patch`)
+- **Built, waits for Pau's test:** something that is due shows right away, also while TaDock is in use, and a Notifications page with sounds, volume, heads-up and ringing again (`d14.patch`)
 - **Next:** what Pau asked for on Dec 26, in this order: see "After v0.1.0" in `docs/scope.md`
 
 ## Project rules

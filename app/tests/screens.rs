@@ -31,7 +31,7 @@ use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
 use tadock_core::store::Store;
-use tadock_core::{Keys, Moment};
+use tadock_core::{Keys, Moment, Sound};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEWS: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
@@ -51,6 +51,7 @@ impl Platform for Screen {
 struct Pretend {
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
+    played: Rc<Cell<Option<(Sound, u32)>>>,
     copied: Rc<RefCell<String>>,
     idle: Rc<Cell<u64>>,
     pins: Rc<Cell<u32>>,
@@ -62,8 +63,12 @@ impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
         self.now.get()
     }
-    fn sound(&self) {
+    fn sound(&self, sound: Sound, volume: u32) {
         self.sounds.set(self.sounds.get() + 1);
+        self.played.set(Some((sound, volume)));
+    }
+    fn choose_sound(&self) {
+        self.asked.borrow_mut().push("choose a sound".into());
     }
     fn copy(&self, text: &str) -> bool {
         *self.copied.borrow_mut() = text.into();
@@ -162,6 +167,8 @@ struct Laptop {
     view: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Moment>>,
     sounds: Rc<Cell<u32>>,
+    /// Which one was the last, and how loud.
+    played: Rc<Cell<Option<(Sound, u32)>>>,
     copied: Rc<RefCell<String>>,
     /// For how many seconds nobody touched it.
     idle: Rc<Cell<u64>>,
@@ -182,13 +189,14 @@ impl Laptop {
         ui.show().unwrap();
         view.dispatch_event(WindowEvent::WindowActiveChanged(true));
         let now = Rc::new(Cell::new("2026-12-24 14:15".parse().unwrap()));
-        let sounds = Rc::new(Cell::new(0));
+        let (sounds, played) = (Rc::new(Cell::new(0)), Rc::<Cell<Option<(Sound, u32)>>>::default());
         let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
         let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
         let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
+            played: played.clone(),
             copied: Rc::clone(&copied),
             idle: Rc::clone(&idle),
             pins: pins.clone(),
@@ -198,7 +206,8 @@ impl Laptop {
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
-        let laptop = Laptop { ui, desk, view, now, sounds, copied, idle, pins, asked, has_word, pictures };
+        let laptop =
+            Laptop { ui, desk, view, now, sounds, played, copied, idle, pins, asked, has_word, pictures };
         laptop.wait(100);
         laptop
     }
@@ -1524,7 +1533,7 @@ fn picking_and_naming_a_cat() {
     }
     // It's saved: another setting reads all of them again.
     look.set_cat(Cat::Black);
-    s.invoke_set_sound(false);
+    s.invoke_set_sound(0);
     assert_eq!(look.get_cat(), Cat::Siamese);
 
     // The name is saved while it's typed.
@@ -1535,7 +1544,7 @@ fn picking_and_naming_a_cat() {
     assert_eq!(l.pill(), "Nothing left to do, Mochi | ");
     l.press(Key::Return.into());
     s.set_cat_name("".into());
-    s.invoke_set_sound(true);
+    s.invoke_set_sound(1);
     assert_eq!((s.get_cat_name().as_str(), l.ui.get_mode()), ("Mochi", Mode::Settings));
     // Escape closes the settings, and the name is still there.
     l.ui.invoke_escaped();
@@ -1586,9 +1595,14 @@ fn settings_on_a_small_screen() {
     l.wait(400);
     let s = l.ui.global::<Settings>();
     let first_switch = |y: f32| {
-        let before = (s.get_start(), s.get_sound());
+        let before = s.get_start();
         l.click(390.0, y);
-        (s.get_start() != before.0, s.get_sound() != before.1)
+        let other_page = l.ui.get_mode() == Mode::Notices;
+        if other_page {
+            l.desk_escape();
+        }
+        assert_eq!(l.ui.get_mode(), Mode::Settings);
+        (s.get_start() != before, other_page)
     };
     let scroll = |by: f32| {
         let position = l.point(200.0, 200.0);
@@ -1848,7 +1862,7 @@ fn an_unfinished_snippet_comes_back() {
     assert_eq!((l.ui.get_mode(), l.snippets()), (Mode::Snippets, vec!["Leave form".to_string()]));
 
     // It can also stay open while the text is copied from another window. A reminder that is due
-    // still comes up.
+    // comes up below it.
     s.invoke_begin();
     l.add("Meeting link");
     l.ui.set_aside(true);
@@ -1861,10 +1875,12 @@ fn an_unfinished_snippet_comes_back() {
     assert_eq!(s.get_name(), "Meeting link");
     l.ui.set_aside(true);
     l.clock("2026-12-24 15:00");
-    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 1));
-    l.click(300.0, 132.0); // Done
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Snippet, 1));
+    assert_eq!(banner(&l), "Drink water | Due now, 3:00 PM");
+    on_banner(&l, DONE);
     l.away();
     l.wait(6000);
+    assert_eq!((banner(&l).as_str(), l.ui.get_takes_keys()), ("", false));
     open();
     assert_eq!((l.ui.get_mode(), s.get_name().as_str()), (Mode::Snippet, "Meeting link"));
     s.invoke_back();
@@ -2620,9 +2636,9 @@ fn settings_and_waking_up() {
     let l = Laptop::new();
     let s = l.ui.global::<Settings>();
     s.invoke_set_look(2);
-    s.invoke_set_sound(false);
+    s.invoke_set_sound(0);
     s.invoke_set_start(false);
-    assert!(l.ui.global::<Look>().get_dark() && !s.get_sound() && !s.get_start() && s.get_look() == 2);
+    assert!(l.ui.global::<Look>().get_dark() && s.get_sound() == 0 && !s.get_start() && s.get_look() == 2);
     assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-25 00:00"));
     assert_eq!(l.desk.next_wake(), None); // nothing changed since
     l.ui.invoke_open();
@@ -2637,6 +2653,294 @@ fn settings_and_waking_up() {
     assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Dentist | in 8 min"));
     l.clock("2026-12-24 17:00");
     assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, 0)); // the sound is off
+}
+
+/// The banner: the name, and what is below it. Empty if it isn't there.
+fn banner(l: &Laptop) -> String {
+    let card = l.ui.global::<Card>();
+    let said = card.get_banner_said();
+    let line = if said.is_empty() { card.get_banner_line() } else { said };
+    if card.get_banner() { format!("{} | {line}", card.get_banner_name()) } else { String::new() }
+}
+
+/// Clicks on the banner. `from_right` is counted from its right side.
+fn on_banner(l: &Laptop, from_right: f32) {
+    let below = l.ui.get_canvas_h() - l.ui.get_goal_top() - 120.0 + 8.0 + 28.0;
+    l.click(l.ui.get_goal_w() - from_right, below);
+}
+const DONE: f32 = 40.0;
+const SNOOZE: f32 = 120.0;
+const UNDO: f32 = 38.0;
+
+#[test]
+fn something_is_due_while_typing_a_snippet() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Snippets>();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.add("call Leo 3pm");
+    l.tool(2);
+    l.add("Meeting");
+    l.wait(400);
+    l.write("Meeting link");
+    assert_eq!(
+        (l.ui.get_mode(), s.get_text().as_str(), banner(&l).as_str()),
+        (Mode::Snippet, "Meeting link", "")
+    );
+    // It shows right away, with a sound. Typing goes on, and nothing moves.
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Snippet, 1));
+    assert_eq!(banner(&l), "Submit form | Due now, 3:00 PM, and 1 more");
+    l.write(" for Monday");
+    assert_eq!(s.get_text(), "Meeting link for Monday");
+    // Snooze says when it comes back, and it can be undone.
+    on_banner(&l, SNOOZE);
+    assert_eq!((banner(&l).as_str(), l.ui.get_mode()), ("Submit form | Again at 3:10 PM", Mode::Snippet));
+    on_banner(&l, UNDO);
+    assert_eq!(banner(&l), "Submit form | Due now, 3:00 PM, and 1 more");
+    on_banner(&l, SNOOZE);
+    // The next one comes after a few seconds.
+    l.wait(5000);
+    assert_eq!(banner(&l), "Call Leo | Due now, 3:00 PM");
+    on_banner(&l, DONE);
+    assert_eq!(banner(&l), "Call Leo | Done");
+    l.wait(5000);
+    assert_eq!(banner(&l), "");
+    assert_eq!(l.names(), ["Submit form"]);
+    // The text is still there, and so is the keyboard.
+    l.write("!");
+    assert_eq!((l.ui.get_mode(), s.get_text().as_str()), (Mode::Snippet, "Meeting link for Monday!"));
+    // Nobody answers this time. When TaDock is closed, the large card comes up.
+    l.clock("2026-12-24 15:10");
+    assert_eq!((banner(&l).as_str(), l.sounds.get()), ("Submit form | Due now, 3:10 PM", 2));
+    l.clock("2026-12-24 15:14");
+    l.ui.invoke_look_again();
+    assert_eq!(banner(&l), "Submit form | Missed, 3:10 PM");
+    l.ui.invoke_fold();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Due, ""));
+    assert_eq!(l.ui.global::<Card>().get_name(), "Submit form");
+}
+
+#[test]
+fn a_banner_on_every_screen() {
+    let l = Laptop::new();
+    let r = l.ui.global::<Reminders>();
+    l.ui.invoke_open();
+    l.add("drink water every day 3pm");
+    l.add("team lunch 4pm");
+    l.add_snippet("Address", "12 Mabini St.");
+    l.clock("2026-12-24 15:00");
+    let due = "Drink water | Due now, 3:00 PM";
+    let all = [
+        Mode::Open,
+        Mode::History,
+        Mode::Settings,
+        Mode::Notices,
+        Mode::Tour,
+        Mode::Snippets,
+        Mode::Snippet,
+        Mode::Case,
+        Mode::Convert,
+        Mode::Shelf,
+        Mode::Text,
+        Mode::Making,
+        Mode::Made,
+        Mode::Problem,
+        Mode::Missed,
+    ];
+    for mode in all {
+        l.ui.set_mode(mode);
+        l.wait(400);
+        assert_eq!(banner(&l), due, "{mode:?}");
+        // Also on a small screen, every button of it can be reached.
+        l.ui.set_screen_h(560.0);
+        l.wait(400);
+        l.ui.set_screen_h(800.0);
+    }
+    // Another reminder is open, and a snap was just taken.
+    r.invoke_change(2, true);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Edit, due));
+    l.ui.invoke_escaped();
+    l.wait(400);
+    // The one that is due is open itself, so there's nothing to say.
+    r.invoke_change(1, true);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Edit, ""));
+    l.ui.invoke_escaped();
+    l.wait(400);
+    l.snap("Quiz every friday 10am");
+    assert_eq!(banner(&l), due);
+    // The card of the snap doesn't close while the mouse is on the banner.
+    l.point(100.0, 122.0 + 30.0);
+    l.wait(70_000);
+    assert_eq!(l.ui.get_mode(), Mode::Snapped);
+    on_banner(&l, DONE);
+    assert_eq!(banner(&l), "Drink water | Next: Tomorrow, 3 PM");
+    // Ticked in the list instead.
+    l.ui.global::<Snap>().invoke_remove();
+    l.ui.invoke_open();
+    l.clock("2026-12-24 16:00");
+    assert_eq!(banner(&l), "Team lunch | Due now, 4:00 PM");
+    r.invoke_tick(2);
+    l.wait(400);
+    assert_eq!(banner(&l), "");
+}
+
+#[test]
+fn missed_ones_show_on_an_open_panel() {
+    let l = Laptop::new();
+    l.ui.invoke_open();
+    l.add("water the plants 3pm");
+    l.add("sign the timesheet 4pm");
+    // A snippet was left open, and the laptop slept.
+    l.ui.global::<Snippets>().invoke_add();
+    l.wait(400);
+    l.ui.set_aside(true);
+    l.clock("2026-12-24 18:00");
+    assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Snippet, 0));
+    assert_eq!(banner(&l), "Water the plants | Missed, 3:00 PM, and 1 more");
+    on_banner(&l, DONE);
+    l.wait(5200);
+    assert_eq!(banner(&l), "Sign the timesheet | Missed, 4:00 PM");
+    l.ui.invoke_fold();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Card>().get_missed().as_str()), (Mode::Missed, "1 missed"));
+}
+
+#[test]
+fn choosing_a_sound() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Settings>();
+    assert_eq!((s.get_sound(), s.get_volume(), s.get_sound_line().as_str()), (1, 100, "Windows sound"));
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    l.click(200.0, 96.0 + 138.0 + 102.0 + 42.0);
+    assert_eq!(l.ui.get_mode(), Mode::Notices);
+    // A click plays it, so nobody has to wait for a reminder to know how it sounds.
+    let pick = |i: i32| l.click(12.0 + 8.0 + 32.0 + 64.0 * i as f32, 52.0 + 42.0);
+    for (i, sound) in [(2, Sound::Chime), (3, Sound::Bell), (4, Sound::Meow), (1, Sound::Windows)] {
+        pick(i);
+        assert_eq!((s.get_sound(), l.played.get()), (i, Some((sound, 100))));
+    }
+    assert_eq!(l.sounds.get(), 4);
+    // The volume plays when the mouse lets go.
+    pick(4);
+    let at = |part: f32| l.point(12.0 + 110.0 + 8.0 + 210.0 * part, 52.0 + 60.0 + 18.0);
+    let button = PointerEventButton::Left;
+    l.view.dispatch_event(WindowEvent::PointerPressed { position: at(0.9), button });
+    for part in [0.7, 0.5, 0.41] {
+        l.view.dispatch_event(WindowEvent::PointerMoved { position: at(part) });
+    }
+    assert_eq!((s.get_volume(), l.sounds.get()), (40, 5));
+    l.view.dispatch_event(WindowEvent::PointerReleased { position: at(0.41), button });
+    l.wait(100);
+    assert_eq!((l.sounds.get(), l.played.get()), (6, Some((Sound::Meow, 40))));
+    assert_eq!(s.get_sound_line(), "Meow, 40%");
+    // Past the end is the end, and no volume is no sound.
+    l.click(12.0 + 110.0 + 1.0, 52.0 + 60.0 + 18.0);
+    assert_eq!((s.get_volume(), s.get_sound_line().as_str(), l.sounds.get()), (0, "No sound", 6));
+    l.click(12.0 + 110.0 + 225.0, 52.0 + 60.0 + 18.0);
+    assert_eq!((s.get_volume(), l.sounds.get()), (100, 7));
+    // Off.
+    pick(0);
+    assert_eq!((s.get_sound(), s.get_sound_line().as_str(), l.sounds.get()), (0, "No sound", 7));
+    l.click(12.0 + 110.0 + 100.0, 52.0 + 60.0 + 18.0);
+    assert_eq!((s.get_volume(), l.sounds.get()), (100, 7));
+
+    // The user's own needs a file. The panel makes room for the window to pick one.
+    pick(5);
+    assert_eq!((asked(&l).as_str(), s.get_sound(), l.ui.get_small()), ("choose a sound", 0, true));
+    l.desk.sound_chosen(None::<(&str, bool)>); // changed their mind
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), s.get_sound()), (Mode::Notices, 0));
+    l.click(370.0, 52.0 + 96.0 + 18.0);
+    l.desk.sound_chosen(Some(("notes.docx", false)));
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), s.get_sound()), (Mode::Notices, 0));
+    assert_eq!(s.get_sound_note(), "Windows can’t play that one");
+    l.click(370.0, 52.0 + 96.0 + 18.0);
+    l.desk.sound_chosen(Some(("doorbell.mp3", true)));
+    l.wait(400);
+    assert_eq!((s.get_sound(), s.get_own_sound().as_str()), (5, "doorbell.mp3"));
+    assert_eq!((s.get_sound_note().as_str(), l.played.get()), ("", Some((Sound::Mine, 100))));
+    // It's still there after another one was picked.
+    l.asked.take();
+    pick(2);
+    pick(5);
+    assert_eq!((s.get_sound(), s.get_sound_line().as_str(), asked(&l).as_str()), (5, "My own", ""));
+
+    // Try it: a banner, and the sound.
+    l.click(390.0, 28.0);
+    assert_eq!((banner(&l).as_str(), l.sounds.get()), ("Just a test | Due now, 2:15 PM", 11));
+    on_banner(&l, DONE);
+    assert_eq!(banner(&l), "");
+    l.click(390.0, 28.0);
+    l.wait(8000);
+    assert_eq!(banner(&l), "");
+    // Escape goes back to the settings.
+    l.desk_escape();
+    assert_eq!(l.ui.get_mode(), Mode::Settings);
+}
+
+#[test]
+fn heads_up_and_ringing_again() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Settings>();
+    let next = || l.desk.next_wake().map(|m| m.to_string()[11..].to_string()).unwrap_or_default();
+    let pill = || (l.ui.get_mode() == Mode::Rest).then(|| l.pill()).unwrap_or_default();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.ui.set_mode(Mode::Notices);
+    l.wait(400);
+    // How long before: 30 minutes, then none, then 5.
+    let ahead = |i: i32| l.click(180.0 + 28.0 + 56.0 * i as f32, 190.0 + 24.0 + 18.0);
+    ahead(3);
+    assert_eq!((s.get_heads_up(), next().as_str()), (3, "14:30"));
+    ahead(0);
+    assert_eq!((s.get_heads_up(), next().as_str()), (0, "15:00"));
+    ahead(1);
+    assert_eq!((s.get_heads_up(), next().as_str()), (1, "14:55"));
+    let again = |i: i32| l.click(236.0 + 28.0 + 56.0 * i as f32, 190.0 + 60.0 + 18.0);
+    again(2);
+    assert_eq!(s.get_again(), 2);
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    l.clock("2026-12-24 14:50");
+    assert_eq!(pill(), "");
+    l.clock("2026-12-24 14:55");
+    assert_eq!(pill(), "Submit form | in 5 min");
+    l.wait(10_000);
+    // Nobody answers. It rings again after 15 minutes, four times at most.
+    let mut rings = 0;
+    for time in ["15:00", "15:15", "15:30", "15:45", "16:00"] {
+        assert_eq!(next(), time);
+        l.clock(&format!("2026-12-24 {time}"));
+        l.desk.check("While your laptop was off"); // looking twice doesn't ring twice
+        rings += 1;
+        assert_eq!((l.ui.get_mode(), l.sounds.get()), (Mode::Due, rings));
+        l.ui.global::<Card>().invoke_later();
+        l.away();
+        l.wait(2000);
+        assert_eq!(l.ui.get_mode(), Mode::Nap);
+    }
+    assert_eq!(next(), "00:00");
+    // Once it's answered, it's quiet.
+    let l = Laptop::new();
+    l.ui.global::<Settings>().invoke_set_again(1);
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.clock("2026-12-24 15:00");
+    l.clock("2026-12-24 15:05");
+    assert_eq!((l.sounds.get(), banner(&l).as_str()), (2, "Submit form | Missed, 3:00 PM"));
+    on_banner(&l, SNOOZE);
+    l.wait(5000);
+    l.clock("2026-12-24 15:10");
+    assert_eq!((l.sounds.get(), banner(&l).as_str()), (2, ""));
+    l.clock("2026-12-24 15:15");
+    assert_eq!((l.sounds.get(), banner(&l).as_str()), (3, "Submit form | Due now, 3:15 PM"));
 }
 
 #[test]

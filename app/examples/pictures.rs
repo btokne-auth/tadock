@@ -272,7 +272,37 @@ fn main() {
     snap("settings, wrong keys, dark");
     settings.set_shortcut_note("".into());
     settings.set_learning(0);
+    // Notifications, and the banner under a panel that is in use.
+    let due = |name: &str, line: &str| {
+        pass(100);
+        settings.invoke_try_banner();
+        ui.global::<Card>().set_banner_name(name.into());
+        ui.global::<Card>().set_banner_line(line.into());
+    };
+    settings.invoke_set_sound(2);
+    settings.invoke_set_volume(60);
+    ui.set_mode(Mode::Settings);
+    ui.global::<Look>().set_dark(true);
+    due("Team lunch", "Due now, 2:15 PM");
+    snap("settings, something is due, dark");
+    ui.set_screen_h(768.0);
+    snap("settings, something is due on a small screen, dark");
+    ui.set_screen_h(800.0);
+    ui.set_mode(Mode::Notices);
+    due("Just a test", "Due now, 2:15 PM");
+    snap("notifications, dark");
     ui.global::<Look>().set_dark(false);
+    settings.set_own_sound("the doorbell of our old house in Santa Rosa.mp3".into());
+    settings.set_sound(5);
+    snap("notifications, a sound of your own");
+    settings.set_sound_note("Windows can’t play that one".into());
+    snap("notifications, it can't be played");
+    settings.set_sound_note("".into());
+    settings.invoke_set_sound(0);
+    snap("notifications, no sound");
+    settings.invoke_set_sound(1);
+    settings.invoke_set_volume(100);
+    pass(9000);
     // Every page of the tour, at the step that says the most.
     ui.invoke_open_tour();
     snap("how to use");
@@ -297,6 +327,9 @@ fn main() {
     snap("snap, reading");
     desk.snap(&words(&["Team lunch bukas 12nn", "sa Ayala ha"]));
     snap("snap with a time");
+    due("Team lunch", "Due now, 2:15 PM");
+    snap("snap, something is due");
+    pass(9000);
     ui.global::<Snap>().invoke_copy();
     snap("snap, copied");
     ui.global::<Snap>().invoke_edit();
@@ -360,6 +393,7 @@ fn main() {
     ui.global::<Look>().set_dark(false);
     let tool = |i: f32| click(50.0 + 81.0 * i, ui.get_canvas_h() - 90.0);
     let row = |i: f32| 48.0 + 62.0 + 20.0 + 40.0 * i;
+    ui.invoke_fold(); // the card of the email
     pass(6000);
     ui.invoke_open();
     pass(700);
@@ -371,6 +405,12 @@ fn main() {
     snap("add a snippet");
     write("2F Sample Building, 123 Rizal St, Makati City 1200");
     snap("add a snippet, typed");
+    due("Submit the enrolment form before the office closes", "Due now, 2:15 PM, and 2 more");
+    snap("add a snippet, something is due");
+    ui.global::<Card>().set_banner_said("Again at 2:25 PM".into());
+    snap("add a snippet, snoozed");
+    ui.global::<Card>().set_banner_said("".into());
+    pass(9000);
     ui.global::<Snippets>().invoke_save();
     snap("snippets, the first one");
     for (name, text) in [
@@ -505,6 +545,9 @@ fn main() {
     desk.converted(4, convert::News::Part(0.3));
     point(280.0, 48.0 + 24.0);
     snap("converting, mouse on it, dark");
+    due("Submit the enrolment form", "Due now, 2:15 PM, and 2 more");
+    snap("converting, something is due, dark");
+    pass(9000);
     view.dispatch_event(WindowEvent::PointerExited);
     desk.converted(4, made("Scan pages", 12));
     pass(800);

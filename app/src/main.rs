@@ -39,6 +39,8 @@ mod rows;
 #[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
+mod sound;
+#[cfg(windows)]
 mod window;
 #[cfg(windows)]
 mod workshop;
