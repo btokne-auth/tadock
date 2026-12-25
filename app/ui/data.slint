@@ -160,6 +160,8 @@ export global Snap {
     in property <bool> has-text;
     in property <bool> copied;
     callback start();
+    callback again(); // the box was wrong, so drag another one
+    callback remove();
     callback cancel();
     callback pin(); // the picture stays on the screen
     callback keep(); // it goes on the shelf
@@ -351,8 +353,12 @@ export global Settings {
     in property <bool> case-copies; // picking a case also copies the text
     in property <int> finished; // how many finished reminders are saved
     in property <bool> cleared; // they were just cleared, but they can still come back
-    in property <string> shortcut: "Ctrl + Alt + Q";
+    in property <string> shortcut: "Ctrl + Alt + Q"; // empty when it's off
     in property <string> snap-shortcut: "Ctrl + Alt + W";
+    in property <[string]> shortcut-keys: ["Ctrl", "Alt", "Q"];
+    in property <string> shortcut-note; // why it doesn't work
+    in property <string> snap-note;
+    in property <int> learning; // which one waits for new keys. 1: open, 2: snap
     in-out property <string> cat-name; // what the user calls the cat
     in property <string> version;
     callback set-start(bool);
@@ -363,4 +369,6 @@ export global Settings {
     callback set-shelf(int);
     callback set-case-copies(bool);
     callback clear-finished(); // or bring them back
+    callback learn(int); // 0 stops it
+    callback shortcut-off(int);
 }

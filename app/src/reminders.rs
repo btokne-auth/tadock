@@ -20,7 +20,7 @@ use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
-use tadock_core::{Day, Heard, Moment, Repeat, read, reading, say};
+use tadock_core::{Day, Heard, Keys, Moment, Repeat, read, reading, say};
 
 /// What the computer does for the reminders.
 pub trait Computer {
@@ -31,6 +31,9 @@ pub trait Computer {
     /// The text that was copied last. None if it's a password.
     fn clipboard(&self) -> Option<String>;
     fn start_with_windows(&self, on: bool);
+    /// Listens to these keys in every app, instead of the ones before. 1 opens TaDock, 2 takes a snap. False if
+    /// another app already has them.
+    fn shortcut(&self, which: i32, keys: Option<Keys>) -> bool;
     /// True when the user picked dark for their apps.
     fn dark(&self) -> bool;
     fn trouble(&self, why: &str);
@@ -141,6 +144,9 @@ impl Leaving {
 
 /// The most letters in the name of the cat, so it always fits on the pill.
 const LONGEST_CAT: usize = 20;
+
+/// Where the two shortcuts are saved, and what they are at first.
+const SHORTCUTS: [(&str, &str); 2] = [("shortcut", "Ctrl + Alt + Q"), ("snap shortcut", "Ctrl + Alt + W")];
 
 const CATS: [Cat; 6] = [Cat::Black, Cat::Tilapia, Cat::OrangeTabby, Cat::Calico, Cat::Tuxedo, Cat::Siamese];
 
@@ -355,6 +361,7 @@ impl Desk {
             on_edit => |desk| desk.edit_snap();
             on_copy => |desk| desk.copy_snap();
             on_keep => |desk| desk.keep_snap();
+            on_remove => |desk| desk.card_over();
         );
         on!(self, ui.global::<Finished>(),
             on_use => |desk, id| desk.use_finished(id);
@@ -385,6 +392,8 @@ impl Desk {
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
             on_clear_finished => |desk| desk.clear_finished();
+            on_learn => |desk, which| desk.learn(which);
+            on_shortcut_off => |desk, which| desk.new_shortcut(which, None);
         );
         ui.global::<Reminders>().set_items(ModelRc::from(self.items.clone()));
     }
@@ -424,6 +433,94 @@ impl Desk {
         );
         self.computer.start_with_windows(start);
         self.follow_look();
+    }
+
+    // Shortcuts
+
+    fn shortcut(&self, which: i32) -> Option<Keys> {
+        let (name, usual) = SHORTCUTS[which as usize - 1];
+        match self.setting(name, usual).as_str() {
+            "off" => None,
+            saved => Keys::read(saved).or_else(|| Keys::read(usual)),
+        }
+    }
+
+    /// Starts to listen to both, and shows them in the settings.
+    pub fn use_shortcuts(&self) {
+        let ui = self.ui();
+        let settings = Settings::get(&ui);
+        for which in [1, 2] {
+            let keys = self.shortcut(which);
+            let works = self.computer.shortcut(which, keys);
+            let text = keys.map(|keys| keys.to_string()).unwrap_or_default();
+            if which == 1 {
+                let usual = SHORTCUTS[0].1;
+                let each = if text.is_empty() { usual } else { &text }.split(" + ").map(SharedString::from);
+                settings.set_shortcut_keys(ModelRc::new(VecModel::from_iter(each)));
+                settings.set_shortcut(text.into());
+            } else {
+                settings.set_snap_shortcut(text.into());
+            }
+            self.shortcut_note(which, if works { "" } else { "Used by another app" });
+        }
+    }
+
+    fn shortcut_note(&self, which: i32, note: &str) {
+        let ui = self.ui();
+        let settings = Settings::get(&ui);
+        match which {
+            1 => settings.set_shortcut_note(note.into()),
+            _ => settings.set_snap_note(note.into()),
+        }
+    }
+
+    /// Waits for new keys. Both shortcuts rest meanwhile, so their own keys can be pressed, too.
+    fn learn(&self, which: i32) {
+        self.use_shortcuts();
+        Settings::get(&self.ui()).set_learning(which);
+        if which != 0 {
+            self.computer.shortcut(1, None);
+            self.computer.shortcut(2, None);
+            self.shortcut_note(which, "");
+        }
+    }
+
+    pub fn is_learning(&self) -> bool {
+        Settings::get(&self.ui()).get_learning() != 0
+    }
+
+    pub fn stop_learning(&self) {
+        self.learn(0);
+    }
+
+    /// The user pressed these for the shortcut that waits. None if there was only Ctrl, Alt or Shift: then
+    /// another app may have taken the rest.
+    pub fn heard_keys(&self, keys: Option<Keys>) {
+        let which = Settings::get(&self.ui()).get_learning();
+        if which == 0 {
+            return;
+        }
+        let Some(keys) = keys else { return self.shortcut_note(which, "Add a key, or try others") };
+        let other = 3 - which;
+        let trouble = keys.trouble().or_else(|| {
+            if self.shortcut(other) == Some(keys) {
+                Some(if other == 1 { "That opens TaDock" } else { "That starts a snap" })
+            } else if !self.computer.shortcut(which, Some(keys)) {
+                Some("Used by another app")
+            } else {
+                None
+            }
+        });
+        match trouble {
+            Some(why) => self.shortcut_note(which, why),
+            None => self.new_shortcut(which, Some(keys)),
+        }
+    }
+
+    fn new_shortcut(&self, which: i32, keys: Option<Keys>) {
+        let text = keys.map_or("off".into(), |keys| keys.to_string());
+        self.saved(self.store.set(SHORTCUTS[which as usize - 1].0, &text));
+        self.learn(0);
     }
 
     /// The user calls the cat something. It's saved while it's typed, so there's no button for it.

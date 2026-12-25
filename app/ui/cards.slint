@@ -101,16 +101,19 @@ export component AimCard inherits Rectangle {
 
 // What was found in the box. Nothing is saved until "Remind me".
 export component SnappedCard inherits Rectangle {
-    Title { text: Snap.name; width: parent.width - 36px - (Snap.has-time ? 46px : 0px); }
-    Under { text: Snap.line; width: parent.width - 36px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
+    Title { text: Snap.name; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); }
+    Under { text: Snap.line; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
     if Snap.has-time: Button {
-        x: parent.width - 56px; y: 20px; width: 46px; height: 32px;
+        x: parent.width - 124px; y: 20px; width: 46px; height: 32px;
         radius: 8px;
         pad: 8px;
         link: true;
         text: "Edit";
         clicked => { Snap.edit(); }
     }
+    // Another box instead of this one, or none at all.
+    IconButton { x: parent.width - 76px; y: 20px; width: 32px; height: 32px; icon: Drawings.again; clicked => { Snap.again(); } }
+    IconButton { x: parent.width - 42px; y: 20px; width: 32px; height: 32px; icon: Drawings.clear; clicked => { Snap.remove(); } }
     Button { x: 12px; y: parent.height - 48px; width: Snap.has-text ? 60px : 90px; text: "Pin"; clicked => { Snap.pin(); } }
     Button { x: Snap.has-text ? 80px : 110px; y: parent.height - 48px; width: Snap.has-text ? 70px : 100px; text: "Keep"; clicked => { Snap.keep(); } }
     if Snap.has-text: Button {
@@ -137,11 +140,30 @@ component Setting inherits Rectangle {
     @children
 }
 
-component Keys inherits Text {
-    color: Look.muted;
-    font-size: 13px;
-    font-weight: 500;
-    vertical-alignment: center;
+// A shortcut. A click on the keys waits for new ones.
+component Shortcut inherits Setting {
+    in property <int> which;
+    in property <string> keys;
+    in property <string> note;
+    property <bool> waits: Settings.learning == which;
+    Text { x: turn-off.x - 6px - self.width + (turn-off.visible ? 0px : turn-off.width); visible: note != ""; text: note; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    turn-off := Button {
+        x: button.x - self.width - 2px; y: 4px; width: self.min-width; height: 28px;
+        visible: waits && note == "" && keys != "";
+        radius: 8px;
+        pad: 8px;
+        link: true;
+        text: "Turn off";
+        clicked => { Settings.shortcut-off(which); }
+    }
+    button := Button {
+        x: parent.width - self.width - 6px; y: 4px; width: self.min-width; height: 28px;
+        radius: 8px;
+        pad: 12px;
+        good: waits;
+        text: waits ? "Press new keys" : keys == "" ? "Off" : keys;
+        clicked => { Settings.learn(waits ? 0 : which); }
+    }
 }
 
 // Settings that belong together, with a name above them.
@@ -294,8 +316,8 @@ export component SettingsScreen inherits Rectangle {
         Group {
             y: start + (4 - above) * 102px; visible: above + shown > 4;
             name: "Shortcuts";
-            Setting { y: 24px; first: true; name: "Open TaDock"; Keys { x: parent.width - self.width - 14px; text: Settings.shortcut; } }
-            Setting { y: 60px; name: "Snap"; Keys { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; } }
+            Shortcut { y: 24px; first: true; which: 1; name: "Open TaDock"; keys: Settings.shortcut; note: Settings.shortcut-note; }
+            Shortcut { y: 60px; which: 2; name: "Snap"; keys: Settings.snap-shortcut; note: Settings.snap-note; }
         }
     }
     More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: root.shown; above: root.above; }

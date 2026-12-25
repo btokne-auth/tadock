@@ -2,7 +2,7 @@
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::reminders::Computer;
-use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, our_window};
+use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, listen, our_window};
 use crate::{office, workshop};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Picture, Way, text_of};
-use tadock_core::{Day, Moment, files};
+use tadock_core::{Day, Keys, Moment, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
     ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND,
@@ -77,6 +77,10 @@ impl Computer for Laptop {
                 );
             }
         }
+    }
+
+    fn shortcut(&self, which: i32, keys: Option<Keys>) -> bool {
+        listen(which, keys)
     }
 
     fn dark(&self) -> bool {

@@ -28,10 +28,10 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-use tadock_core::Moment;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
 use tadock_core::store::Store;
+use tadock_core::{Keys, Moment};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEWS: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
@@ -73,6 +73,10 @@ impl reminders::Computer for Pretend {
         Some(self.copied.borrow().clone())
     }
     fn start_with_windows(&self, _on: bool) {}
+    // Another app has this one.
+    fn shortcut(&self, _which: i32, keys: Option<Keys>) -> bool {
+        keys != Keys::read("Ctrl + Shift + S")
+    }
     fn dark(&self) -> bool {
         false
     }
@@ -2433,7 +2437,7 @@ fn a_snap_becomes_a_reminder() {
     l.click(350.0, 22.0);
     assert_eq!((l.ui.get_mode(), l.names().len(), snap.get_copied()), (Mode::Snapped, 0, false));
     // Edit first, then save.
-    l.click(360.0, 36.0);
+    l.click(290.0, 36.0);
     assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Tomorrow, 12:00 PM"));
     assert_eq!(picker.get_note(), "Team lunch bukas 12nn sa Ayala ha");
     l.write("fri 11:30am");
@@ -2654,4 +2658,69 @@ fn a_card_waits_behind_a_long_video() {
     assert_eq!(l.said(), "Submit form | 3:50 PM");
     card.invoke_undo();
     assert_eq!(l.ui.get_mode(), Mode::Due);
+}
+
+#[test]
+fn own_shortcuts() {
+    let l = Laptop::new();
+    l.desk.use_shortcuts();
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let s = l.ui.global::<Settings>();
+    let press = |keys: &str| l.desk.heard_keys(Keys::read(keys));
+    let (open, snap) = (96.0 + 138.0 + 3.0 * 102.0 + 42.0, 96.0 + 138.0 + 3.0 * 102.0 + 78.0);
+    assert_eq!(
+        (s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()),
+        ("Ctrl + Alt + Q", "Ctrl + Alt + W")
+    );
+    press("Ctrl + Alt + Z"); // nobody asked for keys
+    assert_eq!(s.get_shortcut(), "Ctrl + Alt + Q");
+    // Keys that can't be used say why, and it goes on waiting.
+    l.click(380.0, open);
+    assert_eq!(s.get_learning(), 1);
+    for (keys, why) in [
+        ("Ctrl + C", "Hold Ctrl + Alt, too"),
+        ("Alt + F4", "That closes windows"),
+        ("Ctrl + Alt + W", "That starts a snap"),
+        ("Ctrl + Shift + S", "Used by another app"),
+        ("", "Add a key, or try others"),
+    ] {
+        press(keys);
+        assert_eq!((s.get_shortcut_note().as_str(), s.get_learning()), (why, 1));
+    }
+    press("Ctrl + Alt + Shift + T");
+    assert_eq!((s.get_shortcut().as_str(), s.get_learning()), ("Ctrl + Alt + Shift + T", 0));
+    assert_eq!((s.get_shortcut_note().as_str(), s.get_shortcut_keys().row_count()), ("", 4));
+    // Snap can have the old keys of the other one.
+    l.click(380.0, snap);
+    press("Ctrl + Alt + Q");
+    assert_eq!(s.get_snap_shortcut(), "Ctrl + Alt + Q");
+    // A second click stops waiting, and so does leaving the settings.
+    l.click(380.0, snap);
+    l.click(380.0, snap);
+    assert_eq!(s.get_learning(), 0);
+    l.click(380.0, snap);
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!((s.get_learning(), s.get_snap_shortcut().as_str()), (0, "Ctrl + Alt + Q"));
+    s.invoke_shortcut_off(2);
+    assert_eq!(s.get_snap_shortcut(), "");
+    // It's all still there after a restart.
+    l.desk.use_shortcuts();
+    assert_eq!((s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()), ("Ctrl + Alt + Shift + T", ""));
+}
+
+#[test]
+fn a_wrong_snap_goes_away() {
+    let l = Laptop::new();
+    let again = Rc::new(Cell::new(0));
+    let count = again.clone();
+    l.ui.global::<Snap>().on_again(move || count.set(count.get() + 1));
+    l.snap("Team lunch bukas 12nn");
+    l.click(332.0, 36.0); // another box
+    assert_eq!(again.get(), 1);
+    l.click(366.0, 36.0); // none at all
+    l.away();
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Nap, 0));
 }

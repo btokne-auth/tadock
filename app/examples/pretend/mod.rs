@@ -7,9 +7,9 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, WindowAdapter};
 use std::path::{Path, PathBuf};
 use std::{cell::Cell, rc::Rc, time::Duration};
-use tadock_core::Moment;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
+use tadock_core::{Keys, Moment};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
@@ -66,6 +66,9 @@ impl reminders::Computer for Pretend {
         Some(self.clipboard.into())
     }
     fn start_with_windows(&self, _on: bool) {}
+    fn shortcut(&self, _which: i32, _keys: Option<Keys>) -> bool {
+        true
+    }
     fn dark(&self) -> bool {
         self.dark
     }

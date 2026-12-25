@@ -263,6 +263,15 @@ fn main() {
     snap("settings, on a small screen, scrolled");
     ui.set_screen_h(800.0);
     snap("settings, dark");
+    let settings = ui.global::<Settings>();
+    settings.set_shortcut_note("Used by another app".into());
+    settings.set_learning(2);
+    snap("settings, new keys, dark");
+    settings.set_shortcut_note("Hold Ctrl + Alt, too".into());
+    settings.set_learning(1);
+    snap("settings, wrong keys, dark");
+    settings.set_shortcut_note("".into());
+    settings.set_learning(0);
     ui.global::<Look>().set_dark(false);
     // Every page of the tour, at the step that says the most.
     ui.invoke_open_tour();

@@ -248,6 +248,9 @@ everything is done, TaDock says "Nothing left to do, Mochi".
 | `Ctrl + Enter` | Save a snippet, or copy in Case |
 | `Esc` | Go back, or close |
 
+Does another app already use one of the first two? Click it under **Settings** >
+**Shortcuts** and press your own keys, or turn it off.
+
 Drag the cat to move it along the top of the screen. Right-click it to hide it
 for an hour, open the settings, or quit.
 
@@ -314,7 +317,6 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 * TaDock hides behind full screen videos and games. A reminder still plays its
   sound, and shows when you're back.
 * WEBP and HEIC pictures only work if Windows can open them.
-* The two shortcuts can't be changed yet.
 * It's only for Windows now. Android comes later.
 
 ## For developers

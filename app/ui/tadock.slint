@@ -218,6 +218,7 @@ export component TaDock inherits Window {
         : small && watches ? Mood.curious
         : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
 
+    changed mode => { if (Settings.learning != 0 && mode != Mode.settings) { Settings.learn(0); } }
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
 
     // Goes back to sleep shortly after the mouse leaves.

@@ -367,11 +367,20 @@ As built in D7:
 | Finished reminders | Clear, with Undo |
 
 - They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Sound, Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
-- Not built yet: Hide when I share my screen, and changing the shortcuts.
+- Not built yet: Hide when I share my screen.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
-- Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
+- **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
+
+## After v0.1.0 (asked by Pau, Dec 26)
+In this order, one patch each:
+1. **Own shortcuts, and a snap that can be taken again or removed.** Built (`d13.patch`)
+2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, and how it shows.
+3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT.
+4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again.
+5. **Dragging files out of the shelf.**
+6. **Hide TaDock while the screen is shared.**
 
 ## Before the repo goes public
 - Choose a licence for TaDock.

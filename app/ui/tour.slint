@@ -5,7 +5,7 @@ import { CatHead, CatOnLedge, CatPaws, CatTail, Mood } from "cat.slint";
 import { Box, Button, Choices, Drawings, Icon, IconButton, Line, Ring, RowText } from "parts.slint";
 import { BecomesList, Sheet } from "convert.slint";
 import { Time } from "list.slint";
-import { Tour } from "data.slint";
+import { Settings, Tour } from "data.slint";
 
 // What the scenes are made of
 
@@ -308,7 +308,7 @@ component Shortcuts inherits Stage {
         mood: open || menu ? Mood.awake : Mood.asleep;
         Shown { on: open; width: 300px; height: 56px; Field { width: parent.width - 16px; hint: "Pasa report bukas 3pm"; } }
     }
-    Shown { on: t < 9; x: (parent.width - self.width) / 2; y: 124px; width: keys.width; height: 30px; keys := Keys { x: 0px; y: 0px; names: ["Ctrl", "Alt", "Q"]; down: t < 1 ? 0 : t < 6 ? t : 0; } }
+    Shown { on: t < 9; x: (parent.width - self.width) / 2; y: 124px; width: keys.width; height: 30px; keys := Keys { x: 0px; y: 0px; names: Settings.shortcut-keys; down: t < 1 ? 0 : t < 6 ? t : 0; } }
     Shown {
         on: menu; x: 168px; y: 56px; width: 168px; height: 100px;
         Rectangle { border-radius: 12px; background: Look.popover; border-width: 1px; border-color: Look.outline; }
@@ -853,7 +853,7 @@ export component TourScreen inherits Rectangle {
         { name: "The basics", line: "Open, move and pick your cat", pages: [
             { title: "Click the cat to open", text: "It naps at the top of your screen. Click it again, or press Esc, and it goes back to sleep." },
             { title: "Drag it along the top", text: "Put your cat where it isn’t in the way. It stays there, also after a restart." },
-            { title: "Open or hide it quickly", text: "Ctrl + Alt + Q opens TaDock from any app. Right-click the cat to hide it for an hour." },
+            { title: "Open or hide it quickly", text: (Settings.shortcut == "" ? "A shortcut from Settings" : Settings.shortcut) + " opens TaDock from any app. Right-click the cat to hide it for an hour." },
             { title: "Pick your cat", text: "There are six in Settings. You can give yours a name, too." },
         ] },
         { name: "Reminders", line: "Type it the way you say it", pages: [
@@ -863,7 +863,7 @@ export component TourScreen inherits Rectangle {
             { title: "See what you finished", text: "It’s all there, by day. Copy a week of it for a report, do something again, or remove it." },
         ] },
         { name: "Snap", line: "Grab anything on your screen", pages: [
-            { title: "Drag a box around anything", text: "Press Snap, or Ctrl + Alt + W. The screen dims, and you drag a box over the part you want." },
+            { title: "Drag a box around anything", text: "Press Snap" + (Settings.snap-shortcut == "" ? "" : ", or " + Settings.snap-shortcut) + ". The screen dims, and you drag a box over the part you want." },
             { title: "TaDock reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
             { title: "Pin it, or keep it", text: "Pin leaves the picture on top of your other windows. Keep puts it on your shelf, with its text." },
         ] },

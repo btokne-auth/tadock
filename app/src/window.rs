@@ -27,8 +27,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
-use tadock_core::Moment;
 use tadock_core::store::{Opened, Store};
+use tadock_core::{Keys, Moment};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
 };
@@ -156,6 +156,10 @@ struct Notch {
     words: RefCell<Option<Receiver<Words>>>,
     /// The picture in it and where it was, in case it gets pinned.
     shot: RefCell<Option<(Arc<Shot>, POINT)>>,
+    /// The last key was for a shortcut in the settings, so its letter isn't typed anywhere.
+    deaf: Cell<bool>,
+    /// Only Ctrl, Alt, Shift or the Windows key so far.
+    alone: Cell<bool>,
     /// The pin that was just taken off, for as long as there is an Undo.
     unpinned: RefCell<Option<Rc<Pin>>>,
     /// TaDock was asked for with a shortcut, so it shows even over a full screen app.
@@ -223,6 +227,8 @@ pub fn run() {
         words: RefCell::new(None),
         shot: RefCell::new(None),
         unpinned: RefCell::new(None),
+        deaf: Cell::new(false),
+        alone: Cell::new(false),
         asked: Cell::new(false),
         full_screen: FullScreen::default(),
         away: Cell::new(None),
@@ -246,15 +252,8 @@ pub fn run() {
         let (from, to) = (EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTUREEND);
         SetWinEventHook(from, to, null_mut(), Some(mouse_held), 0, 0, how);
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
-        let keys = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
-        let settings = notch.ui.global::<Settings>();
-        if RegisterHotKey(notch.hwnd, SHORTCUT, keys, b'Q' as u32) == 0 {
-            settings.set_shortcut("Used by another app".into());
-        }
-        if RegisterHotKey(notch.hwnd, SNAP_SHORTCUT, keys, b'W' as u32) == 0 {
-            settings.set_snap_shortcut("Used by another app".into());
-        }
     }
+    notch.desk.use_shortcuts();
     // Pictures that the list doesn't know, because it was damaged.
     let lost = if opened == Opened::Fine { Vec::new() } else { shelf_pictures() };
     match opened {
@@ -369,6 +368,9 @@ impl Notch {
             PostMessageW(n.hwnd, PIN, 0, 0);
         }));
         snap.on_start(with(|n| unsafe {
+            PostMessageW(n.hwnd, START_SNAP, 0, 0);
+        }));
+        snap.on_again(with(|n| unsafe {
             PostMessageW(n.hwnd, START_SNAP, 0, 0);
         }));
         snap.on_cancel(with(|n| unsafe {
@@ -918,7 +920,35 @@ impl Notch {
                 }
             }
 
+            // New keys for a shortcut. Nothing else hears them.
+            WM_KEYDOWN | WM_SYSKEYDOWN if self.desk.is_learning() => {
+                self.deaf.set(true);
+                let code = w as u16;
+                if code == VK_ESCAPE {
+                    self.desk.stop_learning();
+                } else if is_held_key(code) {
+                    self.alone.set(true);
+                } else {
+                    self.alone.set(false);
+                    self.desk.heard_keys(Some(Keys {
+                        ctrl: held(VK_CONTROL),
+                        alt: held(VK_MENU),
+                        shift: held(VK_SHIFT),
+                        win: held(VK_LWIN) || held(VK_RWIN),
+                        code,
+                    }));
+                }
+            }
+            WM_KEYUP | WM_SYSKEYUP if self.desk.is_learning() => {
+                let none = ![VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().any(held);
+                if is_held_key(w as u16) && none && self.alone.take() {
+                    self.desk.heard_keys(None);
+                }
+            }
+            // The letter that belongs to those keys.
+            WM_CHAR if self.deaf.get() => {}
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                self.deaf.set(false);
                 let again = l & (1 << 30) != 0;
                 match w as u16 {
                     VK_ESCAPE => self.ui.invoke_escaped(),
@@ -1164,6 +1194,25 @@ pub fn mouse() -> POINT {
     let mut at = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut at) };
     at
+}
+
+/// Listens to a shortcut in every app. False if another app has it.
+pub fn listen(which: i32, keys: Option<Keys>) -> bool {
+    let id = if which == 1 { SHORTCUT } else { SNAP_SHORTCUT };
+    unsafe { UnregisterHotKey(our_window(), id) };
+    let Some(keys) = keys else { return true };
+    let mut how = MOD_NOREPEAT;
+    for (on, key) in
+        [(keys.ctrl, MOD_CONTROL), (keys.alt, MOD_ALT), (keys.shift, MOD_SHIFT), (keys.win, MOD_WIN)]
+    {
+        how |= if on { key } else { 0 };
+    }
+    unsafe { RegisterHotKey(our_window(), id, how, keys.code as u32) != 0 }
+}
+
+/// Ctrl, Alt, Shift and the Windows key, which only do something together with another key.
+fn is_held_key(code: VIRTUAL_KEY) -> bool {
+    matches!(code, VK_CONTROL | VK_MENU | VK_SHIFT | VK_LWIN | VK_RWIN)
 }
 
 fn held(code: VIRTUAL_KEY) -> bool {

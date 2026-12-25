@@ -106,7 +106,7 @@ cargo run --release --example dragging
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: changing the shortcuts, and the small bounce when something is due
+- **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the small bounce when something is due
 - **Done:** the changes after Pau's tests on Dec 24 (`d7b.patch`): a pin can be resized from every side and corner, the text in letter case stays until it's cleared, only Copy copies it, and Unpin leaves the keyboard with the app in use. All work on Pau's laptop
 - **Done:** D8, converting documents: MD to PDF, PDF to TXT, PDF pages as pictures, and the PDF button for a real Word and a real Excel file all work on Pau's laptop
 - **Done:** D9, converting images, the shelf, and Keep. All of it works on Pau's laptop, also dragging a file from a folder and text from Opera, Keep on a snap, and the Recycle Bin
@@ -117,8 +117,10 @@ cargo run --release --example dragging
   - Keep in Case, a snap that keeps its text, and text on the shelf that can be changed or saved as TXT
   - A lighter outline around fields, settings in groups, a smaller badge, and another sample every time
   - Days and times that don't exist are never saved, and small typing mistakes in the names of days and months don't matter
-- **Built, waits for Pau's test:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
-- **In progress:** D10. Still to do: the test of `d12.patch`, and the release `v0.1.0`
+- **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
+- **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
+- **Built, waits for Pau's test:** own shortcuts, and a snap that can be taken again or removed (`d13.patch`)
+- **Next:** what Pau asked for on Dec 26, in this order: see "After v0.1.0" in `docs/scope.md`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

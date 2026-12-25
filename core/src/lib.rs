@@ -4,6 +4,7 @@ pub mod case;
 pub mod clock;
 pub mod convert;
 pub mod files;
+pub mod keys;
 pub mod reading;
 pub mod repeat;
 pub mod resize;
@@ -12,6 +13,7 @@ pub mod snap;
 pub mod store;
 
 pub use clock::{Day, Moment};
+pub use keys::Keys;
 pub use reading::{Heard, read};
 pub use repeat::Repeat;
 pub use store::{Finished, Reminder, Store};
