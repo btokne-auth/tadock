@@ -1080,6 +1080,7 @@ fn dropping_links_and_text() {
     l.click_row(0, 272.0);
     assert_eq!((l.ui.get_mode(), s.get_text_file()), (Mode::Text, false));
     assert_eq!(s.get_text(), "Good day!\n\nHere are the notes\nfrom the meeting.");
+    assert_eq!(s.get_text_name(), "", "or its first words would show twice");
     s.invoke_close_text();
     l.wait(400);
     l.click_row(1, 272.0);
@@ -1091,6 +1092,19 @@ fn dropping_links_and_text() {
     assert_eq!(l.shelf()[1], "Team call | Renamed | Undo");
     l.click_row(1, 100.0);
     assert_eq!(*l.copied.borrow(), "https://www.example.com/team/call/");
+    l.wait(900);
+    // The text gets a name of its own. That one shows, and a snippet gets it too.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 227.0);
+    l.write("For the team");
+    l.press(Key::Return.into());
+    l.click_row(0, 272.0);
+    assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "For the team"));
+    s.invoke_to_snippets();
+    l.wait(400);
+    assert_eq!(l.ui.global::<Snippets>().get_name(), "For the team");
 }
 
 #[test]

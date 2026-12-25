@@ -132,6 +132,11 @@ fn has_words(on: &Shelved) -> bool {
     on.what == What::File && KINDS.contains(&ending.as_str())
 }
 
+/// Its name. Empty for a text that is only called the way it starts.
+fn own_name(on: &Shelved) -> &str {
+    if on.what == What::Text && on.name == in_short(&on.value) { "" } else { &on.name }
+}
+
 /// The name that shows. Everyone knows that a screenshot is a picture, so that one has no ending.
 fn shown(what: What, path: &Path) -> String {
     if what == What::Picture { parts(path).0 } else { name(path) }
@@ -510,7 +515,7 @@ impl Shelf {
         let Some(text) = self.words(&on) else { return };
         let ui = self.ui();
         let screen = Screen::get(&ui);
-        screen.set_text_name(on.name.as_str().into());
+        screen.set_text_name(own_name(&on).into());
         screen.set_text(text.as_str().into());
         screen.set_text_file(on.what == What::File);
         screen.set_text_copied(false);
@@ -523,8 +528,7 @@ impl Shelf {
         let ui = self.ui();
         let name = match self.open.borrow().as_ref() {
             Some(on) if on.what == What::File => parts(Path::new(&on.value)).0,
-            // The name of a text is only how it starts.
-            _ => String::new(),
+            on => on.map(own_name).unwrap_or_default().into(),
         };
         (name, Screen::get(&ui).get_text().into())
     }

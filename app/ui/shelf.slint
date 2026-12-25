@@ -113,20 +113,22 @@ export component ShelfScreen inherits Rectangle {
 // A text from the shelf: read it, copy it, or keep it as a snippet.
 export component TextScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
-    out property <length> full-h: 114px + text.full-h;
+    // A text without a name of its own doesn't show its first words twice.
+    property <length> top: Shelf.text-name == "" ? 0px : 42px;
+    out property <length> full-h: 72px + top + text.full-h;
     out property <bool> on-text: text.has-hover;
     public function start() { text.to-top(); }
     Box {
-        x: 12px; y: 12px; width: parent.width - 24px; height: 42px + text.full-h;
+        x: 12px; y: 12px; width: parent.width - 24px; height: top + text.full-h;
         radius: 14px;
-        FileName { x: 14px; y: 1px; width: parent.width - 28px; height: 41px; text: Shelf.text-name; whole: Shelf.text-file; size: 17px; weight: 600; }
-        Line { x: 14px; y: 41px; width: parent.width - 28px; }
+        if top > 0px: FileName { x: 14px; y: 1px; width: parent.width - 28px; height: 41px; text: Shelf.text-name; whole: Shelf.text-file; size: 17px; weight: 600; }
+        if top > 0px: Line { x: 14px; y: 41px; width: parent.width - 28px; }
         text := Note {
-            x: 0px; y: 42px; width: parent.width; height: self.full-h;
-            label: Shelf.text-name;
+            x: 0px; y: top; width: parent.width; height: self.full-h;
+            label: top > 0px ? Shelf.text-name : "Text";
             read-only: true;
             least: 3;
-            most: max(3, min(12, floor((room - 134px) / self.line)));
+            most: max(3, min(12, floor((room - 92px - top) / self.line)));
             text: Shelf.text;
         }
     }

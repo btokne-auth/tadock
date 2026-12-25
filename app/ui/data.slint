@@ -216,7 +216,7 @@ export global Shelf {
     callback add();
 
     // The screen with a text that is on the shelf.
-    in property <string> text-name;
+    in property <string> text-name; // empty if it has no name of its own
     in property <string> text;
     in property <bool> text-file; // it's a file, so it can also open in its own app
     in property <bool> text-copied;
