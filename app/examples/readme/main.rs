@@ -11,6 +11,8 @@ mod convert;
 #[path = "../../src/drawer.rs"]
 mod drawer;
 mod film;
+#[path = "../../src/history.rs"]
+mod history;
 #[path = "../pretend/mod.rs"]
 mod pretend;
 #[path = "../../src/reminders.rs"]
@@ -34,7 +36,7 @@ use film::Film;
 use pretend::{Paper, made, pass, words};
 use shelf::Load;
 use slint::platform::Key;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 use stage::{Place, Says};
 use tadock_core::Moment;
 
@@ -95,6 +97,24 @@ impl Film {
         self.go(self.on_panel(66.0 + 127.0 * zone as f32, 118.0), 440);
         self.roll(480);
         self.let_go();
+    }
+
+    /// Finishes the reminder that was just typed.
+    fn tick(&self, line: &str) {
+        let list = self.ui.global::<Reminders>();
+        let first = line.split(' ').next().unwrap_or_default().to_lowercase();
+        let is_it = |item: &Item| item.name.to_lowercase().starts_with(&first) && !item.done;
+        let item = list.get_items().iter().find(is_it).expect("it was just added");
+        list.invoke_tick(item.id);
+    }
+
+    /// Puts a snap with these lines on the shelf.
+    fn keep_snap(&self, lines: &[&str]) {
+        self.desk.snap(&words(lines));
+        self.ui.global::<Snap>().invoke_keep();
+        pass(700);
+        self.ui.invoke_card_over();
+        pass(1000);
     }
 
     /// The mouse goes back to where it started, and she goes back to sleep.
@@ -282,7 +302,7 @@ fn case(dark: bool) {
     film.open(Some(3));
     film.roll(400);
     let cases = film.ui.get_canvas_h() - 56.0 - 67.0 - 28.0;
-    film.go(film.on_panel(48.0 + 77.0 * 2.0, cases), 480);
+    film.go(film.on_panel(172.0, cases), 480);
     film.roll(160);
     film.click();
     film.roll(720);
@@ -357,6 +377,30 @@ fn time(dark: bool) {
     film.still("time");
 }
 
+/// Everything that was finished, by day.
+fn finished(dark: bool) {
+    let film = alone(480.0, dark);
+    let steps = [
+        ("2026-12-21 15:00", "reply to HR 3:30pm"),
+        ("2026-12-23 09:05", "book the meeting room 10am"),
+        ("2026-12-23 16:30", "team update 5pm"),
+        ("2026-12-24 10:20", "send the invoice 11am"),
+        ("2026-12-24 13:05", "call the supplier 2pm"),
+        ("2026-12-24 14:15", "submit form 3pm"),
+    ];
+    for (when, line) in steps {
+        film.time.set(when.parse::<Moment>().unwrap());
+        film.ui.invoke_open_list();
+        film.write(line);
+        film.key(Key::Return.into());
+        film.tick(line);
+        pass(6000);
+    }
+    film.ui.global::<History>().invoke_begin();
+    film.ui.invoke_open_history();
+    film.still("finished");
+}
+
 fn due(dark: bool) {
     let film = alone(240.0, dark);
     film.done_with(1);
@@ -393,7 +437,7 @@ fn gif(dark: bool) {
     film.still("gif");
 }
 
-/// A link, a sheet and a document on the shelf, with the mouse on one of them.
+/// A link, a sheet and a snap on the shelf, with the mouse on one of them.
 fn things(dark: bool) {
     let film = alone(340.0, dark);
     film.ui.invoke_fold();
@@ -402,36 +446,41 @@ fn things(dark: bool) {
     film.desk.over(&link);
     film.desk.dropped(&link, 320.0, 50.0);
     pass(6000);
-    for (day, file) in [("2026-12-22 09:30", "Budget.xlsx"), ("2026-12-24 14:15", "Report.docx")] {
-        film.ui.invoke_fold();
-        pass(1000);
-        film.time.set(day.parse::<Moment>().unwrap());
-        film.desk.files_added(&[file.into()]);
-    }
+    film.time.set("2026-12-22 09:30".parse::<Moment>().unwrap());
+    film.keep_snap(&["Floor plan", "Rooms 201 to 210"]);
+    film.time.set("2026-12-24 14:15".parse::<Moment>().unwrap());
+    film.desk.files_added(&["Report.docx".into()]);
     pass(4000);
     film.draw();
-    film.mouse_is_at(film.on_panel(150.0, 0.0).0, 48.0 + 62.0 + 60.0);
+    film.mouse_is_at(film.on_panel(90.0, 0.0).0, 48.0 + 62.0 + 64.0);
     film.still("things");
 }
 
+/// The text of a snap that was kept.
 fn text(dark: bool) {
     let film = alone(340.0, dark);
     film.ui.invoke_fold();
     pass(1000);
-    film.desk.files_added(&["Site visit.txt".into()]);
-    pass(1500);
+    film.keep_snap(&[
+        "Team lunch bukas 12nn sa Ayala, 2nd floor.",
+        "Bring your ID, the guard asks for it.",
+        "See you all there!",
+    ]);
+    film.ui.global::<Shelf>().invoke_begin();
     film.ui.global::<Shelf>().invoke_open(1);
     film.still("text");
 }
 
 fn guide(dark: bool) {
-    let film = alone(510.0, dark);
+    let film = alone(440.0, dark);
     film.ui.invoke_open_tour();
     film.still("guide");
 }
 
 fn settings(dark: bool) {
-    let film = alone(510.0, dark);
+    let film = alone(640.0, dark);
+    // Something was finished before, so there's something to clear.
+    film.tick("submit the form");
     film.ui.set_mode(Mode::Settings);
     film.still("settings");
 }
@@ -440,7 +489,7 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     std::fs::create_dir_all("docs/pictures").unwrap();
     let only = std::env::args().nth(1);
-    let all: [(&str, Scene); 18] = [
+    let all: [(&str, Scene); 19] = [
         ("snap", snap),
         ("pin", pin),
         ("remind", remind),
@@ -450,6 +499,7 @@ fn main() {
         ("shelf", shelf),
         ("list", list),
         ("time", time),
+        ("finished", finished),
         ("due", due),
         ("missed", missed),
         ("kinds", kinds),

@@ -19,6 +19,8 @@ mod drop;
 #[cfg(windows)]
 mod full_screen;
 #[cfg(windows)]
+mod history;
+#[cfg(windows)]
 mod office;
 #[cfg(windows)]
 mod pages;

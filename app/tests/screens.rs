@@ -8,6 +8,8 @@ slint::include_modules!();
 mod convert;
 #[path = "../src/drawer.rs"]
 mod drawer;
+#[path = "../src/history.rs"]
+mod history;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
@@ -117,6 +119,9 @@ impl reminders::Computer for Pretend {
     fn there(&self, path: &Path) -> bool {
         !path.to_string_lossy().contains("lost")
     }
+    fn is_folder(&self, path: &Path) -> bool {
+        path.extension().is_none()
+    }
     fn size(&self, _path: &Path) -> u64 {
         300 << 20
     }
@@ -136,6 +141,10 @@ impl reminders::Computer for Pretend {
             "empty" => Ok(" \n".into()),
             name => Ok(format!("What is in {name}\nand its second line\n")),
         }
+    }
+    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf> {
+        self.asked.borrow_mut().push(format!("save {name}.txt: {text}"));
+        Some(Path::new("/downloads").join(format!("{name}.txt")))
     }
     fn clean_up(&self, except: &[PathBuf]) {
         self.pictures.borrow_mut().retain(|picture| except.contains(picture));
@@ -263,6 +272,18 @@ impl Laptop {
         format!("{} | {}", r.get_pill_name(), r.get_pill_time())
     }
 
+    /// The Escape key goes to the window first, not to Slint.
+    fn desk_escape(&self) {
+        self.ui.invoke_escaped();
+        self.wait(400);
+    }
+
+    /// The text of the snap that is on the card.
+    fn desk_text(&self) -> String {
+        self.ui.global::<Snap>().invoke_copy();
+        self.copied.take()
+    }
+
     fn said(&self) -> String {
         let card = self.ui.global::<Card>();
         format!("{} | {}", card.get_said_name(), card.get_said())
@@ -313,6 +334,20 @@ impl Laptop {
     fn shelf(&self) -> Vec<String> {
         let row = |row: Shelved| format!("{} | {} | {}", row.name, row.line, row.button);
         self.ui.global::<Shelf>().get_rows().iter().map(row).collect()
+    }
+
+    /// The rows of the finished ones that show, with what they say. The lit one has a star.
+    fn finished(&self) -> Vec<String> {
+        let row = |row: Past| {
+            let lit = if row.picked { "*" } else { "" };
+            format!("{lit}{} | {} | {}", row.name, row.line, row.button)
+        };
+        self.ui.global::<History>().get_rows().iter().map(row).collect()
+    }
+
+    /// The four choices in Case.
+    fn pick_case(&self, i: usize) {
+        self.click([44.0, 104.0, 172.0, 236.0][i], self.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
     }
 
     /// The green button on the Convert screen.
@@ -1002,7 +1037,8 @@ fn keeping_a_snap() {
     let l = Laptop::new();
     l.snap("Team lunch bukas 12nn sa Ayala");
     l.click(115.0, 92.0); // Keep
-    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch sa Ayala | On your shelf"));
+    let said = "Team lunch sa Ayala | Kept with its text";
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, said));
     assert_eq!(l.pictures.borrow().len(), 1);
     // Undo: the card is back, and the picture is gone.
     l.ui.global::<Card>().invoke_undo();
@@ -1022,6 +1058,7 @@ fn keeping_a_snap() {
     // Kept ones are never removed by TaDock. When they take a lot of room, it says so.
     l.snap("");
     l.click(160.0, 92.0);
+    assert_eq!(l.said(), "Screenshot | On your shelf");
     l.away();
     l.wait(6000);
     l.ui.invoke_open();
@@ -1036,6 +1073,463 @@ fn keeping_a_snap() {
     assert_eq!(l.pictures.borrow().len(), 2);
     l.ui.invoke_fold();
     assert_eq!(*l.pictures.borrow(), [Path::new("/tadock/shelf/Screenshot.png")]);
+}
+
+#[test]
+fn a_snap_keeps_its_text() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+    };
+    l.snap("Team lunch bukas 12nn\nsa Ayala, 2nd floor");
+    let text = l.desk_text();
+    l.click(115.0, 92.0); // Keep
+    l.ui.invoke_card_over();
+    open();
+    assert_eq!(s.get_rows().row_data(0).unwrap().what, Kept::Picture);
+    // It's also found by a word that is only in the picture.
+    l.write("2nd floor");
+    assert_eq!((s.get_found(), l.shelf().len()), (1, 1));
+    l.press(Key::Escape.into());
+    // A click copies the picture. "Copy text" copies the text in it.
+    l.click_row(0, 215.0);
+    assert_eq!((l.copied.borrow().as_str(), l.shelf()[0].contains("Text copied")), (text.as_str(), true));
+    l.wait(900);
+    assert!(l.ui.get_small());
+    // Open shows the text. A mistake of the reader can be corrected.
+    open();
+    l.click_row(0, 280.0);
+    assert_eq!((l.ui.get_mode(), s.get_text_of()), (Mode::Text, Kept::Picture));
+    assert_eq!(s.get_text(), text);
+    l.write(" po");
+    l.click(370.0, 24.0); // Open picture
+    assert_eq!(asked(&l), "open /tadock/shelf/Team lunch sa Ayala, 2nd floor.png");
+    assert!(l.ui.get_small());
+    open();
+    assert!(l.shelf()[0].ends_with("Text changed | Undo"), "{:?}", l.shelf());
+    l.click_row(0, 385.0);
+    l.click_row(0, 280.0);
+    assert_eq!(s.get_text(), text);
+    // A file of its own, in Downloads.
+    l.click(130.0, s_bottom(&l));
+    assert_eq!(asked(&l), format!("save Team lunch sa Ayala, 2nd floor.txt: {text}"));
+    let made = l.ui.global::<Convert>();
+    assert_eq!((l.ui.get_mode(), made.get_where().as_str()), (Mode::Made, "In your Downloads"));
+    assert_eq!(made.get_made_ending(), ".txt");
+}
+
+/// The middle of the buttons below a text from the shelf.
+fn s_bottom(l: &Laptop) -> f32 {
+    l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0
+}
+
+#[test]
+fn keeping_the_text_in_case() {
+    let l = Laptop::new();
+    let (c, s) = (l.ui.global::<LetterCase>(), l.ui.global::<Shelf>());
+    let bottom = || l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0;
+    let shelf = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+    };
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(3);
+    // Nothing to keep yet.
+    l.click(300.0, bottom());
+    assert_eq!(l.ui.get_mode(), Mode::Case);
+    l.write("good morning po, send ko na lang mamaya");
+    l.pick_case(2);
+    l.click(300.0, bottom());
+    let kept = "Good morning po, send ko na lang mamaya";
+    assert_eq!((l.ui.get_mode(), l.said()), (Mode::Said, format!("{kept} | On your shelf")));
+    // Undo goes back to Case, and the text is still there.
+    l.ui.global::<Card>().invoke_undo();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), c.get_text().as_str()), (Mode::Case, kept));
+    l.click(300.0, bottom());
+    l.ui.invoke_card_over();
+    shelf();
+    assert_eq!(l.shelf(), [format!("{kept} | 7 days left | Keep")]);
+    // It opens, ready to type. The change is saved on the way back, and its name goes with it.
+    l.click_row(0, 280.0);
+    assert_eq!((l.ui.get_mode(), s.get_text_of(), s.get_text_name().as_str()), (Mode::Text, Kept::Text, ""));
+    l.write("!");
+    l.press(Key::Escape.into());
+    l.desk_escape();
+    assert_eq!(l.shelf(), [format!("{kept}! | Text changed | Undo")]);
+    l.click_row(0, 385.0);
+    assert_eq!(l.shelf(), [format!("{kept} | 7 days left | Keep")]);
+    // Closed in the middle of typing: that's saved too.
+    l.click_row(0, 280.0);
+    l.write(" 3pm");
+    l.ui.invoke_fold();
+    l.wait(400);
+    shelf();
+    assert!(l.shelf()[0].starts_with(&format!("{kept} 3pm | Text changed")));
+    // With nothing in it, the old text stays, and there's nothing to copy.
+    l.click_row(0, 280.0);
+    s.set_text("  \n".into());
+    l.wait(32);
+    l.click(370.0, s_bottom(&l));
+    assert!(!s.get_text_copied() && l.ui.get_mode() == Mode::Text);
+    l.click(40.0, s_bottom(&l));
+    assert!(l.shelf()[0].starts_with(&format!("{kept} 3pm | ")));
+    // A name of its own stays, whatever the text becomes. The snippet gets both, with the change.
+    l.wait(121_000);
+    l.point(100.0, 82.0);
+    s.invoke_start_rename(s.get_rows().row_data(0).unwrap().id);
+    l.wait(32);
+    s.set_new_name("Greeting".into());
+    s.invoke_rename(s.get_rows().row_data(0).unwrap().id);
+    l.click_row(0, 280.0);
+    assert_eq!(s.get_text_name(), "Greeting");
+    l.write("!!");
+    l.click(230.0, s_bottom(&l));
+    let snippets = l.ui.global::<Snippets>();
+    assert_eq!((l.ui.get_mode(), snippets.get_name().as_str()), (Mode::Snippet, "Greeting"));
+    assert_eq!(snippets.get_text(), format!("{kept} 3pm!!"));
+    snippets.invoke_back();
+    shelf();
+    assert_eq!(l.shelf(), ["Greeting | Text changed | Undo"]);
+}
+
+#[test]
+fn what_was_finished() {
+    let l = Laptop::new();
+    let (r, h) = (l.ui.global::<Reminders>(), l.ui.global::<History>());
+    let row = |i: u32| 82.0 + 40.0 * i as f32;
+    // Nothing was ever finished, so there's no line for it.
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!(r.get_finished(), "");
+    for (day, done) in [
+        ("2026-12-10 09:00", ["old thing 9:30am", ""]),
+        ("2026-12-23 09:00", ["team update 9:30am", "book the meeting room 10am"]),
+        ("2026-12-24 14:15", ["send the invoice 3pm", "call the supplier 2:20pm"]),
+    ] {
+        l.now.set(day.parse().unwrap());
+        for line in done.into_iter().filter(|line| !line.is_empty()) {
+            l.add(line);
+            r.invoke_tick(r.get_items().row_data(0).unwrap().id);
+            l.wait(6000);
+        }
+    }
+    assert_eq!(
+        (r.get_finished().as_str(), l.pill().as_str()),
+        ("2 done today", "Nothing left to do | 2 done today")
+    );
+    // The line opens them.
+    l.click(360.0, 62.0 + 28.0);
+    assert_eq!(l.ui.get_mode(), Mode::History);
+    l.away();
+    let all = [
+        "Today | 2 done | Copy",
+        "Call the supplier | 2:15 PM | Put back",
+        "Send the invoice | 2:15 PM | Put back",
+        "Yesterday | 2 done | Copy",
+        "Book the meeting room | 9:00 AM | Do again",
+        "Team update | 9:00 AM | Do again",
+    ];
+    assert_eq!(l.finished(), all);
+    assert_eq!(
+        (h.get_all(), h.get_hint().as_str(), h.get_button().as_str()),
+        (8, "Find in 5 done", "Copy week")
+    );
+    // The down key scrolls to the rest.
+    for _ in 0..8 {
+        l.press(Key::DownArrow.into());
+    }
+    assert_eq!(l.finished()[4..], ["Thu, Dec 10 | 1 done | Copy", "*Old thing | 9:00 AM | Do again"]);
+
+    // Remove, with Undo.
+    h.invoke_begin();
+    l.point(100.0, row(5));
+    l.click(390.0, row(5));
+    l.away();
+    assert_eq!(l.finished()[3], "Yesterday | 1 done | Copy");
+    assert_eq!(l.finished()[5], "Team update | Removed | Do again");
+    assert_eq!(h.get_hint(), "Find in 4 done");
+    l.click(384.0, row(5));
+    l.away();
+    assert_eq!(l.finished(), all);
+    l.point(100.0, row(5));
+    l.click(390.0, row(5));
+    l.wait(5100);
+    assert_eq!((h.get_all(), h.get_hint().as_str()), (7, "Find in 4 done"));
+
+    // Copying the week, one day, and only what was found.
+    l.click(370.0, 32.0);
+    let week = "Thu, Dec 24\n- Send the invoice\n- Call the supplier\n\nWed, Dec 23\n- Book the meeting room";
+    assert_eq!((l.copied.borrow().as_str(), h.get_copied()), (week, true));
+    l.wait(900);
+    assert!(l.ui.get_small());
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.click(360.0, 62.0 + 28.0);
+    };
+    open();
+    l.click(390.0, row(3));
+    assert_eq!(l.copied.borrow().as_str(), "Wed, Dec 23\n- Book the meeting room");
+    assert_eq!(l.finished()[3], "*Yesterday | Copied | Copy");
+    l.wait(900);
+    open();
+    l.write("invoice");
+    assert_eq!((l.finished().len(), h.get_button().as_str()), (2, "Copy these"));
+    // Enter right after a search does nothing by surprise.
+    l.away();
+    l.press(Key::Return.into());
+    assert_eq!(l.ui.get_mode(), Mode::History);
+    l.click(370.0, 32.0);
+    assert_eq!(l.copied.borrow().as_str(), "Thu, Dec 24\n- Send the invoice");
+    l.wait(900);
+    open();
+    l.write("zzz");
+    assert_eq!((l.finished().len(), h.get_none().as_str()), (0, "Nothing done called “zzz”"));
+    l.copied.replace("before".into());
+    l.click(370.0, 32.0);
+    assert_eq!(l.copied.borrow().as_str(), "before");
+    l.desk_escape();
+    assert_eq!((h.get_find().as_str(), l.finished().len()), ("", 6));
+
+    // Do it again: tomorrow at the same time, unless another one is picked. The old one stays.
+    l.point(100.0, row(4));
+    l.click(325.0, row(4));
+    let p = l.ui.global::<Picker>();
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+    assert_eq!(
+        (p.get_name().as_str(), p.get_when().as_str()),
+        ("Book the meeting room", "Tomorrow, 10:00 AM")
+    );
+    l.desk_escape();
+    assert_eq!(l.ui.get_mode(), Mode::History);
+    l.click(100.0, row(4)); // a click on the name does the same
+    l.press(Key::Return.into());
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Open, vec!["Book the meeting room".into()]));
+    assert_eq!(h.get_all(), 7);
+
+    // Put back: ticked too early, and its time is still ahead.
+    l.click(200.0, 62.0 + 56.0 + 18.0);
+    assert_eq!(l.ui.get_mode(), Mode::History);
+    l.click(20.0, row(1)); // the tick
+    assert_eq!((l.ui.get_mode(), l.names()[0].as_str()), (Mode::Open, "Call the supplier"));
+    assert_eq!(r.get_finished(), "1 done today");
+    // The back arrow.
+    r.invoke_tick(r.get_items().row_data(0).unwrap().id);
+    l.wait(6000);
+    l.click(200.0, 62.0 + 56.0 + 18.0);
+    l.click(30.0, 32.0);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+
+    // Later there's nothing from today, but it still says where to find them.
+    l.clock("2026-12-27 09:00");
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!(r.get_finished(), "3 done this week");
+    l.clock("2027-01-20 09:00");
+    assert_eq!(r.get_finished(), "What you finished");
+    l.ui.invoke_fold();
+    l.wait(400);
+    assert!(!l.pill().contains("What you finished"), "{}", l.pill());
+
+    // Settings can clear all of it, with Undo.
+    let s = l.ui.global::<Settings>();
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let clear = || l.click(380.0, 96.0 + 102.0 + 78.0);
+    assert_eq!(s.get_finished(), 4);
+    clear();
+    assert!(s.get_cleared() && s.get_finished() == 0);
+    clear();
+    assert!(!s.get_cleared() && s.get_finished() == 4);
+    clear();
+    l.wait(5100);
+    assert!(!s.get_cleared() && s.get_finished() == 0);
+    clear(); // there's nothing left, so this does nothing
+    assert!(!s.get_cleared());
+}
+
+/// Whatever people type, it says what's wrong, and nothing gets lost or saved by accident.
+#[test]
+fn wrong_input() {
+    let l = Laptop::new();
+    let (r, p) = (l.ui.global::<Reminders>(), l.ui.global::<Picker>());
+    l.ui.invoke_open();
+    l.wait(400);
+    // Nothing, or only spaces.
+    l.press(Key::Return.into());
+    l.add("   ");
+    assert!(l.names().is_empty() && !r.get_nudge());
+    r.set_typed("".into());
+    // Days and times that don't exist. Enter doesn't save them.
+    for (typed, says) in [
+        ("report feb 30 3pm", "There’s no Feb 30"),
+        ("report every 32nd 9am", "There’s no 32nd"),
+        ("report 25:00", "There’s no 25:00"),
+        ("report 3:75pm", "There’s no 3:75pm"),
+        ("report today 9am", "9 AM has passed"),
+    ] {
+        r.set_typed("".into());
+        l.add(typed);
+        assert_eq!((r.get_heard(), r.get_chip().as_str()), (Heard::Wrong, says), "{typed}");
+        assert!(l.names().is_empty() && r.get_nudge(), "{typed} was saved");
+    }
+    // The calendar is still there, and only the wrong part is gone.
+    r.set_typed("".into());
+    l.write("report feb 30 3pm");
+    r.invoke_pick();
+    l.wait(400);
+    assert_eq!((p.get_name().as_str(), p.get_when().as_str()), ("Report", "Tomorrow, 3:00 PM"));
+    // The same in the big line there.
+    for (typed, says) in [
+        ("jun 31", "There’s no Jun 31"),
+        ("24:00", "There’s no 24:00"),
+        ("sometime", "Try fri 4:30pm"),
+        ("", "Type a day or time"),
+        ("today 9am", "9 AM has passed"),
+    ] {
+        p.set_when(typed.into());
+        p.invoke_type(typed.into());
+        assert_eq!((p.get_bad(), p.get_hint().as_str()), (true, says), "{typed}");
+        l.press(Key::Return.into());
+        assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Edit, 0), "{typed} was saved");
+    }
+    // Without a name it stays the old one, or "Reminder" for a new one.
+    p.set_when("fri 4pm".into());
+    p.invoke_type("fri 4pm".into());
+    p.set_name("   ".into());
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.names(), ["Report"]);
+    // A whole message that was pasted. Its start is the name, and all of it is in the note.
+    let long = "Hi team, please don't forget to submit the signed copies of the year-end report and \
+                its attachments to Ana bukas 3pm, because the auditors come at 4. Thank you!";
+    r.set_typed("".into());
+    l.add(long);
+    assert_eq!(l.names().len(), 2);
+    let new = r.get_items().row_data(0).unwrap();
+    assert!(new.noted && new.name.ends_with('…') && new.name.chars().count() <= 81, "{}", new.name);
+    r.invoke_change(new.id, true);
+    l.wait(400);
+    assert_eq!(p.get_note(), long);
+    l.ui.invoke_open_list();
+    l.wait(400);
+
+    // A snippet needs a text.
+    let s = l.ui.global::<Snippets>();
+    s.invoke_add();
+    s.set_name("Empty".into());
+    s.set_text(" \n ".into());
+    s.invoke_save();
+    assert_eq!((l.ui.get_mode(), l.snippets().len()), (Mode::Snippet, 0));
+    s.set_text("".into());
+    s.invoke_back();
+    // Case does nothing with only spaces.
+    let c = l.ui.global::<LetterCase>();
+    c.set_text("   ".into());
+    l.ui.invoke_open_case();
+    l.wait(400);
+    l.copied.replace("before".into());
+    c.invoke_pick(0);
+    c.invoke_copy();
+    c.invoke_keep();
+    assert_eq!((l.ui.get_mode(), c.get_picked(), l.copied.borrow().as_str()), (Mode::Case, -1, "before"));
+
+    // Names for files.
+    let shelf = l.ui.global::<Shelf>();
+    l.ui.invoke_fold();
+    l.wait(400);
+    l.desk.files_added(&home(&["Report.pdf"]));
+    l.wait(400);
+    let id = shelf.get_rows().row_data(0).unwrap().id;
+    for (typed, says) in [
+        ("  ", "It needs a name"),
+        ("???", "Windows can’t use that name"),
+        ("con", "Windows can’t use that name"),
+        ("taken", "There’s already a file with that name."),
+    ] {
+        shelf.invoke_start_rename(id);
+        shelf.set_new_name(typed.into());
+        shelf.invoke_rename(id);
+        assert_eq!(l.shelf(), [format!("Report.pdf | {says} | Keep")]);
+    }
+    l.desk.files_chosen(&home(&["Report.docx"]));
+    l.ui.global::<Convert>().invoke_start();
+    l.desk.converted(1, made("/home/Report.pdf"));
+    l.wait(1000);
+    let card = l.ui.global::<Convert>();
+    for (typed, says) in [("", "It needs a name"), ("NUL", "Windows can’t use that name")] {
+        card.set_renaming(true);
+        card.set_new_name(typed.into());
+        card.invoke_rename();
+        assert_eq!((card.get_made().as_str(), card.get_where().as_str()), ("Report", says));
+    }
+    l.wait(4100);
+    assert_eq!(card.get_where(), "Next to the original");
+}
+
+#[test]
+fn another_sample_every_time() {
+    let l = Laptop::new();
+    let r = l.ui.global::<Reminders>();
+    let mut seen = Vec::new();
+    for _ in reminders::SAMPLES {
+        l.ui.invoke_open();
+        l.wait(400);
+        let sample = r.get_sample().to_string();
+        // Someone who types exactly that gets a reminder, whatever day and time it is.
+        for now in [
+            "2026-12-24 14:15",
+            "2026-12-25 12:00",
+            "2026-12-25 23:59",
+            "2027-02-28 08:00",
+            "2028-02-29 17:30",
+        ] {
+            let heard = tadock_core::read(&sample, now.parse().unwrap());
+            assert!(heard.when().is_some() && heard.passed.is_none(), "{sample} at {now}");
+            assert!(heard.name.len() > 3, "{sample} has no name");
+        }
+        assert!(sample.chars().count() <= 32, "{sample} is too long for the field");
+        assert!(!seen.contains(&sample), "{sample} came twice");
+        seen.push(sample);
+        l.ui.invoke_fold();
+        l.wait(400);
+    }
+    l.ui.invoke_open();
+    assert_eq!(r.get_sample(), seen[0]);
+}
+
+#[test]
+fn settings_on_a_small_screen() {
+    let l = Laptop::new();
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
+    assert_eq!(height(), 544.0);
+    // 1366 x 768 at 125% still shows all of them.
+    l.ui.set_screen_h(614.0);
+    l.wait(400);
+    assert_eq!(height(), 544.0);
+    // At 200% on a normal screen they scroll, one whole group at a time.
+    l.ui.set_screen_h(540.0);
+    l.wait(400);
+    assert_eq!(height(), 442.0);
+    let s = l.ui.global::<Settings>();
+    let first_switch = |y: f32| {
+        let before = (s.get_start(), s.get_sound());
+        l.click(390.0, y);
+        (s.get_start() != before.0, s.get_sound() != before.1)
+    };
+    assert_eq!(first_switch(96.0 + 42.0), (true, false));
+    let position = l.point(200.0, 200.0);
+    l.view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -120.0 });
+    l.wait(100);
+    assert_eq!(first_switch(96.0 + 42.0), (false, true));
 }
 
 #[test]
@@ -1078,7 +1572,7 @@ fn dropping_links_and_text() {
     // only a label.
     let s = l.ui.global::<Shelf>();
     l.click_row(0, 272.0);
-    assert_eq!((l.ui.get_mode(), s.get_text_file()), (Mode::Text, false));
+    assert_eq!((l.ui.get_mode(), s.get_text_of()), (Mode::Text, Kept::Text));
     assert_eq!(s.get_text(), "Good day!\n\nHere are the notes\nfrom the meeting.");
     assert_eq!(s.get_text_name(), "", "or its first words would show twice");
     s.invoke_close_text();
@@ -1347,7 +1841,7 @@ fn letter_case() {
     let c = l.ui.global::<LetterCase>();
     let shows = || (c.get_text().to_string(), c.get_picked());
     let bottom = || l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0;
-    let pick = |i: usize| l.click(48.0 + 77.0 * i as f32, bottom());
+    let pick = |i: usize| l.pick_case(i);
     let open = || {
         l.ui.invoke_open();
         l.wait(400);
@@ -1456,7 +1950,7 @@ fn how_to_use() {
     {
         l.ui.invoke_open_tour();
         tour.set_topic(topic);
-        tour.set_page([2, 2, 2, 3, 1, 0, 3][topic as usize]);
+        tour.set_page([2, 3, 2, 3, 1, 1, 3][topic as usize]);
         l.wait(400);
         l.click(130.0, 332.0);
         assert_eq!(l.ui.get_mode(), mode);
@@ -1479,11 +1973,9 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 52.0 + 300.0);
+    l.click(390.0, 378.0);
     assert!(settings.get_case_copies());
-    let pick = |i: usize| {
-        l.click(48.0 + 77.0 * i as f32, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 28.0);
-    };
+    let pick = |i: usize| l.pick_case(i);
     let open = || {
         l.ui.invoke_open();
         l.wait(400);
@@ -1610,7 +2102,7 @@ fn quick_add() {
     r.invoke_add_guess(0);
     assert_eq!(l.names(), ["Buy groceries", "Pasa report"]);
     l.write("call Leo 9am today");
-    assert_eq!((r.get_heard(), r.get_chip().as_str()), (Heard::Gone, "9 AM has passed"));
+    assert_eq!((r.get_heard(), r.get_chip().as_str()), (Heard::Wrong, "9 AM has passed"));
     r.set_typed("".into());
     l.add("timesheet every friday 5pm");
     assert_eq!(l.pill(), "Buy groceries | 6:00 PM");

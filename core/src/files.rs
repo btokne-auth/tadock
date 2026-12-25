@@ -51,6 +51,11 @@ pub fn make_folder(inside: &Path, name: &str) -> Result<PathBuf> {
     first(names(inside, name, ""), |path| fs::create_dir(path)).map(|(path, ())| path)
 }
 
+/// Why `tidy` gave nothing back, for the user.
+pub fn why_not(name: &str) -> &'static str {
+    if name.trim().is_empty() { "It needs a name" } else { "Windows can’t use that name" }
+}
+
 /// Makes a typed name into one that Windows takes. None if nothing is left of it.
 pub fn tidy(name: &str) -> Option<String> {
     let kept: String = name.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).collect();

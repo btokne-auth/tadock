@@ -22,11 +22,12 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 | Field | white at 72% | white at 7% |
 | Field border | black at 14% | white at 16% |
 | Divider | black at 12% | white at 13% |
-| Focus ring | green at 28%, 3 px | light green at 34%, 3 px |
+| Line around the field in use | `#0b7a5b`, 1 px | `#55cfa6`, 1 px |
 | Menu | `#ffffff` | `#383b3f` |
 
 - The cat is always `#1a1b1d` with yellow eyes `#ffd65c`. A thin white edge at 60% keeps her visible on dark windows.
 - Green means "main action", "picked" or "you are typing here". Nothing else gets a colour. Missed and due are said in words.
+- There is no glow around a field. It made the outline look heavy, and one field is always in use (changed after Pau's test, Dec 25).
 - In code, colours live in `app/ui/look.slint`. Other files never write a colour of their own.
 
 ## Type
@@ -39,7 +40,7 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 | 16 | Text in a field |
 | 15 | List rows, settings |
 | 14 | Buttons, the resting pill |
-| 13 | Second lines, dates |
+| 13 | Second lines, dates, the names of groups and days |
 | 12 | Tool names |
 
 - Sentence case everywhere. Short and plain: "Missed 3:00 PM", "Nothing left to do".
@@ -51,7 +52,8 @@ Sizes are in px at 100% zoom, width x height.
 |---|---|---|---|
 | Nap (only the cat and her ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36 | 18 | 30 |
-| Open list, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
+| Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
+| Settings | 424 x 544, less on a small screen | 22 | 48 |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
 | How to use: the topics, and one page | 424 x 344, 424 x 362 | 22 | 48 |
@@ -72,6 +74,9 @@ Sizes are in px at 100% zoom, width x height.
 - **Tail:** only when open. Three quick wags when something is saved or done.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right. A field that keeps its text for later has a small x there to clear it, and a Paste button once it's empty.
+- **The sample in the first field** is another one every time she opens, never on a timer (asked by Pau, Dec 25). Every sample is a line that really works, whatever day it is.
+- **What was finished:** opens from the line "3 done today" under the list, which always has an arrow at its end. The arrow in front of the field goes back. Days are small bold names, closer to what is below them than to what is above, with how many were done on the right. A green tick in front of each reminder, and the time it was finished behind it. With the mouse on it, that time makes room for Put back or Do again, and Remove. With the mouse on a day, Copy.
+- **Settings** are in groups of two with a small name above each: General, Reminders, Shelf and Case, Shortcuts. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
 - **A place for a file:** a thin dashed line with the button inside it. While a file is over it, the line is green and it says "Drop it here".
 - **A file, link or text over her:** three big places to let go, side by side: Convert, Remind me and Keep. For text, the first one is Snippet. The one under the mouse is green, and what can't be done with it is greyed out. The whole card counts, so nobody has to aim well. They also come up while Convert is open, if what is dragged isn't for Convert. She never refuses something without showing why (changed after Pau's test, Dec 25).
@@ -79,8 +84,10 @@ Sizes are in px at 100% zoom, width x height.
 - **Making a file:** its name and a thin bar that never goes back. Stop shows when the mouse is on the card. Then the new name, where it is, and Open. The name lights up under the mouse, because a click on it changes it.
 - **When it can't:** what couldn't be made, why, and one button with what works instead.
 - **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders.
-- **A row on the shelf:** the name, how long it stays, and Keep in green. With the mouse on it, the time makes room for a pencil, Open and Remove, and Copy text for a text file. Kept has a soft green background. If the shelf never clears, there is no time and no Keep. Whatever happens to a row is said right there, where the time was: "Copied", "File renamed", or why it didn't work.
-- **A text from the shelf:** opens right in the panel, to read. Below it Back, Open (in the user's own app), Add to snippets, and Copy text in green.
+- **A row on the shelf:** a small grey drawing that says what it is (file, folder, picture, link or text), the name, how long it stays, and Keep in green. With the mouse on it, the time makes room for a pencil, Open and Remove, and Copy text for a text file or a snap with text. Kept has a soft green background. If the shelf never clears, there is no time and no Keep. Whatever happens to a row is said right there, where the time was: "Copied", "File renamed", or why it didn't work.
+- **A text from the shelf:** opens right in the panel, ready to type in. Below it Back, Save as TXT, Add to snippets, and Copy text in green. If it belongs to a picture or a file, its name is above the text, with Open picture or Open file on the right. A real file can't be changed here, so its field has no green line. A change is saved on the way out, without a Save button, and the row says "Text changed" with Undo.
+- **Keep** always does the same, wherever it is: the thing goes on the shelf, and the small card says so, with Undo. Undo goes back to where it was pressed.
+- **Something typed that can't be:** she says what's wrong right in the field, in grey words, never in red: "There’s no Feb 30", "9 AM has passed", "It needs a name". Until it's right, the green button is off and Enter saves nothing.
 - **Long file names** lose their middle, never their end, so the kind of file always shows.
 - **Renaming:** the name becomes a field in the same place, with everything selected. The ending, like .docx, stays beside it in grey.
 - **Note:** grows with its text, up to ten lines, and fewer on a small screen. Then it scrolls. The due card shows four lines, and joins short ones with a dot.
@@ -88,7 +95,7 @@ Sizes are in px at 100% zoom, width x height.
 - **Copied:** the word "Copied" in green, right where it was clicked, and she looks happy. TaDock then closes by itself, and the app from before already has the keyboard. Nothing is ever copied, and nothing says "Copied", before the user clicks something that promises it: a snippet, Copy or Copy text (changed after Pau's test, Dec 24). The one exception is a setting, off at first: "Picking a case also copies it". Then she also stays open for as long as the mouse is on her, so another case can be picked.
 - **The big time always shows completely.** The hint beside it gets the room that is left, and is cut first. Only what's wrong with a typed time comes before the time.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
-- **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a rename, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
+- **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a new name or a changed text on the shelf, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
 - **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
 - **Pinned picture:** a thin frame in the panel's colour, with only Unpin and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. No cat, because it can be on the screen for hours.
 - **How to use** (asked by Pau, Dec 25): a list of topics, then short pages. A page has a scene of 400 x 176, a title, at most two lines of text, and Back and Next. The last page of a topic also has Try it, and its green button names the next topic. A topic has four pages at most, so nobody gets lost in it.

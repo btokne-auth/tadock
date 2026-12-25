@@ -9,6 +9,8 @@ slint::include_modules!();
 mod convert;
 #[path = "../src/drawer.rs"]
 mod drawer;
+#[path = "../src/history.rs"]
+mod history;
 mod pretend;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
@@ -52,7 +54,16 @@ fn main() {
         };
         store.add(&draft).unwrap()
     };
-    for line in ["call the supplier 3pm", "send the invoice 3pm"] {
+    for (name, note, done) in [
+        ("Reply to HR", "", "2026-12-21 15:00"),
+        ("Book the meeting room", "3rd floor, for eight people", "2026-12-23 09:05"),
+        ("Team update", "", "2026-12-23 09:30"),
+    ] {
+        let done = done.parse().unwrap();
+        let id = store.add(&Draft { note: note.into(), ..Draft::new(name, done) }).unwrap();
+        store.tick(id, done).unwrap();
+    }
+    for line in ["call the supplier 1pm bukas", "send the invoice 3pm"] {
         store.tick(add(&store, line), time.get()).unwrap();
     }
     let clipboard = "submit the report to Ana. thank you!";
@@ -93,6 +104,38 @@ fn main() {
     snap("nothing left");
     click(100.0, 48.0);
     snap("open, empty");
+    click(360.0, 48.0 + 62.0 + 28.0);
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("finished");
+    point(200.0, 48.0 + 62.0 + 60.0);
+    snap("finished, mouse on one");
+    point(200.0, 48.0 + 62.0 + 140.0);
+    snap("finished, mouse on a day");
+    point(200.0, 48.0 + 62.0 + 220.0);
+    click(390.0, 48.0 + 62.0 + 220.0); // Remove
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("finished, removed");
+    ui.global::<History>().invoke_scroll(9);
+    snap("finished, scrolled");
+    write("yesterday");
+    snap("finished, a search");
+    write(" zzz");
+    snap("finished, nothing found");
+    ui.invoke_escaped();
+    ui.global::<Look>().set_dark(true);
+    point(200.0, 48.0 + 62.0 + 60.0);
+    snap("finished, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.global::<History>().invoke_copy();
+    snap("finished, copied");
+    ui.set_aside(false);
+    ui.invoke_open_history();
+    ui.global::<History>().invoke_scroll(9);
+    click(200.0, 48.0 + 62.0 + 100.0);
+    snap("finished, do it again");
+    ui.global::<Picker>().invoke_back();
+    ui.invoke_open_list();
+    pass(700);
     write("pasa report bukas 3pm");
     snap("typing");
     press(Key::Return.into());
@@ -104,6 +147,17 @@ fn main() {
     click(345.0, 80.0); // the second guess
     write("call Leo 9am today");
     snap("time has passed");
+    ui.global::<Reminders>().set_typed("".into());
+    write("pay rent feb 30 9am");
+    snap("no such day");
+    ui.global::<Reminders>().invoke_pick();
+    pass(500);
+    ui.invoke_start_edit(false);
+    write("jun 31");
+    snap("edit, no such day");
+    ui.global::<Picker>().invoke_back();
+    ui.global::<Reminders>().set_typed("call Leo 9am today".into());
+    ui.global::<Reminders>().invoke_hear("".into());
     for _ in 0..18 {
         press(Key::Backspace.into());
     }
@@ -169,11 +223,23 @@ fn main() {
     ui.set_menu(false);
     ui.set_mode(Mode::Settings);
     snap("settings");
+    ui.global::<Settings>().invoke_clear_finished();
+    snap("settings, cleared");
+    ui.global::<Settings>().invoke_clear_finished();
+    ui.global::<Look>().set_dark(true);
+    ui.set_screen_h(460.0);
+    snap("settings, on a small screen, dark");
+    let position = at(&ui, 200.0, 48.0 + 160.0);
+    view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -120.0 });
+    snap("settings, on a small screen, scrolled");
+    ui.set_screen_h(800.0);
+    snap("settings, dark");
+    ui.global::<Look>().set_dark(false);
     // Every page of the tour, at the step that says the most.
     ui.invoke_open_tour();
     snap("how to use");
     ui.global::<Look>().set_calm(true);
-    for (topic, pages) in [3, 3, 3, 4, 2, 1, 4].into_iter().enumerate() {
+    for (topic, pages) in [3, 4, 3, 4, 2, 2, 4].into_iter().enumerate() {
         for page in 0..pages {
             ui.global::<Tour>().set_topic(topic as i32);
             ui.global::<Tour>().set_page(page);
@@ -309,7 +375,7 @@ fn main() {
     tool(3.0);
     snap("case");
     for (i, name) in ["upper", "lower", "sentence", "title"].into_iter().enumerate() {
-        click(48.0 + 77.0 * i as f32, ui.get_canvas_h() - 56.0 - 67.0 - 28.0);
+        ui.global::<LetterCase>().invoke_pick(i as i32);
         snap(&format!("case, {name}"));
     }
     click(378.0, 48.0 + 32.0); // the x
@@ -509,6 +575,46 @@ fn main() {
     click(272.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
     snap("a dropped text");
+    ui.global::<Shelf>().set_text("Words from a web page, shorter".into());
+    ui.global::<Shelf>().invoke_close_text();
+    snap("shelf, a changed text");
+    ui.invoke_fold();
+    pass(1000);
+    desk.snap(&words(&["Team lunch bukas 12nn sa Ayala ha", "Go ako diyan!", "Sige, noted"]));
+    ui.global::<Snap>().invoke_keep();
+    snap("kept with its text");
+    pass(6000);
+    ui.invoke_open();
+    pass(400);
+    tool(4.0);
+    point(200.0, row(0.0));
+    snap("shelf, mouse on a picture with text");
+    click(280.0, row(0.0));
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("the text in a picture");
+    ui.global::<Look>().set_dark(true);
+    snap("the text in a picture, dark");
+    ui.global::<Look>().set_dark(false);
+    ui.global::<Shelf>().set_text("".into());
+    snap("the text in a picture, empty");
+    ui.global::<Shelf>().invoke_close_text();
+    let table = Load::Text(
+        "Item\tCount\tPrice\nPrinter paper\t2\t1,250.00\nInk\t12\t980.50\nTotal\t\t2,230.50".into(),
+    );
+    desk.over(&table);
+    desk.dropped(&table, 320.0, 50.0);
+    ui.invoke_card_over();
+    pass(700);
+    ui.invoke_open_shelf();
+    ui.global::<Shelf>().invoke_begin();
+    pass(700);
+    click(280.0, row(0.0));
+    snap("a table on the shelf");
+    ui.invoke_fold();
+    pass(700);
+    ui.global::<LetterCase>().set_text("Good morning po! Pa-send naman ng updated file".into());
+    ui.global::<LetterCase>().invoke_keep();
+    snap("kept from case");
     ui.invoke_fold();
     pass(1000);
     ui.global::<Settings>().invoke_set_shelf(2);

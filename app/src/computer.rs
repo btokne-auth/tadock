@@ -159,13 +159,12 @@ impl Computer for Laptop {
         or_sorry(copy_file(our_window(), path))
     }
 
-    /// A folder on another computer counts as there. Asking could take half a minute if that one is off.
     fn there(&self, path: &Path) -> bool {
-        const REMOTE: u32 = 4;
-        let root =
-            path.components().next().map(|drive| Path::new(&drive).to_string_lossy().into_owned() + "\\");
-        let root = root.unwrap_or_default();
-        root.starts_with(r"\\") || unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == REMOTE || path.exists()
+        far_away(path) || path.exists()
+    }
+
+    fn is_folder(&self, path: &Path) -> bool {
+        !far_away(path) && path.is_dir()
     }
 
     fn size(&self, path: &Path) -> u64 {
@@ -210,6 +209,17 @@ impl Computer for Laptop {
         if text.chars().count() > MOST_LETTERS { Err(TOO_MUCH) } else { Ok(text) }
     }
 
+    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf> {
+        let text = text.trim_end().replace("\r\n", "\n").replace('\n', "\r\n") + "\r\n";
+        let Some(folder) = downloads() else {
+            self.trouble("Your Downloads folder can't be found.");
+            return None;
+        };
+        files::save(&folder, name, "txt", text.as_bytes())
+            .inspect_err(|why| self.trouble(&why.to_string()))
+            .ok()
+    }
+
     /// Only the names of the files count, because Windows can write the same folder in more than one way.
     fn clean_up(&self, except: &[PathBuf]) {
         let name = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
@@ -220,6 +230,14 @@ impl Computer for Laptop {
             workshop::recycle(&old);
         }
     }
+}
+
+/// It's on another computer. That one could be off, and then asking about it could take half a minute.
+fn far_away(path: &Path) -> bool {
+    const REMOTE: u32 = 4;
+    let root = path.components().next().map(|drive| Path::new(&drive).to_string_lossy().into_owned() + "\\");
+    let root = root.unwrap_or_default();
+    root.starts_with(r"\\") || unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == REMOTE
 }
 
 fn or_sorry(copied: bool) -> bool {
@@ -284,6 +302,15 @@ fn text(path: &str, name: &str) -> Vec<u16> {
     };
     out.truncate(if found == ERROR_SUCCESS { size as usize / 2 } else { 0 });
     out
+}
+
+/// The user's Downloads, also when it was moved to another place.
+pub fn downloads() -> Option<PathBuf> {
+    const FOLDERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
+    let moved = text(FOLDERS, "{374DE290-123F-4565-9164-39C4925E467B}");
+    let moved = PathBuf::from(String::from_utf16_lossy(&moved).trim_end_matches('\0'));
+    let usual = std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Downloads"));
+    [Some(moved), usual].into_iter().flatten().find(|folder| folder.is_dir())
 }
 
 /// Where the reminders are saved. Only this user of the laptop can see it.

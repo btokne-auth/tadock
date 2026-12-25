@@ -3,7 +3,7 @@
 //!
 //! The second copy says how it goes, one line at a time. When its input is closed, it stops.
 
-use crate::computer::{folder, say_sorry, wide};
+use crate::computer::{downloads, folder, say_sorry, wide};
 use crate::convert::{News, Why};
 use crate::office;
 use crate::pages::Pages;
@@ -511,8 +511,7 @@ fn place<T>(file: &Path, make: impl Fn(&Path) -> std::io::Result<T>) -> Result<(
             Err(problem) => why = Some(problem),
         }
     }
-    let downloads = std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Downloads"));
-    match downloads.filter(|folder| folder.is_dir()).map(|folder| make(&folder)) {
+    match downloads().map(|folder| make(&folder)) {
         Some(Ok(made)) => Ok((made, false)),
         Some(Err(problem)) => Err(io(why.unwrap_or(problem), true)),
         None => match why {

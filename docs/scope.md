@@ -132,7 +132,7 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | Installer | under 20 MB | no installer yet, the app is 6.3 MB |
 | CPU when idle | about 0% | 0.0% |
 
-With all features (Dec 25): 3.3 MB of memory right after it starts, and an app of 10.6 MB, on GitHub's Windows.
+With all features (Dec 25): 4.0 MB of memory while she sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
 
 ## Stack
 | Part | Choice | Status |
@@ -146,7 +146,7 @@ With all features (Dec 25): 3.3 MB of memory right after it starts, and an app o
 
 The app's logic goes in its own Rust core, separate from the UI, so the UI can be swapped and Android can reuse it.
 
-**Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock itself uses 3.2 MB on Pau's laptop. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
+**Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock itself uses 4.0 MB on Pau's laptop, with every feature in it. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
 
 **Credit:** Slint's free licence allows giving the app to others if it shows the "AboutSlint" badge on a screen that opens from the main menu, or if the badge is on a public web page, best where the app can be downloaded. TaDock has it in the settings, and in the README.
 
@@ -293,6 +293,9 @@ As built in D6:
 As built in D9 (the shelf):
 - **What goes on it:** files and folders with Add (more than one at a time) or by dropping them on the cat and letting go on Keep. Links and text can be dragged from a browser or a document the same way. Keep on the card of a snap puts its picture there, under the name on the card.
 - **Text:** a text file, a CSV or a log, and text that was dropped, can be read right in TaDock with Open. There it can be copied or added to the snippets, and Copy text in the row does it in one click (asked by Pau, Dec 25). Up to 100,000 letters. Dropped text can also go straight to a new snippet.
+- **Keep in Case** puts the text there on the shelf, just as it is (asked by Pau, Dec 25).
+- **A snap keeps its text**, too (asked by Pau, Dec 25). The picture and the text are one thing on the shelf: a click copies the picture, Copy text copies the text, and the search finds it by its words. Save as TXT makes a real file of the text, in Downloads.
+- **Changing a text:** text that TaDock keeps itself, also the one in a snap, can be changed right there. It's saved on the way out, and the row offers Undo for 2 minutes. With nothing in it, the old text stays. A real text file only changes in its own app.
 - **Pictures from a web page** are kept as the picture itself. If the page doesn't hand it over, its address is kept.
 - **If the shelf never clears**, there is no time left and no Keep button.
 - **Copying:** a click copies the file itself, and TaDock closes. Ctrl + V then puts a copy in a folder, an email or a chat. The original is never moved. A link or a text is copied as text.
@@ -311,6 +314,15 @@ As built in D7:
 - The empty text field says that snippets aren't for passwords, because they're saved as plain text.
 - Tested with 1,000 snippets on a stand-in for Windows: about 0.5 MB more memory than with none, and a search takes about 10 ms per typed letter. Still to check on a real laptop.
 
+## Wrong input (checked Dec 25, asked by Pau)
+- **Days and times that don't exist**, like "feb 30", "every 32nd", "25:00" or "3:75pm": she says "There’s no Feb 30" where the time would be, and Enter saves nothing. The calendar button is still there. The same goes for the big line in the edit screen.
+- **Small typing mistakes** in the longer names of days and months are understood: "wensday", "firday", "febuary". Names and words that only look like a day aren't: "Frida", "Sundar", "sundae". "330pm" is 3:30 PM.
+- **A whole message pasted into quick add:** its first 80 letters become the name, and all of it goes in the note.
+- **Names:** a reminder without one keeps the old one, a snippet gets the first words of its text, and a file says "It needs a name" or "Windows can’t use that name".
+- **Nothing, or only spaces:** Add, Save, Copy and Keep do nothing.
+- **Very long text:** 100,000 letters is the most that can be pasted at once. Every field was tried with that many.
+- What she understands is listed in `core/tests/phrases.md`, and `wrong_input` in `app/tests/screens.rs` types all of this into the real screens.
+
 ## Letter case (as built in D7)
 - **The text stays until the user clears it**, also after TaDock closes and whatever is copied in the meantime (asked by Pau, Dec 24). The x in the field clears it. It's never saved, so it's gone when TaDock quits.
 - An empty field starts with the text that was copied last. What was just cleared doesn't come back by itself, but Paste brings it back with one click. Text that a password manager marked as secret stays out.
@@ -321,12 +333,14 @@ As built in D7:
 - What it understands is listed in `core/tests/cases.md`.
 - TaDock takes up to 100,000 letters at a time, which is about 40 pages. It says so if there's more.
 
-## History of finished reminders (as designed in look F)
-- **Where it is:** a line under the list, like "3 done today", opens it. When the list is empty, that line sits beside "Nothing left to do", and the resting notch shows it too.
+## History of finished reminders (built Dec 25, as designed in look F)
+- **Where it is:** a line under the list, like "3 done today", opens it. When the list is empty, that line sits beside "Nothing left to do", and the resting notch shows it too. On a day with nothing done yet it says "5 done this week" or "What you finished", so there's always a way in.
 - **What it shows:** finished reminders grouped by day, with the time each one was finished. It can be searched by name, note or day ("yesterday", "monday").
 - **Copy week** copies the last 7 days as plain text, ready to paste into a report. One day can be copied on its own, and after a search it copies only the matches.
 - **Put back** returns a reminder ticked by mistake while its time is still ahead. **Do again** makes a new reminder from an old one and asks for a new time; the old entry stays in the history.
-- **How long it stays:** until the user removes it. It is only text and stays on the laptop. Settings has a Clear button for it, with Undo for 5 seconds. (Proposed)
+- **A click on its name** opens the same screen as Do again, so its note can be read there too.
+- **How long it stays:** until the user removes it, one by one or all at once. It is only text and stays on the laptop. Settings has a Clear button for it, with Undo for 5 seconds.
+- Tested with 10,000 of them: every step takes a few milliseconds.
 - **Left out on purpose:** streaks, points and charts.
 - A reminder ticked just before adding another one must still reach the history.
 
@@ -341,17 +355,18 @@ As built in D7:
 | Shortcut to snap | Ctrl + Alt + W |
 | Shelf clears after | 7 days; or 1 day, or Never |
 | Picking a case also copies it | Off |
-| History | Clear, with Undo |
+| Finished reminders | Clear, with Undo |
 
-- Built so far: Start with Windows, Sound, Look, Shelf clears after, Picking a case also copies it, and both shortcuts (they can't be changed yet). The other rows come with their features.
-- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has one to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
+- They are in four groups (asked by Pau, Dec 25): General (Start with Windows, Look), Reminders (Sound, Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
+- Not built yet: Hide when I share my screen, and changing the shortcuts.
+- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
 
 ## Before the repo goes public
 - Choose a licence for TaDock.
-- Add a file with the licences of all libraries in it. Most of them ask for that.
+- Done: `docs/libraries.md` has the licences of all libraries in it. Most of them ask for that.
 - Check trademarks and domains, see below.
 
 ## Open questions

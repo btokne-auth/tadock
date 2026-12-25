@@ -72,6 +72,16 @@ pub struct Finished {
     pub due: Moment,
     /// When it was ticked.
     pub at: Moment,
+    /// Just removed, but it can still come back.
+    pub gone: bool,
+}
+
+/// One row in the history: a day, or something that was finished on it.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Past {
+    /// With how many were finished.
+    Day(Day, u32),
+    One(Finished),
 }
 
 /// A tick, with what is needed to undo it.
@@ -126,6 +136,8 @@ pub struct Shelved {
     pub name: String,
     /// Where the file is, the web address, or the text itself.
     pub value: String,
+    /// The text in a screenshot.
+    pub words: String,
     /// Since when its time is counted.
     pub since: Moment,
     /// It never clears by itself.
@@ -202,11 +214,12 @@ const STEPS: &[&str] = &[
         gone  INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 ",
+    "ALTER TABLE shelf ADD COLUMN words TEXT NOT NULL DEFAULT '';",
 ];
 
 const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
-const FINISHED: &str = "id, name, note, due, at";
-const SHELVED: &str = "id, what, name, value, since, kept, gone";
+const FINISHED: &str = "id, name, note, due, at, gone";
+const SHELVED: &str = "id, what, name, value, words, since, kept, gone";
 /// How much of a snippet's text a list needs.
 const GLIMPSE: usize = 120;
 /// The most letters in a name that is made from the text.
@@ -419,12 +432,9 @@ impl Store {
     // The history.
 
     /// Finished reminders, the newest first. Finds by name, note or day ("yesterday", "monday").
-    pub fn finished(&self, find: &str, now: Moment, skip: u32, most: u32) -> Result<Vec<Finished>> {
+    pub fn finished(&self, find: &str, now: Moment) -> Result<Vec<Finished>> {
         let (like, day) = search(find, now.day());
-        self.history(
-            &format!("AND {MATCHES} ORDER BY at DESC, id DESC LIMIT ?3 OFFSET ?4"),
-            params![like, day, most, skip],
-        )
+        self.history(&format!("gone = 0 AND {MATCHES} ORDER BY at DESC, id DESC"), params![like, day])
     }
 
     pub fn count_finished(&self, find: &str, now: Moment) -> Result<u32> {
@@ -433,9 +443,40 @@ impl Store {
         self.db.query_row(&sql, params![like, day], |r| r.get(0))
     }
 
-    /// For "3 done today".
-    pub fn done_on(&self, day: Day) -> Result<u32> {
-        let (from, to) = (Moment::new(day, 0).to_string(), Moment::new(day.plus(1), 0).to_string());
+    /// The same as rows for the screen: every day comes before what was finished on it. The ones that were
+    /// just removed are still in it.
+    pub fn past(&self, find: &str, now: Moment, skip: usize, most: usize) -> Result<Vec<Past>> {
+        let (like, day) = search(find, now.day());
+        let mut ask = self.db.prepare(&format!(
+            "WITH found AS (SELECT *, substr(at, 1, 10) AS day FROM finished WHERE {MATCHES})
+             SELECT 0 AS kind, 0 AS id, '' AS name, '' AS note, day || ' 00:00' AS due, '' AS at,
+                 count(*) - sum(gone) AS gone, day FROM found GROUP BY day
+             UNION ALL SELECT 1, id, name, note, due, at, gone, day FROM found
+             ORDER BY day DESC, kind, at DESC, id DESC LIMIT {most} OFFSET {skip}"
+        ))?;
+        ask.query_map(params![like, day], |r| match r.get(0)? {
+            0 => Ok(Past::Day(needed(moment(r, 4)?)?.day(), r.get(6)?)),
+            _ => finished(r, 1).map(Past::One),
+        })?
+        .collect()
+    }
+
+    /// How many rows that makes.
+    pub fn count_past(&self, find: &str, now: Moment) -> Result<usize> {
+        let (like, day) = search(find, now.day());
+        let sql =
+            format!("SELECT count(*) + count(DISTINCT substr(at, 1, 10)) FROM finished WHERE {MATCHES}");
+        self.db.query_row(&sql, params![like, day], |r| r.get::<_, u32>(0)).map(|n| n as usize)
+    }
+
+    /// One of them, with all of its note.
+    pub fn one_finished(&self, id: i64) -> Result<Option<Finished>> {
+        Ok(self.history("id = ?1", [id])?.pop())
+    }
+
+    /// For "3 done today" and "5 done this week". The last day counts too.
+    pub fn done_between(&self, first: Day, last: Day) -> Result<u32> {
+        let (from, to) = (Moment::new(first, 0).to_string(), Moment::new(last.plus(1), 0).to_string());
         let sql = "SELECT count(*) FROM finished WHERE gone = 0 AND at >= ?1 AND at < ?2";
         self.db.query_row(sql, [from, to], |r| r.get(0))
     }
@@ -456,27 +497,33 @@ impl Store {
         })
     }
 
-    /// Takes one out of the history. It can still come back with `undo_forget`.
-    pub fn forget(&self, id: i64) -> Result<()> {
-        self.forget_for_good()?;
-        self.db.execute("UPDATE finished SET gone = 1 WHERE id = ?1", [id])?;
+    /// Takes one out of the history, or brings it back. Call `forget_finished` when there's no more time to
+    /// undo it.
+    pub fn remove_finished(&self, id: i64, gone: bool) -> Result<()> {
+        self.db.execute("UPDATE finished SET gone = ?2 WHERE id = ?1", params![id, gone])?;
         Ok(())
     }
 
-    /// Clears the whole history. It can still come back with `undo_forget`.
+    pub fn forget_finished(&self, id: i64) -> Result<()> {
+        self.db.execute("DELETE FROM finished WHERE id = ?1 AND gone = 1", [id])?;
+        Ok(())
+    }
+
+    /// Clears the whole history. It can still come back with `undo_clear`.
     pub fn clear_history(&self) -> Result<()> {
-        self.forget_for_good()?;
+        // What was removed before this stays away.
+        self.clear_for_good()?;
         self.db.execute("UPDATE finished SET gone = 1", [])?;
         Ok(())
     }
 
-    pub fn undo_forget(&self) -> Result<()> {
+    pub fn undo_clear(&self) -> Result<()> {
         self.db.execute("UPDATE finished SET gone = 0 WHERE gone = 1", [])?;
         Ok(())
     }
 
-    /// Call it when the 5 seconds for Undo are over.
-    pub fn forget_for_good(&self) -> Result<()> {
+    /// Call it when the time for Undo is over.
+    pub fn clear_for_good(&self) -> Result<()> {
         self.db.execute("DELETE FROM finished WHERE gone = 1", [])?;
         Ok(())
     }
@@ -492,12 +539,13 @@ impl Store {
 
     /// Only what a search found.
     pub fn copy_found(&self, find: &str, now: Moment) -> Result<String> {
-        Ok(as_text(&self.finished(find, now, 0, u32::MAX)?, now.day()))
+        Ok(as_text(&self.finished(find, now)?, now.day()))
     }
 
     fn copy_days(&self, from: Day, to: Day, today: Day) -> Result<String> {
         let (from, to) = (Moment::new(from, 0).to_string(), Moment::new(to.plus(1), 0).to_string());
-        Ok(as_text(&self.history("AND at >= ?1 AND at < ?2 ORDER BY at DESC, id DESC", [from, to])?, today))
+        let days = self.history("gone = 0 AND at >= ?1 AND at < ?2 ORDER BY at DESC, id DESC", [from, to])?;
+        Ok(as_text(&days, today))
     }
 
     // Snippets.
@@ -563,7 +611,7 @@ impl Store {
     // The shelf.
 
     /// Puts something on top of the shelf. If the same thing is there already, that one moves up, with
-    /// its name, and stays kept. Gives back its number and how it was before, for Undo.
+    /// its name and text, and stays kept. Gives back its number and how it was before, for Undo.
     pub fn shelve(&self, what: What, name: &str, value: &str, now: Moment) -> Result<(i64, Option<Shelved>)> {
         self.together(|| {
             // Windows doesn't look at capitals in the name of a file.
@@ -575,11 +623,13 @@ impl Store {
             if let Some(old) = &before {
                 self.db.execute("DELETE FROM shelf WHERE id = ?1", [old.id])?;
             }
-            let name = before.as_ref().map_or(name, |old| old.name.as_str());
-            let kept = before.as_ref().is_some_and(|old| old.kept);
+            let (name, words, kept) = match &before {
+                Some(old) => (old.name.as_str(), old.words.as_str(), old.kept),
+                None => (name, "", false),
+            };
             self.db.execute(
-                "INSERT INTO shelf (what, name, value, since, kept) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![what.word(), name, value, now.to_string(), kept],
+                "INSERT INTO shelf (what, name, value, words, since, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![what.word(), name, value, words, now.to_string(), kept],
             )?;
             Ok((self.db.last_insert_rowid(), before))
         })
@@ -591,15 +641,23 @@ impl Store {
             self.db.execute("DELETE FROM shelf WHERE id = ?1", [id])?;
             if let Some(old) = before {
                 self.db.execute(
-                    &format!("INSERT INTO shelf ({SHELVED}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)"),
-                    params![old.id, old.what.word(), old.name, old.value, old.since.to_string(), old.kept],
+                    &format!("INSERT INTO shelf ({SHELVED}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)"),
+                    params![
+                        old.id,
+                        old.what.word(),
+                        old.name,
+                        old.value,
+                        old.words,
+                        old.since.to_string(),
+                        old.kept
+                    ],
                 )?;
             }
             Ok(())
         })
     }
 
-    /// The newest first. A search looks in the names, and in the text of links and texts.
+    /// The newest first. A search looks in the names, and in the text of links, texts and screenshots.
     pub fn shelf(&self, find: &str, skip: usize, most: usize) -> Result<Vec<Shelved>> {
         let (matches, values) = shelf_with(find);
         let rest = format!("WHERE {matches} ORDER BY id DESC LIMIT {most} OFFSET {skip}");
@@ -629,9 +687,10 @@ impl Store {
         Ok(())
     }
 
-    pub fn rename_shelved(&self, id: i64, name: &str, value: &str) -> Result<()> {
-        let sql = "UPDATE shelf SET name = ?2, value = ?3 WHERE id = ?1";
-        self.db.execute(sql, params![id, name, value])?;
+    /// Saves another name, place or text. With how it was before, this is also Undo.
+    pub fn change_shelved(&self, to: &Shelved) -> Result<()> {
+        let sql = "UPDATE shelf SET name = ?2, value = ?3, words = ?4 WHERE id = ?1";
+        self.db.execute(sql, params![to.id, to.name, to.value, to.words])?;
         Ok(())
     }
 
@@ -686,26 +745,18 @@ impl Store {
                 what: What::from_word(&r.get::<_, String>(1)?),
                 name: r.get(2)?,
                 value: r.get(3)?,
-                since: needed(moment(r, 4)?)?,
-                kept: r.get(5)?,
-                gone: r.get(6)?,
+                words: r.get(4)?,
+                since: needed(moment(r, 5)?)?,
+                kept: r.get(6)?,
+                gone: r.get(7)?,
             })
         })?
         .collect()
     }
 
     fn history(&self, rest: &str, values: impl rusqlite::Params) -> Result<Vec<Finished>> {
-        let mut ask = self.db.prepare(&format!("SELECT {FINISHED} FROM finished WHERE gone = 0 {rest}"))?;
-        ask.query_map(values, |r| {
-            Ok(Finished {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                note: r.get(2)?,
-                due: needed(moment(r, 3)?)?,
-                at: needed(moment(r, 4)?)?,
-            })
-        })?
-        .collect()
+        let mut ask = self.db.prepare(&format!("SELECT {FINISHED} FROM finished WHERE {rest}"))?;
+        ask.query_map(values, |r| finished(r, 0))?.collect()
     }
 }
 
@@ -737,7 +788,10 @@ fn snippets_with(find: &str) -> (String, Vec<String>) {
 /// Not in the place of a file, or "report" would find everything in a folder with that name.
 fn shelf_with(find: &str) -> (String, Vec<String>) {
     every_word(find, |n| {
-        format!(r"(name LIKE ?{n} ESCAPE '\' OR what IN ('link', 'text') AND value LIKE ?{n} ESCAPE '\')")
+        format!(
+            r"(name LIKE ?{n} ESCAPE '\' OR words LIKE ?{n} ESCAPE '\'
+               OR what IN ('link', 'text') AND value LIKE ?{n} ESCAPE '\')"
+        )
     })
 }
 
@@ -791,6 +845,18 @@ fn moment(r: &Row, at: usize) -> Result<Option<Moment>> {
         })
     })
     .transpose()
+}
+
+/// `from` is the first column that is about it.
+fn finished(r: &Row, from: usize) -> Result<Finished> {
+    Ok(Finished {
+        id: r.get(from)?,
+        name: r.get(from + 1)?,
+        note: r.get(from + 2)?,
+        due: needed(moment(r, from + 3)?)?,
+        at: needed(moment(r, from + 4)?)?,
+        gone: r.get(from + 5)?,
+    })
 }
 
 fn snippet(r: &Row) -> Result<Snippet> {

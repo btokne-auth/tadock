@@ -28,6 +28,9 @@ cargo run --example pictures -- 1.25
 # on any computer with ffmpeg: makes the pictures in README.md again, in about 10 minutes. With a name after --, only that one
 cargo run --example readme
 
+# on any computer: lists the libraries inside the app with their licences, in docs/libraries.md. Run it after a library was added or updated
+cargo run --example libraries
+
 # on any computer: tests the dates, snaps, letter case, converting, reminders and saving (GitHub runs this before every build)
 cargo test -p tadock-core
 
@@ -54,7 +57,7 @@ cargo run --release --example dragging
 - `app/ui/`: the screens, in Slint.
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
-  - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
+  - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on her.
   - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
@@ -62,7 +65,7 @@ cargo run --release --example dragging
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
-- `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. Both lists use `rows.rs`.
+- `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
 - `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on her.
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, opening one, and the Recycle Bin also run there.
 - `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
@@ -78,6 +81,7 @@ cargo run --release --example dragging
 - `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows.
 - `app/examples/readme/`: makes the pictures in README.md. A mouse and a keyboard use the real screens in front of a simple desktop (`stage.slint`), and `film.rs` takes the pictures. `app/examples/pretend/` is the computer without Windows that it shares with `pictures.rs`.
 - `docs/pictures/`: those pictures, in light and in dark. When a screen changes, make them again.
+- `docs/libraries.md`: the libraries inside the app and their licences, which have to go along with it. `app/examples/libraries.rs` makes it.
 - `app/fonts/`: Geist and its licence.
 - `core/`: the logic. No UI and no Windows code here, so the phone app can use it later.
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
@@ -102,17 +106,18 @@ cargo run --release --example dragging
 
 ## Status
 - **Done:** D1, repo and docs; D2, the empty notch, tested on Pau's laptop (1.4 MB of memory asleep, 0.0% CPU); D3, look F locked and `DESIGN.md` written
-- **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
+- **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: changing the shortcuts, and the small bounce when something is due
 - **Done:** the changes after Pau's tests on Dec 24 (`d7b.patch`): a pin can be resized from every side and corner, the text in letter case stays until it's cleared, only Copy copies it, and Unpin leaves the keyboard with the app in use. All work on Pau's laptop
 - **Done:** D8, converting documents: MD to PDF, PDF to TXT, PDF pages as pictures, and the PDF button for a real Word and a real Excel file all work on Pau's laptop
-- **Done:** D9, converting images, the shelf, and Keep. Dragging a file from a folder and text from Opera works on Pau's laptop. Still to check there: Keep on a snap, and the Recycle Bin
+- **Done:** D9, converting images, the shelf, and Keep. All of it works on Pau's laptop, also dragging a file from a folder and text from Opera, Keep on a snap, and the Recycle Bin
 - **Done:** the changes after her tests on Dec 25 (`d9b.patch`). On Pau's laptop these work: a file and text dragged onto her, the clearer Convert, a GIF that moves, a wide Excel sheet on one page, text on the shelf, Undo for a new name, and the setting for Case. Still to hear from her: "How to use TaDock"
-- **Built, waits for Pau's test:** getting ready for the first release (`d10b.patch`):
-  - A GIF of pages or screenshots stays clean. Windows chose the 256 colours before, and put dots in every grey box
-  - `TaDock.exe` has everything inside, so it also opens on a laptop without Microsoft's extra files
-  - Slint's badge in the settings and in the README, the way its free licence asks for it
-  - Text that was dropped on the shelf doesn't show its first words twice
-- **In progress:** D10. The README is written, with moving pictures of every tool. Still to do: the test of `d10b.patch`, and the release `v0.1.0`
+- **Done:** getting ready for the first release (`d10b.patch`): clean GIFs, everything inside `TaDock.exe`, and Slint's badge. On Pau's laptop she takes 4.0 MB of memory asleep, and 0% of the processor
+- **Built, waits for Pau's test:** what she asked for after that (`d11.patch`):
+  - What was finished, by day: find it, copy a week, put it back, do it again, or remove it
+  - Keep in Case, a snap that keeps its text, and text on the shelf that can be changed or saved as TXT
+  - A lighter outline around fields, settings in groups, a smaller badge, and another sample every time
+  - Days and times that don't exist are never saved, and small typing mistakes in the names of days and months don't matter
+- **In progress:** D10. Still to do: the test of `d11.patch`, and the release `v0.1.0`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

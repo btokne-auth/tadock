@@ -58,7 +58,7 @@ impl Drawer {
             store,
             computer,
             rows: Rc::default(),
-            part: Part::default(),
+            part: Part::of(ROWS),
             copied: Cell::new(0),
             fresh: Cell::new(0),
             leaving: RefCell::default(),

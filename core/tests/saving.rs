@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use tadock_core::store::{Draft, Opened, Store, What};
+use tadock_core::store::{Draft, Opened, Past, Shelved, Store, What};
 use tadock_core::{Moment, Repeat, read};
 
 fn at(text: &str) -> Moment {
@@ -58,11 +58,11 @@ fn ticking_and_undoing() {
     let before = store.get(id).unwrap().unwrap();
     let ticked = store.tick(id, now()).unwrap().unwrap();
     assert_eq!((ticked.next, names(&store).len()), (None, 0));
-    assert_eq!(store.done_on(now().day()).unwrap(), 1);
+    assert_eq!(store.done_between(now().day(), now().day()).unwrap(), 1);
     assert_eq!(store.next_ring().unwrap(), None);
     store.untick(&ticked).unwrap();
     assert_eq!(store.get(id).unwrap().unwrap(), before);
-    assert_eq!(store.done_on(now().day()).unwrap(), 0);
+    assert_eq!(store.done_between(now().day(), now().day()).unwrap(), 0);
     // Ticking something that isn't there does nothing.
     assert_eq!(store.tick(999, now()).unwrap(), None);
 }
@@ -186,7 +186,7 @@ fn with_history() -> Store {
 fn history() {
     let store = with_history();
     let find = |text: &str| -> Vec<String> {
-        store.finished(text, now(), 0, 50).unwrap().into_iter().map(|f| f.name).collect()
+        store.finished(text, now()).unwrap().into_iter().map(|f| f.name).collect()
     };
     assert_eq!(find("").len(), 6);
     assert_eq!(find("")[0], "Send the invoice"); // the newest first
@@ -200,9 +200,67 @@ fn history() {
     assert!(find("_").is_empty() && find("zzz").is_empty());
     assert_eq!(store.count_finished("", now()).unwrap(), 6);
     assert_eq!(store.count_finished("yesterday", now()).unwrap(), 2);
-    assert_eq!(store.done_on(now().day()).unwrap(), 2);
-    let page: Vec<_> = store.finished("", now(), 4, 2).unwrap().into_iter().map(|f| f.name).collect();
-    assert_eq!(page, ["Reply to HR", "Old thing"]);
+    assert_eq!(store.done_between(now().day(), now().day()).unwrap(), 2);
+    assert_eq!(store.done_between(now().day().plus(-6), now().day()).unwrap(), 5);
+}
+
+/// The rows the way the screen shows them.
+fn rows(store: &Store, find: &str, skip: usize, most: usize) -> Vec<String> {
+    let row = |past| match past {
+        Past::Day(day, done) => format!("{} {done}", &Moment::new(day, 0).to_string()[..10]),
+        Past::One(one) => format!("{}{}", if one.gone { "gone: " } else { "" }, one.name),
+    };
+    store.past(find, now(), skip, most).unwrap().into_iter().map(row).collect()
+}
+
+#[test]
+fn history_by_day() {
+    let store = with_history();
+    let all = [
+        "2026-12-24 2",
+        "Send the invoice",
+        "Call the supplier",
+        "2026-12-23 2",
+        "Team update",
+        "Book the meeting room",
+        "2026-12-21 1",
+        "Reply to HR",
+        "2026-12-10 1",
+        "Old thing",
+    ];
+    assert_eq!(rows(&store, "", 0, 50), all);
+    assert_eq!(store.count_past("", now()).unwrap(), 10);
+    assert_eq!(rows(&store, "", 3, 4), all[3..7]);
+    assert_eq!(rows(&store, "yesterday", 0, 50), all[3..6]);
+    assert_eq!(rows(&store, "floor", 0, 50), ["2026-12-23 1", "Book the meeting room"]);
+    assert_eq!((rows(&store, "zzz", 0, 50).len(), store.count_past("zzz", now()).unwrap()), (0, 0));
+    // One that was just removed still has its row, but doesn't count anymore.
+    let old = store.finished("old", now()).unwrap()[0].id;
+    store.remove_finished(old, true).unwrap();
+    assert_eq!(rows(&store, "", 8, 9), ["2026-12-10 0", "gone: Old thing"]);
+    assert_eq!(store.count_past("", now()).unwrap(), 10);
+    assert_eq!(store.count_finished("", now()).unwrap(), 5);
+    store.forget_finished(old).unwrap();
+    assert_eq!(store.count_past("", now()).unwrap(), 8);
+    assert_eq!(store.one_finished(old).unwrap(), None);
+}
+
+#[test]
+fn a_history_of_years() {
+    let store = Store::in_memory().unwrap();
+    for n in 0..10_000 {
+        let done = now().plus(-n * 173);
+        let id = store.add(&Draft::new(&format!("Report {n}"), done)).unwrap();
+        store.tick(id, done).unwrap();
+    }
+    let since = std::time::Instant::now();
+    assert_eq!(rows(&store, "", 0, 3)[..2], ["2026-12-24 5", "Report 0"]);
+    let count = store.count_past("", now()).unwrap();
+    assert_eq!(rows(&store, "", count - 1, 6), ["Report 9999"]);
+    assert_eq!(rows(&store, "report 777", 0, 2)[1], "Report 777");
+    let took = since.elapsed().as_millis();
+    println!("10,000 finished reminders: {took} ms for all of this");
+    assert!(took < 2000, "{took} ms");
 }
 
 #[test]
@@ -220,21 +278,29 @@ fn copying_the_week() {
 #[test]
 fn taking_things_out_of_the_history() {
     let store = with_history();
-    let first = store.finished("", now(), 0, 1).unwrap()[0].clone();
-    store.forget(first.id).unwrap();
-    assert_eq!(store.count_finished("", now()).unwrap(), 5);
-    store.undo_forget().unwrap();
-    assert_eq!(store.count_finished("", now()).unwrap(), 6);
-    // Removing a second one makes the first one final, like in the design.
-    store.forget(first.id).unwrap();
+    let count = || store.count_finished("", now()).unwrap();
+    let ids: Vec<i64> = store.finished("", now()).unwrap().iter().map(|one| one.id).collect();
+    // Each one has its own Undo.
+    store.remove_finished(ids[0], true).unwrap();
+    store.remove_finished(ids[1], true).unwrap();
+    assert_eq!(count(), 4);
+    store.remove_finished(ids[1], false).unwrap();
+    assert_eq!(count(), 5);
+    store.forget_finished(ids[1]).unwrap(); // it's back, so this does nothing
+    assert_eq!(count(), 5);
+    // Clearing everything can be undone too, but what was removed before that stays away.
     store.clear_history().unwrap();
-    assert_eq!(store.count_finished("", now()).unwrap(), 0);
-    store.undo_forget().unwrap();
-    assert_eq!(store.count_finished("", now()).unwrap(), 5);
+    assert_eq!(count(), 0);
+    // Something that gets finished in the meantime isn't cleared.
+    let id = add(&store, "submit form 3pm");
+    store.tick(id, now()).unwrap();
+    assert_eq!(count(), 1);
+    store.undo_clear().unwrap();
+    assert_eq!(count(), 6);
     store.clear_history().unwrap();
-    store.forget_for_good().unwrap();
-    store.undo_forget().unwrap();
-    assert_eq!(store.count_finished("", now()).unwrap(), 0);
+    store.clear_for_good().unwrap();
+    store.undo_clear().unwrap();
+    assert_eq!(count(), 0);
 }
 
 #[test]
@@ -243,7 +309,7 @@ fn putting_back() {
     // Once: it's back where it was.
     let id = add(&store, "submit form 3pm");
     store.tick(id, now()).unwrap();
-    let done = store.finished("", now(), 0, 1).unwrap()[0].id;
+    let done = store.finished("", now()).unwrap()[0].id;
     assert_eq!(store.put_back(done).unwrap().unwrap().when(), at("2026-12-24 15:00"));
     assert_eq!((names(&store).len(), store.count_finished("", now()).unwrap()), (1, 0));
     // Repeating and renamed since: only the time goes back, and there is still just one.
@@ -251,7 +317,7 @@ fn putting_back() {
     store.tick(id, now()).unwrap();
     let next = store.get(id).unwrap().unwrap();
     store.change(id, &Draft { repeat: Repeat::Daily, ..Draft::new("Vitamin C", next.due) }).unwrap();
-    let done = store.finished("", now(), 0, 1).unwrap()[0].id;
+    let done = store.finished("", now()).unwrap()[0].id;
     let back = store.put_back(done).unwrap().unwrap();
     assert_eq!((back.name.as_str(), back.when()), ("Vitamin C", at("2026-12-24 16:00")));
     assert_eq!(names(&store), ["Submit form", "Vitamin C"]);
@@ -346,6 +412,20 @@ fn a_file_from_before_snippets_still_opens() {
 }
 
 #[test]
+fn a_shelf_from_before_screenshots_kept_their_text_still_opens() {
+    let folder = folder("older-shelf");
+    let (store, _) = Store::open(&folder).unwrap();
+    store.shelve(What::Picture, "Team lunch", r"C:\shelf\Team lunch.png", now()).unwrap();
+    drop(store);
+    let older = "ALTER TABLE shelf DROP COLUMN words; PRAGMA user_version = 3";
+    rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    let on = store.shelf("", 0, 5).unwrap().remove(0);
+    assert_eq!((opened, on.name.as_str(), on.words.as_str()), (Opened::Fine, "Team lunch", ""));
+    clean(folder, store);
+}
+
+#[test]
 fn a_file_in_use_is_left_alone() {
     let folder = folder("in-use");
     let (store, _) = Store::open(&folder).unwrap();
@@ -392,7 +472,7 @@ fn thousands_of_them_stay_quick() {
     let filled = start.elapsed();
     let start = std::time::Instant::now();
     assert_eq!(store.waiting().unwrap().len(), 2500);
-    assert_eq!(store.finished("task 49", now(), 0, 4).unwrap().len(), 4);
+    assert_eq!(store.past("task 49", now(), 0, 4).unwrap().len(), 4);
     store.next_ring().unwrap();
     let asked = start.elapsed();
     println!("5,000 added in {filled:?}, three questions answered in {asked:?}");
@@ -511,7 +591,12 @@ fn the_shelf() {
 
     // The same file again moves up. Undo puts it back where it was.
     store.keep(report, true, now()).unwrap();
-    store.rename_shelved(report, "Final.docx", r"C:\Work\Final.docx").unwrap();
+    let renamed = Shelved {
+        name: "Final.docx".into(),
+        value: r"C:\Work\Final.docx".into(),
+        ..store.on_shelf(report).unwrap().unwrap()
+    };
+    store.change_shelved(&renamed).unwrap();
     let (again, before) = put(What::File, "FINAL.docx", r"c:\work\FINAL.docx", "2026-12-24 09:00");
     assert_eq!(shelf(&store, "")[0], "Final.docx");
     assert_eq!((store.count_shelf("").unwrap(), before.as_ref().unwrap().id), (4, report));
@@ -522,6 +607,15 @@ fn the_shelf() {
     // Two links are only the same if every letter is.
     put(What::Link, "Other call", "https://meet.example.com/ABC", "2026-12-24 09:00");
     assert_eq!(shelf(&store, "call"), ["Other call", "Team call"]);
+
+    // A screenshot is also found by the text in it. That stays with it, also after Undo.
+    let picture = store.on_shelf(shot).unwrap().unwrap();
+    store.change_shelved(&Shelved { words: "Team lunch bukas 12nn".into(), ..picture }).unwrap();
+    assert_eq!(shelf(&store, "lunch bukas"), ["Screenshot"]);
+    let (again, before) = put(What::Picture, "", r"C:\TaDock\shelf\Screenshot.png", "2026-12-24 10:00");
+    assert_eq!(store.on_shelf(again).unwrap().unwrap().words, "Team lunch bukas 12nn");
+    store.unshelve(again, before.as_ref()).unwrap();
+    assert_eq!(store.on_shelf(shot).unwrap().unwrap().words, "Team lunch bukas 12nn");
 
     // Off the shelf, with a moment to undo it.
     store.take_off(link, true).unwrap();

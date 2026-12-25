@@ -129,6 +129,7 @@ component RowView inherits Rectangle {
 }
 
 export component ListScreen inherits Rectangle {
+    callback see-finished();
     property <int> count: Reminders.items.length;
     property <length> all-h: count == 0 ? 56px : 56px + 40px * (count - 1);
     property <length> list-h: min(all-h, 216px); // five whole rows, then it scrolls
@@ -157,7 +158,7 @@ export component ListScreen inherits Rectangle {
         input := Typing {
             x: 11px;
             width: parent.width - 11px - side.width - 14px;
-            hint: "Pasa report bukas 3pm";
+            hint: Reminders.sample;
             label: "Quick add a reminder";
             text <=> Reminders.typed;
             edited(text) => { Reminders.hear(text); }
@@ -169,7 +170,7 @@ export component ListScreen inherits Rectangle {
             width: self.preferred-width;
             height: 32px;
             spacing: 6px;
-            if Reminders.heard == Heard.gone: Text {
+            if Reminders.heard == Heard.wrong: Text {
                 text: Reminders.chip;
                 color: Look.muted;
                 font-size: 14px;
@@ -186,7 +187,7 @@ export component ListScreen inherits Rectangle {
                 nudge: Reminders.nudge;
                 clicked => { Reminders.add-guess(1); input.to-end(); }
             }
-            if Reminders.heard == Heard.asks || Reminders.heard == Heard.gone: Chip {
+            if Reminders.heard == Heard.asks || Reminders.heard == Heard.wrong: Chip {
                 icon: Drawings.calendar;
                 nudge: Reminders.nudge;
                 clicked => { Reminders.pick(); }
@@ -201,11 +202,6 @@ export component ListScreen inherits Rectangle {
         }
     }
 
-    if count == 0: Rectangle {
-        x: 6px; y: 62px; width: parent.width - 12px; height: 56px;
-        Text { x: 12px; text: "Nothing left to do"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
-        Text { x: parent.width - self.width - 14px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-    }
     // Five rows at most, and always whole ones. Scrolling changes what is on them.
     list := TouchArea {
         x: 6px;
@@ -227,9 +223,22 @@ export component ListScreen inherits Rectangle {
     }
     More { x: parent.width - 8px; y: list.y; height: list-h; all: count; shown: 5; above: above; }
 
-    if with-line: Rectangle {
-        x: 6px; y: 62px + list-h + 3px; width: parent.width - 12px; height: 30px;
-        Icon { x: 11px; y: 6px; size: 18px; tint: Look.muted; commands: Drawings.done; }
+    if count == 0: Rectangle {
+        x: 6px; y: 62px; width: parent.width - 12px; height: 56px;
+        Text { x: 12px; text: "Nothing left to do"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        if Reminders.finished != "": Spot {
+            x: parent.width - self.width - 2px; y: 12px; width: done.preferred-width + 36px; height: 32px;
+            clicked => { root.see-finished(); }
+            done := Text { x: 10px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Icon { x: parent.width - 24px; y: 8px; size: 16px; tint: Look.muted; commands: Drawings.right; }
+        }
+    }
+
+    if with-line: Spot {
+        x: 6px; y: 62px + list-h + 2px; width: parent.width - 12px; height: 32px;
+        clicked => { root.see-finished(); }
+        Icon { x: 11px; y: 7px; size: 18px; tint: Look.muted; commands: Drawings.done; }
         Text { x: 44px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+        Icon { x: parent.width - 27px; y: 8px; size: 16px; tint: Look.muted; commands: Drawings.right; }
     }
 }

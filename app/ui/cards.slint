@@ -1,6 +1,6 @@
 // The cards that come up by themselves, and the settings.
 import { Look } from "look.slint";
-import { Button, Choices, Drawings, Icon, IconButton, Line, Ring, Switch } from "parts.slint";
+import { Button, Choices, Drawings, Icon, IconButton, Line, More, Ring, Switch } from "parts.slint";
 import { MadeWithSlint } from "badge.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
@@ -126,76 +126,130 @@ export component SnappedCard inherits Rectangle {
     }
 }
 
-component Line inherits Rectangle {
+// One setting: its name, and what can be changed on the right.
+component Setting inherits Rectangle {
     in property <string> name;
     in property <bool> first;
-    height: 40px;
+    height: 36px;
     if !first: Line { x: 14px; y: 0px; width: parent.width - 22px; }
     Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
     @children
 }
 
+component Keys inherits Text {
+    color: Look.muted;
+    font-size: 13px;
+    font-weight: 500;
+    vertical-alignment: center;
+}
+
+// Two settings that belong together, with a name above them.
+component Group inherits Rectangle {
+    in property <string> name;
+    width: 400px;
+    height: 96px;
+    Text { x: 14px; y: 0px; height: 22px; text: name; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    Rectangle { y: 24px; height: 72px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
+    @children
+}
+
 export component SettingsScreen inherits Rectangle {
-    out property <length> full-h: 52px + 320px + 68px;
+    in property <length> room; // how tall this can get on this screen
+    // On a small screen not every group fits. Then it scrolls, always by a whole one.
+    property <int> shown: max(1, min(4, floor((room - 136px) / 102px)));
+    property <length> pulled; // how far down it was scrolled
+    property <int> above: max(0, min(4 - shown, round(pulled / 102px)));
+    out property <length> full-h: 136px + shown * 102px;
     callback back();
     callback how();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
     Rectangle {
-        x: 12px; y: 52px; width: parent.width - 24px; height: 320px;
+        x: 12px; y: 52px; width: 400px; height: 36px;
         border-radius: 14px;
-        background: Look.field;
+        background: how.has-hover ? Look.button : Look.field;
         border-width: 1px;
         border-color: Look.field-line;
-        Rectangle { x: 5px; y: 4px; width: parent.width - 10px; height: 33px; border-radius: 9px; background: how.has-hover ? Look.button : transparent; }
-        Line {
-            y: 0px; first: true; name: "How to use TaDock";
-            Icon { x: parent.width - 32px; y: 11px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+        Setting {
+            first: true; name: "How to use TaDock";
+            Icon { x: parent.width - 30px; y: 9px; size: 18px; commands: Drawings.right; tint: Look.muted; }
             how := TouchArea { clicked => { root.how(); } }
         }
-        Line {
-            y: 40px; name: "Start with Windows";
-            Switch { x: parent.width - 46px; y: 9px; on: Settings.start; clicked => { Settings.set-start(!Settings.start); } }
+    }
+    groups := TouchArea {
+        x: 12px; y: 96px; width: 400px; height: shown * 102px;
+        scroll-event(e) => {
+            if (shown == 4) { return reject; }
+            pulled = max(0px, min((4 - shown) * 102px, pulled - e.delta-y));
+            accept
         }
-        Line {
-            y: 80px; name: "Sound when something is due";
-            Switch { x: parent.width - 46px; y: 9px; on: Settings.sound; clicked => { Settings.set-sound(!Settings.sound); } }
-        }
-        Line {
-            y: 120px; name: "Look";
-            Choices {
-                x: parent.width - self.width - 8px; y: 5px; height: 30px;
-                names: ["Auto", "Light", "Dark"];
-                each: 52px;
-                size: 13px;
-                picked: Settings.look;
-                pick(i) => { Settings.set-look(i); }
+        Group {
+            y: -above * 102px; visible: above == 0;
+            name: "General";
+            Setting {
+                y: 24px; first: true; name: "Start with Windows";
+                Switch { x: parent.width - 46px; y: 7px; on: Settings.start; clicked => { Settings.set-start(!Settings.start); } }
+            }
+            Setting {
+                y: 60px; name: "Look";
+                Choices {
+                    x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                    names: ["Auto", "Light", "Dark"];
+                    each: 52px;
+                    size: 13px;
+                    picked: Settings.look;
+                    pick(i) => { Settings.set-look(i); }
+                }
             }
         }
-        Line {
-            y: 160px; name: "Shortcut to open";
-            Text { x: parent.width - self.width - 14px; text: Settings.shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-        }
-        Line {
-            y: 200px; name: "Shortcut to snap";
-            Text { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-        }
-        Line {
-            y: 240px; name: "Shelf clears after";
-            Choices {
-                x: parent.width - self.width - 8px; y: 5px; height: 30px;
-                names: ["1 day", "7 days", "Never"];
-                each: 56px;
-                size: 13px;
-                picked: Settings.shelf;
-                pick(i) => { Settings.set-shelf(i); }
+        Group {
+            y: (1 - above) * 102px; visible: above <= 1 && above + shown > 1;
+            name: "Reminders";
+            Setting {
+                y: 24px; first: true; name: "Sound when something is due";
+                Switch { x: parent.width - 46px; y: 7px; on: Settings.sound; clicked => { Settings.set-sound(!Settings.sound); } }
+            }
+            Setting {
+                y: 60px; name: "Finished reminders";
+                Text { x: clear.x - self.width - 4px; visible: Settings.cleared; text: "Cleared"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+                clear := Button {
+                    x: parent.width - self.width - 6px; y: 4px; width: self.min-width; height: 28px;
+                    radius: 8px;
+                    pad: 12px;
+                    off: !Settings.cleared && Settings.finished == 0;
+                    link: Settings.cleared;
+                    text: Settings.cleared ? "Undo" : "Clear";
+                    clicked => { Settings.clear-finished(); }
+                }
             }
         }
-        Line {
-            y: 280px; name: "Picking a case also copies it";
-            Switch { x: parent.width - 46px; y: 9px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
+        Group {
+            y: (2 - above) * 102px; visible: above <= 2 && above + shown > 2;
+            name: "Shelf and Case";
+            Setting {
+                y: 24px; first: true; name: "Shelf clears after";
+                Choices {
+                    x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                    names: ["1 day", "7 days", "Never"];
+                    each: 56px;
+                    size: 13px;
+                    picked: Settings.shelf;
+                    pick(i) => { Settings.set-shelf(i); }
+                }
+            }
+            Setting {
+                y: 60px; name: "Picking a case also copies it";
+                Switch { x: parent.width - 46px; y: 7px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
+            }
+        }
+        Group {
+            y: (3 - above) * 102px; visible: above + shown > 3;
+            name: "Shortcuts";
+            Setting { y: 24px; first: true; name: "Open TaDock"; Keys { x: parent.width - self.width - 14px; text: Settings.shortcut; } }
+            Setting { y: 60px; name: "Snap"; Keys { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; } }
         }
     }
-    Text { x: 26px; y: full-h - 58px; height: 48px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-    MadeWithSlint { x: parent.width - self.width - 12px; y: full-h - 58px; }
+    More { x: parent.width - 8px; y: 120px; height: shown * 102px - 30px; all: 4; shown: root.shown; above: root.above; }
+    Text { x: 26px; y: full-h - 38px; height: 28px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    MadeWithSlint { x: parent.width - self.width - 14px; y: full-h - 38px; }
 }

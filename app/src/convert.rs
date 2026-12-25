@@ -226,6 +226,8 @@ pub struct Converter {
     made_before: RefCell<Option<PathBuf>>,
     /// Where it is, in words.
     place: RefCell<String>,
+    /// The card says for a moment why something didn't work. The number says which time that is.
+    excuse: Cell<u32>,
     /// What was open before a file came over her.
     before: Cell<Option<Mode>>,
 }
@@ -283,6 +285,7 @@ impl Converter {
             made: RefCell::default(),
             made_before: RefCell::default(),
             place: RefCell::default(),
+            excuse: Cell::new(0),
             before: Cell::new(None),
         });
         on!(converter, ui.global::<Convert>(),
@@ -313,6 +316,11 @@ impl Converter {
                 act(&converter);
             }
         });
+    }
+
+    fn next_number(&self) -> u32 {
+        self.count.set(self.count.get() + 1);
+        self.count.get()
     }
 
     // The Convert screen
@@ -408,8 +416,7 @@ impl Converter {
     }
 
     fn start(&self, what: Chosen) {
-        let number = self.count.get() + 1;
-        self.count.set(number);
+        let number = self.next_number();
         let job = Job { number, what: what.clone() };
         *self.job.borrow_mut() = Some(job.clone());
         self.started.set(Some(Instant::now()));
@@ -508,14 +515,7 @@ impl Converter {
                     0 | 1 => folder.to_string(),
                     many => format!("{many} pictures, {}{}", folder[..1].to_lowercase(), &folder[1..]),
                 };
-                *self.made.borrow_mut() = Some(path);
-                self.made_before.take();
-                self.show_name();
-                screen.set_where(where_.as_str().into());
-                *self.place.borrow_mut() = where_;
-                screen.set_renaming(false);
-                ui.set_mode(Mode::Made);
-                ui.invoke_wag();
+                self.show_made(path, where_);
             }
             News::Failed(why) => {
                 let Chosen { from, to, .. } = job.what;
@@ -553,6 +553,23 @@ impl Converter {
 
     // The new file
 
+    /// A text was saved as a file of its own.
+    pub fn saved(&self, path: &Path) {
+        self.show_made(path.into(), "In your Downloads".into());
+    }
+
+    fn show_made(&self, path: PathBuf, place: String) {
+        *self.made.borrow_mut() = Some(path);
+        self.made_before.take();
+        self.show_name();
+        let ui = self.ui();
+        Convert::get(&ui).set_renaming(false);
+        *self.place.borrow_mut() = place;
+        self.show_place();
+        ui.set_mode(Mode::Made);
+        ui.invoke_wag();
+    }
+
     fn show_name(&self) {
         let (ui, made) = (self.ui(), self.made.borrow());
         let (name, ending) = made.as_deref().map(parts).unwrap_or_default();
@@ -580,34 +597,42 @@ impl Converter {
         screen.set_renaming(false);
         let Some(old) = self.made.borrow().clone() else { return };
         let (name, ending) = parts(&old);
-        let Some(new) = files::tidy(&screen.get_new_name()).filter(|new| *new != name) else { return };
-        self.move_made(&old, &old.with_file_name(format!("{new}{ending}")), true);
+        match files::tidy(&screen.get_new_name()) {
+            None => self.sorry(files::why_not(&screen.get_new_name())),
+            Some(new) if new == name => {}
+            Some(new) => self.move_made(&old, &old.with_file_name(format!("{new}{ending}")), true),
+        }
+    }
+
+    /// The card says this for a while, where it says where the file is.
+    fn sorry(&self, why: &'static str) {
+        let number = self.next_number();
+        self.excuse.set(number);
+        Convert::get(&self.ui()).set_where(why.into());
+        self.later(SAY, move |me| {
+            if me.excuse.get() == number {
+                me.show_place();
+            }
+        });
+    }
+
+    /// Where the new file is, or that it has a new name.
+    fn show_place(&self) {
+        self.excuse.set(0);
+        let renamed = self.made_before.borrow().is_some();
+        let place = if renamed { "File renamed".into() } else { self.place.borrow().clone() };
+        Convert::get(&self.ui()).set_where(place.into());
     }
 
     /// If Windows doesn't want it, nothing changes and the card says why for a while.
     fn move_made(&self, old: &Path, new: &Path, undo: bool) {
-        let ui = self.ui();
-        let screen = Convert::get(&ui);
         match self.computer.rename(old, new) {
             Ok(()) => {
                 *self.made.borrow_mut() = Some(new.into());
                 *self.made_before.borrow_mut() = undo.then(|| old.into());
-                screen.set_where(if undo {
-                    "File renamed".into()
-                } else {
-                    self.place.borrow().as_str().into()
-                });
+                self.show_place();
             }
-            Err(why) => {
-                let before = screen.get_where();
-                screen.set_where(why.into());
-                self.later(SAY, move |me| {
-                    let ui = me.ui();
-                    if Convert::get(&ui).get_where() == why {
-                        Convert::get(&ui).set_where(before);
-                    }
-                });
-            }
+            Err(why) => self.sorry(why),
         }
         self.show_name();
     }

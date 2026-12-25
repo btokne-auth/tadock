@@ -6,25 +6,27 @@ use crate::convert::{name, parts};
 use crate::drawer::{COPIED, FRESH, close};
 use crate::reminders::{Computer, on};
 use crate::rows::{Part, ROWS, show};
-use crate::{Mode, Shelf as Screen, Shelved as Row, TaDock};
+use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
+use tadock_core::convert::Kind;
 use tadock_core::store::{Shelved, Store, What};
 use tadock_core::{files, say};
 
 /// How long something that was removed can be taken back.
 const UNDO: Duration = Duration::from_secs(5);
-/// The same for a new name. People first go and look at the file, so this waits, also while she's closed.
-const UNDO_NAME: Duration = Duration::from_secs(120);
+/// The same for a new name or text. People first go and look at the file, so this waits, also while she's
+/// closed.
+const UNDO_CHANGE: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
 const SORRY: Duration = Duration::from_secs(4);
 const OPENING: Duration = Duration::from_millis(1600);
 /// The most letters in a name that is made from a text or a link.
-const LONGEST_NAME: usize = 80;
+pub const LONGEST_NAME: usize = 80;
 /// When the kept screenshots take more than this, the shelf says so.
 const MUCH: u64 = 500 << 20;
 
@@ -72,8 +74,8 @@ pub struct Shelf {
     /// The one that is getting a new name. 0 is none.
     renaming: Cell<i64>,
     note: RefCell<Option<Note>>,
-    /// The last one that was renamed, the way it was before. The number says which rename it was.
-    renamed: RefCell<Option<(u32, Shelved)>>,
+    /// The last one that got another name or text, the way it was before. The number says which change it was.
+    changed: RefCell<Option<(u32, Shelved)>>,
     /// The text that is open, and the one on the shelf that it's from.
     open: RefCell<Option<Shelved>>,
     /// Removed, but they can still come back. Each time has its own number.
@@ -82,7 +84,7 @@ pub struct Shelf {
 }
 
 /// A text on one line, and not too long.
-fn in_short(text: &str) -> String {
+pub fn in_short(text: &str) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match words.char_indices().nth(LONGEST_NAME) {
         Some((end, _)) => format!("{}…", words[..end].trim_end()),
@@ -137,6 +139,20 @@ fn own_name(on: &Shelved) -> &str {
     if on.what == What::Text && on.name == in_short(&on.value) { "" } else { &on.name }
 }
 
+/// The same with another text. Without a name of its own, its name changes too.
+fn with_text(on: &Shelved, text: &str) -> Shelved {
+    let nameless = own_name(on).is_empty();
+    let mut on = on.clone();
+    match on.what {
+        What::Text => on.value = text.into(),
+        _ => on.words = text.into(),
+    }
+    if nameless {
+        on.name = in_short(text);
+    }
+    on
+}
+
 /// The name that shows. Everyone knows that a screenshot is a picture, so that one has no ending.
 fn shown(what: What, path: &Path) -> String {
     if what == What::Picture { parts(path).0 } else { name(path) }
@@ -154,13 +170,13 @@ impl Shelf {
             store,
             computer,
             rows: Rc::default(),
-            part: Part::default(),
+            part: Part::of(ROWS),
             copied: Cell::new(0),
             copied_words: Cell::new(false),
             fresh: RefCell::default(),
             renaming: Cell::new(0),
             note: RefCell::default(),
-            renamed: RefCell::default(),
+            changed: RefCell::default(),
             open: RefCell::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -238,12 +254,16 @@ impl Shelf {
         }
     }
 
-    /// The last snap. Its picture gets saved in TaDock's own folder.
-    pub fn put_snap(&self, name: &str) -> Option<Put> {
+    /// The last snap. Its picture gets saved in TaDock's own folder, and the text in it stays with it.
+    pub fn put_snap(&self, name: &str, text: &str) -> Option<Put> {
         let name = files::tidy(name).unwrap_or("Screenshot".into());
         let path = self.computer.save_snap(&name)?;
         let (what, now) = (What::Picture, self.computer.now());
-        Some(vec![self.saved(self.store.shelve(what, &shown(what, &path), &place(&path), now))?])
+        let put = self.saved(self.store.shelve(what, &shown(what, &path), &place(&path), now))?;
+        if let Some(on) = self.saved(self.store.on_shelf(put.0))?.filter(|_| !text.is_empty()) {
+            self.saved(self.store.change_shelved(&with_text(&on, text)));
+        }
+        Some(vec![put])
     }
 
     /// Undo for both.
@@ -354,7 +374,8 @@ impl Shelf {
     fn row(&self, i: usize, on: Shelved, days: Option<i64>) -> Row {
         let note = self.note.borrow();
         let note = note.as_ref().filter(|note| note.id == on.id && !on.gone);
-        let renamed = self.renamed.borrow().as_ref().is_some_and(|(_, before)| before.id == on.id);
+        let changed = self.changed.borrow();
+        let changed = changed.as_ref().map(|(_, before)| before).filter(|before| before.id == on.id);
         let copied = self.copied.get() == on.id;
         let lost = is_file(&on) && !self.computer.there(Path::new(&on.value));
         let line = match (note, days) {
@@ -363,20 +384,26 @@ impl Shelf {
             _ if copied => "Copied".into(),
             (Some(note), _) => note.text.clone(),
             _ if lost => "Not found".into(),
-            _ if renamed => if is_file(&on) { "File renamed" } else { "Renamed" }.into(),
+            _ if let Some(before) = changed => match before.what {
+                What::Text if before.value != on.value => "Text changed".into(),
+                What::Picture if before.words != on.words => "Text changed".into(),
+                What::File | What::Picture => "File renamed".into(),
+                _ => "Renamed".into(),
+            },
             (_, Some(days)) if !on.kept => say::left(days * 1440 - on.since.until(self.computer.now())),
             (_, Some(_)) => "Stays".into(),
             // Nothing ever clears, so there is nothing to say.
             _ => String::new(),
         };
         let button = match days {
-            _ if on.gone || renamed => "Undo",
+            _ if on.gone || changed.is_some() => "Undo",
             None => "",
             _ if on.kept => "Kept",
             _ => "Keep",
         };
         Row {
             id: on.id as i32,
+            what: self.looks_like(&on),
             name: on.name.as_str().into(),
             file: on.what == What::File,
             line: line.into(),
@@ -385,11 +412,23 @@ impl Shelf {
             kept: button == "Kept",
             gone: on.gone,
             quiet: on.gone || copied || note.is_some(),
-            words: !lost && has_words(&on),
+            words: !lost && (has_words(&on) || !on.words.is_empty()),
             opens: !lost,
             renaming: self.renaming.get() == on.id && !on.gone,
             picked: self.part.is_lit(i),
             fresh: self.fresh.borrow().contains(&on.id),
+        }
+    }
+
+    /// For the small drawing in front of its name.
+    fn looks_like(&self, on: &Shelved) -> Kept {
+        match on.what {
+            What::Link => Kept::Link,
+            What::Text => Kept::Text,
+            What::Picture => Kept::Picture,
+            What::File if Kind::of(&on.value).is_some_and(Kind::is_picture) => Kept::Picture,
+            What::File if self.computer.is_folder(Path::new(&on.value)) => Kept::Folder,
+            What::File => Kept::File,
         }
     }
 
@@ -462,7 +501,7 @@ impl Shelf {
         }
     }
 
-    /// Copies what is in a text file, and not the file.
+    /// Copies the text in it, and not the file or the picture.
     fn copy_words(&self, id: i64) {
         let Some(on) = self.get(id) else { return };
         if self.words(&on).is_some_and(|text| self.computer.copy(&text)) {
@@ -483,10 +522,13 @@ impl Shelf {
         });
     }
 
-    /// The text itself, or what is in a text file. If there's none, the row says why.
+    /// The text itself, the one that was kept with a picture, or what is in a text file. If there's none,
+    /// the row says why.
     fn words(&self, on: &Shelved) -> Option<String> {
-        if on.what == What::Text {
-            return Some(on.value.clone());
+        match on.what {
+            What::Text => return Some(on.value.clone()),
+            What::Picture => return Some(on.words.clone()),
+            _ => {}
         }
         let why = match self.computer.text_in(Path::new(&on.value)) {
             Ok(text) if text.trim().is_empty() => "No text in it",
@@ -502,6 +544,7 @@ impl Shelf {
         match on.what {
             What::Text => return self.show_text(on),
             What::File if has_words(&on) => return self.show_text(on),
+            What::Picture if !on.words.is_empty() => return self.show_text(on),
             What::File | What::Picture => self.computer.open(Path::new(&on.value)),
             What::Link => self.computer.open_link(&on.value),
         }
@@ -510,30 +553,57 @@ impl Shelf {
 
     // The screen with a text
 
-    /// Text opens right here, where it can be copied, or become a snippet.
+    /// Text opens right here, where it can be changed and copied, or become a snippet.
     fn show_text(&self, on: Shelved) {
         let Some(text) = self.words(&on) else { return };
         let ui = self.ui();
         let screen = Screen::get(&ui);
+        screen.set_text_of(match on.what {
+            What::File => Kept::File,
+            What::Picture => Kept::Picture,
+            _ => Kept::Text,
+        });
         screen.set_text_name(own_name(&on).into());
         screen.set_text(text.as_str().into());
-        screen.set_text_file(on.what == What::File);
         screen.set_text_copied(false);
         *self.open.borrow_mut() = Some(on);
         ui.invoke_open_text();
     }
 
-    /// The name for a snippet and its text.
+    /// Saves the text that is open, if it was changed. With nothing in it, the old one stays.
+    fn save_change(&self) {
+        let Some(before) = self.open.borrow().clone() else { return };
+        let text = Screen::get(&self.ui()).get_text();
+        let old = if before.what == What::Text { &before.value } else { &before.words };
+        if before.what == What::File || text.trim().is_empty() || text == old.as_str() {
+            return;
+        }
+        let new = with_text(&before, &text);
+        if self.saved(self.store.change_shelved(&new)).is_some() {
+            self.can_undo(before);
+            *self.open.borrow_mut() = Some(new);
+        }
+    }
+
+    /// A name for a snippet or a file, and the text.
     pub fn opened_text(&self) -> (String, String) {
-        let ui = self.ui();
+        self.save_change();
         let name = match self.open.borrow().as_ref() {
             Some(on) if on.what == What::File => parts(Path::new(&on.value)).0,
             on => on.map(own_name).unwrap_or_default().into(),
         };
-        (name, Screen::get(&ui).get_text().into())
+        (name, Screen::get(&self.ui()).get_text().into())
+    }
+
+    /// Makes a TXT file of it, and says where that is.
+    pub fn save_text(&self) -> Option<PathBuf> {
+        let (name, text) = self.opened_text();
+        let name = files::tidy(&name).or_else(|| files::tidy(&in_short(&text))).unwrap_or("Text".into());
+        self.computer.save_text(&name, &text)
     }
 
     fn copy_text(&self) {
+        self.save_change();
         let ui = self.ui();
         let screen = Screen::get(&ui);
         if self.computer.copy(&screen.get_text()) {
@@ -547,6 +617,7 @@ impl Shelf {
 
     /// With the app that the user has for it.
     fn open_file(&self) {
+        self.save_change();
         if let Some(on) = self.open.borrow().as_ref() {
             self.computer.open(Path::new(&on.value));
         }
@@ -554,6 +625,7 @@ impl Shelf {
     }
 
     fn close_text(&self) {
+        self.save_change();
         self.open.take();
         self.refresh();
         self.ui().invoke_open_shelf();
@@ -562,12 +634,12 @@ impl Shelf {
     /// The green button: keep it, let it clear again, or undo what was just done.
     fn keep(&self, id: i64) {
         let Some(Some(on)) = self.saved(self.store.on_shelf(id)) else { return self.refresh() };
-        let renamed = self.renamed.borrow().as_ref().is_some_and(|(_, before)| before.id == id);
+        let changed = self.changed.borrow().as_ref().is_some_and(|(_, before)| before.id == id);
         if on.gone {
             self.leaving.borrow_mut().retain(|(_, other)| *other != id);
             self.saved(self.store.take_off(id, false));
-        } else if renamed {
-            return self.undo_rename(&on);
+        } else if changed {
+            return self.undo_change(&on);
         } else {
             self.saved(self.store.keep(id, !on.kept, self.computer.now()));
         }
@@ -619,15 +691,17 @@ impl Shelf {
             if is_file(&on) {
                 let old = PathBuf::from(&on.value);
                 let (name, ending) = parts(&old);
-                if let Some(new) = files::tidy(&typed).filter(|new| *new != name) {
-                    self.move_file(&on, &old.with_file_name(format!("{new}{ending}")), true);
+                match files::tidy(&typed) {
+                    None => return self.say(id, files::why_not(&typed), SORRY, false),
+                    Some(new) if new == name => {}
+                    Some(new) => self.move_file(&on, &old.with_file_name(format!("{new}{ending}")), true),
                 }
             } else {
-                let new = in_short(&typed);
-                if !new.is_empty()
-                    && new != on.name
-                    && self.saved(self.store.rename_shelved(id, &new, &on.value)).is_some()
-                {
+                let new = Shelved { name: in_short(&typed), ..on.clone() };
+                if new.name.is_empty() {
+                    return self.say(id, files::why_not(&typed), SORRY, false);
+                }
+                if new.name != on.name && self.saved(self.store.change_shelved(&new)).is_some() {
                     self.can_undo(on);
                 }
             }
@@ -640,31 +714,32 @@ impl Shelf {
         if let Err(why) = self.computer.rename(Path::new(&on.value), new) {
             return self.say(on.id, why, SORRY, false);
         }
-        self.saved(self.store.rename_shelved(on.id, &shown(on.what, new), &place(new)));
+        let moved = Shelved { name: shown(on.what, new), value: place(new), ..on.clone() };
+        self.saved(self.store.change_shelved(&moved));
         if undo {
             self.can_undo(on.clone());
         }
     }
 
-    /// It has a new name. This is how it was before.
+    /// It has another name or text. This is how it was before.
     fn can_undo(&self, before: Shelved) {
         let number = self.next_number();
-        *self.renamed.borrow_mut() = Some((number, before));
+        *self.changed.borrow_mut() = Some((number, before));
         self.note.take();
-        self.later(UNDO_NAME, move |shelf| {
-            if shelf.renamed.borrow().as_ref().is_some_and(|(other, _)| *other == number) {
-                shelf.renamed.take();
+        self.later(UNDO_CHANGE, move |shelf| {
+            if shelf.changed.borrow().as_ref().is_some_and(|(other, _)| *other == number) {
+                shelf.changed.take();
                 shelf.refresh();
             }
         });
     }
 
-    fn undo_rename(&self, on: &Shelved) {
-        if let Some((_, before)) = self.renamed.take() {
-            if is_file(on) {
+    fn undo_change(&self, on: &Shelved) {
+        if let Some((_, before)) = self.changed.take() {
+            if is_file(on) && before.value != on.value {
                 self.move_file(on, Path::new(&before.value), false);
             } else {
-                self.saved(self.store.rename_shelved(on.id, &before.name, &before.value));
+                self.saved(self.store.change_shelved(&before));
             }
         }
         self.refresh();
@@ -705,6 +780,7 @@ impl Shelf {
         }
         self.copied.set(0);
         self.note.take();
+        self.save_change();
         self.open.take();
     }
 }

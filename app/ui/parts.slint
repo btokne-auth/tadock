@@ -27,6 +27,10 @@ export global Drawings {
     out property <string> done: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M8.7 12.3L11 14.6L15.4 9.8";
     out property <string> repeat: "M5 11V10A3.5 3.5 0 0 1 8.5 6.5H18.5M15.5 3.5L18.5 6.5L15.5 9.5M19 13V14A3.5 3.5 0 0 1 15.5 17.5H5.5M8.5 14.5L5.5 17.5L8.5 20.5";
     out property <string> note: "M5 7H19M5 12H19M5 17H13";
+    out property <string> file: "M7.5 4H13.5L18 8.5V18A2 2 0 0 1 16 20H7.5A2 2 0 0 1 5.5 18V6A2 2 0 0 1 7.5 4ZM13.5 4V8.5H18";
+    out property <string> folder: "M4 8V6.8A1.8 1.8 0 0 1 5.8 5H9.3L11.3 7.2H18.2A1.8 1.8 0 0 1 20 9V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2Z";
+    out property <string> link: "M9 7.5H7.5A4.5 4.5 0 0 0 7.5 16.5H9M15 7.5H16.5A4.5 4.5 0 0 1 16.5 16.5H15M8.5 12H15.5";
+    out property <string> picture: "M6.5 4.5H17.5A2.5 2.5 0 0 1 20 7V17A2.5 2.5 0 0 1 17.5 19.5H6.5A2.5 2.5 0 0 1 4 17V7A2.5 2.5 0 0 1 6.5 4.5ZM4 16.5L8.5 12L15.5 19M13.5 17L16 14.5L20 18M14 9.2A1.3 1.3 0 1 1 16.6 9.2A1.3 1.3 0 1 1 14 9.2";
     out property <string> clear: "M7 7L17 17M17 7L7 17";
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> clock: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M12 7.5V12L15 14";
@@ -136,6 +140,19 @@ export component IconButton inherits Spot {
     }
 }
 
+// Plain text that is also a button, for what a row can do.
+export component Small inherits Rectangle {
+    in property <string> text;
+    callback clicked <=> area.clicked;
+    y: 6px;
+    height: 28px;
+    width: label.preferred-width + 12px;
+    border-radius: 7px;
+    background: area.has-hover ? Look.button : transparent;
+    label := Text { x: 6px; text: root.text; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    area := TouchArea { }
+}
+
 // The round box in front of a reminder.
 export component Ring {
     in property <bool> on;
@@ -180,31 +197,32 @@ export component Switch {
     area := TouchArea { }
 }
 
-// A few choices side by side. With picked at -1 they are plain buttons.
+// A few choices side by side. With picked at -1 they are plain buttons. With `each` at 0, every one is as wide
+// as its name needs.
 export component Choices {
     in property <[string]> names;
     in property <int> picked: -1;
     in property <length> each: 60px;
     in property <length> size: 14px;
     callback pick(int);
-    width: names.length * each + 4px;
+    width: each > 0px ? names.length * each + 4px : row.preferred-width;
     Rectangle { border-radius: 10px; background: Look.button; }
-    for name[i] in names: Rectangle {
-        x: 2px + i * each;
-        y: 2px;
-        width: each;
-        height: parent.height - 4px;
-        border-radius: 8px;
-        background: i == picked || area.pressed ? Look.segment : area.has-hover ? Look.ring-fill : transparent;
-        Text {
-            text: name;
-            color: Look.text;
-            font-size: size;
-            font-weight: 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+    row := HorizontalLayout {
+        padding: 2px;
+        for name[i] in names: Rectangle {
+            width: each > 0px ? each : label.preferred-width + 22px;
+            border-radius: 8px;
+            background: i == picked || area.pressed ? Look.segment : area.has-hover ? Look.ring-fill : transparent;
+            label := Text {
+                text: name;
+                color: Look.text;
+                font-size: size;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            area := TouchArea { clicked => { root.pick(i); } }
         }
-        area := TouchArea { clicked => { root.pick(i); } }
     }
 }
 
@@ -277,25 +295,16 @@ export component Typing inherits Rectangle {
     }
 }
 
-// The white box with a green ring while typing in it. Anything on the right goes in as a child.
+// The white box around text that can be typed. Its thin line is green while typing in it. Anything on the
+// right goes in as a child.
 export component Box inherits Rectangle {
     in property <bool> active;
     in property <length> radius: 12px;
     Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: radius + 3px;
-        border-width: 4px; // one of them hides under the box's own border
-        border-color: active ? Look.focus : transparent;
-        animate border-color { duration: Look.quick; }
-    }
-    Rectangle {
         border-radius: radius;
         background: Look.field;
         border-width: 1px;
-        border-color: active ? Look.accent : Look.field-line;
+        border-color: active ? Look.focus : Look.field-line;
         animate border-color { duration: Look.quick; }
     }
     @children
@@ -415,12 +424,17 @@ export component Note inherits Rectangle {
     More { x: parent.width - 9px; y: pad; height: shown * line; all: lines; shown: shown; above: above; }
 }
 
-// A field to find something in a long list, with Add beside it. The list shows five rows, then it scrolls.
-// The rows go in as children.
+// A field to find something in a long list, with a button beside it. The list shows a few whole rows, then it
+// scrolls. The rows go in as children.
 export component Finder inherits Rectangle {
     in property <string> hint;
     in property <string> label;
-    in property <bool> can-add; // there's nothing to find, so Add is the green button
+    in property <string> button: "Add";
+    in property <bool> main; // it's the green button, because there's nothing to find
+    in property <bool> good; // it says "Copied"
+    in property <bool> off;
+    in property <bool> goes-back; // an arrow in front, for a list that belongs to another screen
+    in property <int> most: 5; // rows
     in property <int> all;
     in property <int> found;
     in property <int> above; // how many are scrolled away
@@ -428,42 +442,46 @@ export component Finder inherits Rectangle {
     in-out property <string> text <=> input.text;
     out property <bool> on-text: input.has-hover;
     out property <length> full-h: 62px + 40px * rows + 9px + 67px;
-    out property <length> row-w: 412px - (found > 5 ? 6px : 0px); // room for the bar
+    out property <length> row-w: 412px - (found > most ? 6px : 0px); // room for the bar
+    callback back();
     callback search();
     callback enter();
     callback arrow(int); // up is -1, down is 1
     callback scroll(int); // to this many rows above
     callback point(int); // the mouse is on this row, or on none of them: -1
-    callback add();
+    callback press(); // the button
     public function start() { input.to-end(); }
-    property <int> rows: max(1, min(5, all)); // the same while searching, so nothing jumps
+    property <int> rows: max(1, min(most, all)); // the same while searching, so nothing jumps
     property <length> pulled; // how far down it was scrolled
 
     Box {
         x: 10px; y: 10px; width: parent.width - 20px; height: 44px;
         active: input.active;
+        if goes-back: IconButton { x: 5px; y: 6px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
         input := Typing {
-            x: 11px; width: parent.width - 11px - add.width - 20px;
+            x: goes-back ? 37px : 11px; width: parent.width - self.x - button.width - 20px;
             hint: root.hint;
             label: root.label;
             edited => { root.search(); }
             accepted => { root.enter(); }
             arrow(way) => { root.arrow(-way); }
         }
-        add := Button {
+        button := Button {
             x: parent.width - self.width - 6px; y: 6px; width: self.min-width; height: 32px;
             radius: 8px;
-            text: "Add";
-            main: root.can-add;
-            clicked => { root.add(); }
+            text: root.button;
+            main: root.main;
+            good: root.good;
+            off: root.off;
+            clicked => { root.press(); }
         }
     }
     list := TouchArea {
         x: 6px; y: 62px; width: 412px; height: 40px * rows;
         scroll-event(e) => {
-            if (found <= 5) { return reject; }
+            if (found <= most) { return reject; }
             if (round(pulled / 40px) != above) { pulled = above * 40px; }
-            pulled = max(0px, min((found - 5) * 40px, pulled - e.delta-y));
+            pulled = max(0px, min((found - most) * 40px, pulled - e.delta-y));
             root.scroll(round(pulled / 40px));
             self.point();
             accept
@@ -483,7 +501,7 @@ export component Finder inherits Rectangle {
             overflow: elide;
         }
     }
-    More { x: parent.width - 8px; y: list.y; height: list.height; all: found; shown: 5; above: root.above; }
+    More { x: parent.width - 8px; y: list.y; height: list.height; all: found; shown: most; above: root.above; }
 }
 
 // The name on a row. A line goes through it when it was ticked or deleted.

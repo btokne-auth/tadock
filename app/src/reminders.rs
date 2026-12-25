@@ -4,11 +4,12 @@
 
 use crate::convert::{Converter, News, Zone};
 use crate::drawer::Drawer;
+use crate::history::History;
 use crate::rows::show;
-use crate::shelf::{Load, Put, Shelf};
+use crate::shelf::{LONGEST_NAME, Load, Put, Shelf, in_short as named};
 use crate::{
-    Card, DayCell, Heard as Shown, Item, Look, Mode, Picker, Reminders, Settings, Shelf as Screen, Snap,
-    TaDock,
+    Card, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
+    Settings, Shelf as Screen, Snap, TaDock,
 };
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -60,6 +61,7 @@ pub trait Computer {
     fn copy_file(&self, path: &Path) -> bool;
     /// False if the file isn't there anymore.
     fn there(&self, path: &Path) -> bool;
+    fn is_folder(&self, path: &Path) -> bool;
     fn size(&self, path: &Path) -> u64;
     /// Saves the last snap as a picture in TaDock's own folder. None if it didn't work. The user already
     /// knows then.
@@ -68,6 +70,9 @@ pub trait Computer {
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf>;
     /// What is in a text file. If it doesn't work, this says why, for the user.
     fn text_in(&self, path: &Path) -> Result<String, &'static str>;
+    /// Saves a text as a TXT file in the user's Downloads. None if it didn't work. The user already knows
+    /// then.
+    fn save_text(&self, name: &str, text: &str) -> Option<PathBuf>;
     /// Moves the pictures in that folder to the Recycle Bin, except these.
     fn clean_up(&self, except: &[PathBuf]);
 }
@@ -86,6 +91,17 @@ const FRESH: Duration = Duration::from_millis(1200);
 const MOST_ROWS: usize = 200;
 /// The most letters of a snap that go into the note.
 const LONGEST_NOTE: usize = 4000;
+/// What someone could type. The empty field shows another one every time she opens.
+pub const SAMPLES: [&str; 8] = [
+    "Pasa report bukas 3pm",
+    "Call Leo in 20 min",
+    "Team lunch sa biyernes 12nn",
+    "Water the plants every day 7am",
+    "Laba sa linggo 8am",
+    "Timesheet every friday 5pm",
+    "Dentist next tuesday 10am",
+    "Bayad kuryente every 15th 9am",
+];
 
 /// What to do to take something back.
 enum How {
@@ -102,8 +118,8 @@ enum Undo {
     Snap(i64),
     /// Added for something that was dropped on her.
     Dropped(i64),
-    /// It's on the shelf now. True if it's from a snap, so its card comes back.
-    Shelf(Put, bool),
+    /// It's on the shelf now. Afterwards, this is open again: the card of the snap, or Case.
+    Shelf(Put, Option<Mode>),
     /// A picture was unpinned.
     Pin,
 }
@@ -123,16 +139,25 @@ impl Leaving {
     }
 }
 
+/// What opened the edit screen. Back goes there again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    List,
+    /// "Snooze until" on the card of a reminder that is due.
+    Due,
+    /// The card of a snap.
+    Snap,
+    /// Something that was dropped on her. There is no card to go back to.
+    Drop,
+    /// Something that was finished before.
+    History,
+}
+
 /// What is being changed on the edit screen.
 struct Pick {
     /// None is a new reminder.
     id: Option<i64>,
-    /// "Snooze until": goes back to the card after.
-    snoozing: bool,
-    /// From a snap: goes back to that card.
-    snapped: bool,
-    /// From something that was dropped on her. There is no card to go back to.
-    dropped: bool,
+    origin: Origin,
     old_name: String,
     at: Moment,
     repeat: Repeat,
@@ -155,6 +180,7 @@ pub struct Desk {
     drawer: Rc<Drawer>,
     converter: Rc<Converter>,
     shelf: Rc<Shelf>,
+    history: Rc<History>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -173,6 +199,10 @@ pub struct Desk {
     snapped: RefCell<Option<Found>>,
     /// Something was saved or removed, so the next wake-up time may be different.
     changed: Cell<bool>,
+    /// Which sample is in the empty field.
+    sample: Cell<usize>,
+    /// The history was just cleared, and can still come back. The number says which time that was.
+    cleared: Cell<Option<u32>>,
 }
 
 /// Runs a function when a button is pressed.
@@ -202,7 +232,7 @@ fn soon(at: Moment, now: Moment) -> String {
     if at.day() == now.day() { say::time(at.minute()) } else { say::soon(at, now.day()) }
 }
 
-fn clock(minute: u32) -> String {
+pub fn clock(minute: u32) -> String {
     let (time, half) = say::clock(minute);
     format!("{time} {half}")
 }
@@ -221,7 +251,8 @@ impl Desk {
             computer: computer.clone(),
             drawer: Drawer::new(ui, store.clone(), computer.clone()),
             converter: Converter::new(ui, computer.clone()),
-            shelf: Shelf::new(ui, store, computer),
+            shelf: Shelf::new(ui, store.clone(), computer.clone()),
+            history: History::new(ui, store, computer),
             items: Rc::default(),
             leaving: RefCell::default(),
             count: Cell::new(0),
@@ -235,6 +266,8 @@ impl Desk {
             undo: RefCell::default(),
             snapped: RefCell::default(),
             changed: Cell::new(true),
+            sample: Cell::new(0),
+            cleared: Cell::new(None),
         });
         desk.connect(ui);
         desk.load_settings();
@@ -306,12 +339,25 @@ impl Desk {
             on_copy => |desk| desk.copy_snap();
             on_keep => |desk| desk.keep_snap();
         );
-        // From the shelf to the snippets.
+        on!(self, ui.global::<Finished>(),
+            on_use => |desk, id| desk.use_finished(id);
+            on_enter => |desk| if let Some(id) = desk.history.picked() { desk.use_finished(id) };
+            on_open => |desk, id| desk.do_again(id as i64);
+        );
+        // From the shelf to the snippets, or to a file of its own.
         on!(self, ui.global::<Screen>(),
             on_to_snippets => |desk| {
                 let (name, text) = desk.shelf.opened_text();
                 desk.drawer.add_text(&name, &text);
             };
+            on_save_text => |desk| {
+                if let Some(path) = desk.shelf.save_text() {
+                    desk.converter.saved(&path);
+                }
+            };
+        );
+        on!(self, ui.global::<LetterCase>(),
+            on_keep => |desk| desk.keep_case();
         );
         on!(self, ui.global::<Settings>(),
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
@@ -319,6 +365,7 @@ impl Desk {
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
+            on_clear_finished => |desk| desk.clear_finished();
         );
         ui.global::<Reminders>().set_items(ModelRc::from(self.items.clone()));
     }
@@ -354,6 +401,29 @@ impl Desk {
         settings.set_version(env!("CARGO_PKG_VERSION").into());
         self.computer.start_with_windows(start);
         self.follow_look();
+    }
+
+    /// Clears everything that was finished, and brings it back when it's pressed again right after.
+    fn clear_finished(&self) {
+        if self.cleared.take().is_some() {
+            self.saved(self.store.undo_clear());
+        } else if self.saved(self.store.clear_history()).is_some() {
+            let number = self.next_number();
+            self.cleared.set(Some(number));
+            self.later(UNDO, move |desk| {
+                if desk.cleared.get() == Some(number) {
+                    desk.cleared_for_good();
+                    desk.refresh();
+                }
+            });
+        }
+        self.refresh();
+    }
+
+    fn cleared_for_good(&self) {
+        if self.cleared.take().is_some() {
+            self.saved(self.store.clear_for_good());
+        }
     }
 
     /// Where she sits along the top of the screen, counted from the middle.
@@ -468,10 +538,19 @@ impl Desk {
     pub fn refresh(&self) {
         let now = self.computer.now();
         let Some(waiting) = self.saved(self.store.waiting()) else { return };
-        let done = self.store.done_on(now.day()).unwrap_or(0);
+        let done = |days: i32| self.store.done_between(now.day().plus(1 - days), now.day()).unwrap_or(0);
+        let all = self.store.count_finished("", now).unwrap_or(0);
+        let today = if done(1) > 0 { format!("{} done today", done(1)) } else { String::new() };
         let ui = self.ui();
         let screen = Reminders::get(&ui);
-        screen.set_finished(if done == 0 { "".into() } else { format!("{done} done today").into() });
+        screen.set_finished(match done(7) {
+            _ if !today.is_empty() => today.as_str().into(),
+            0 if all == 0 => "".into(),
+            0 => "What you finished".into(),
+            week => format!("{week} done this week").into(),
+        });
+        Settings::get(&ui).set_finished(all as i32);
+        Settings::get(&ui).set_cleared(self.cleared.get().is_some());
 
         let leaving = self.leaving.borrow();
         let here = waiting.iter().filter(|r| !leaving.iter().any(|l| l.reminder().id == r.id));
@@ -515,7 +594,7 @@ impl Desk {
                 )
             }
             (Some(_), _) => (format!("{late} missed"), "See them".into()),
-            (None, _) => ("Nothing left to do".into(), screen.get_finished().into()),
+            (None, _) => ("Nothing left to do".into(), today),
         };
         screen.set_pill_name(name.into());
         screen.set_pill_time(time.into());
@@ -541,9 +620,13 @@ impl Desk {
         });
     }
 
+    fn next_number(&self) -> u32 {
+        self.count.set(self.count.get() + 1);
+        self.count.get()
+    }
+
     fn leave(&self, how: How) {
-        let number = self.count.get() + 1;
-        self.count.set(number);
+        let number = self.next_number();
         self.leaving.borrow_mut().push(Leaving { number, how });
         self.later(UNDO, move |desk| {
             desk.leaving.borrow_mut().retain(|l| l.number != number);
@@ -596,9 +679,12 @@ impl Desk {
             return screen.set_heard(Shown::Nothing);
         }
         let heard = read(&text, now);
-        screen.set_heard(if let Some(gone) = heard.passed {
+        screen.set_heard(if let Some(what) = &heard.no_such {
+            screen.set_chip(format!("There’s no {what}").into());
+            Shown::Wrong
+        } else if let Some(gone) = heard.passed {
             screen.set_chip(format!("{} has passed", soon(gone, now)).into());
-            Shown::Gone
+            Shown::Wrong
         } else if let Some(at) = heard.when() {
             let date = heard.date.unwrap_or(at.day().parts().2);
             screen.set_chip(if heard.repeat == Repeat::Once {
@@ -637,14 +723,50 @@ impl Desk {
 
     fn add_at(&self, at: Moment) {
         let Some(heard) = self.heard.take() else { return };
-        let draft = Draft { repeat: heard.repeat, date: heard.date, ..Draft::new(&heard.name, at) };
-        let Some(id) = self.saved(self.store.add(&draft)) else { return };
         let ui = self.ui();
+        let (name, note) = split(&heard.name, &Reminders::get(&ui).get_typed());
+        let draft = Draft { note, repeat: heard.repeat, date: heard.date, ..Draft::new(&name, at) };
+        let Some(id) = self.saved(self.store.add(&draft)) else { return };
         Reminders::get(&ui).set_typed("".into());
         ui.invoke_wag();
         self.hear();
         self.light_up(id);
         self.refresh();
+    }
+
+    /// Another one for the next time she opens.
+    fn next_sample(&self) {
+        self.sample.set((self.sample.get() + 1) % SAMPLES.len());
+        Reminders::get(&self.ui()).set_sample(SAMPLES[self.sample.get()].into());
+    }
+
+    // What was finished
+
+    /// The button on its row: copies a day, puts something back that was ticked too early, or does it again.
+    fn use_finished(&self, id: i32) {
+        if id < 0 {
+            return self.history.copy_day(id);
+        }
+        let id = id as i64;
+        let Some(Some(old)) = self.saved(self.store.one_finished(id)) else { return self.history.refresh() };
+        if old.due <= self.computer.now() {
+            return self.do_again(id);
+        }
+        if let Some(Some(back)) = self.saved(self.store.put_back(id)) {
+            self.light_up(back.id);
+            self.ui().invoke_open_list();
+        }
+    }
+
+    /// A new reminder with the same name and note: for the time it had, or else the same time tomorrow.
+    /// The old one stays in the history.
+    fn do_again(&self, id: i64) {
+        let Some(Some(old)) = self.saved(self.store.one_finished(id)) else { return self.history.refresh() };
+        let now = self.computer.now();
+        let tomorrow = Moment::new(now.day().plus(1), old.due.minute());
+        let at = if old.due > now { old.due } else { tomorrow };
+        let pick = Pick { origin: Origin::History, ..Pick::new(None, &old.name, at, Repeat::Once, None) };
+        self.start_pick(pick, &old.note, false);
     }
 
     // The edit screen
@@ -654,12 +776,15 @@ impl Desk {
         self.hear();
         let now = self.computer.now();
         let heard = self.heard.borrow();
-        let (name, at, repeat, date) = match heard.as_ref() {
-            Some(h) => (h.name.clone(), h.when().unwrap_or_else(|| h.suggest(now)[0]), h.repeat, h.date),
-            None => (String::new(), next_hour(now), Repeat::Once, None),
+        let ((name, note), at, repeat, date) = match heard.as_ref() {
+            Some(h) => {
+                let words = split(&h.name, &Reminders::get(&self.ui()).get_typed());
+                (words, h.when().unwrap_or_else(|| h.suggest(now)[0]), h.repeat, h.date)
+            }
+            None => (Default::default(), next_hour(now), Repeat::Once, None),
         };
         drop(heard);
-        self.start_pick(Pick::new(None, &name, at, repeat, date), "", true);
+        self.start_pick(Pick::new(None, &name, at, repeat, date), &note, true);
     }
 
     fn change(&self, id: i64, with_name: bool) {
@@ -682,12 +807,13 @@ impl Desk {
         let screen = Picker::get(&ui);
         screen.set_name(pick.old_name.as_str().into());
         screen.set_note(note.into());
-        screen.set_can_repeat(!pick.snoozing);
-        screen.set_can_delete(pick.id.is_some() && !pick.snoozing);
-        screen.set_ok(match (pick.snoozing, pick.id) {
-            (true, _) => "Snooze".into(),
-            (_, Some(_)) => "Save".into(),
-            _ => "Remind me".into(),
+        let snoozing = pick.origin == Origin::Due;
+        screen.set_can_repeat(!snoozing);
+        screen.set_can_delete(pick.id.is_some() && !snoozing);
+        screen.set_ok(match pick.id {
+            _ if snoozing => "Snooze".into(),
+            Some(_) => "Save".into(),
+            None => "Remind me".into(),
         });
         *self.pick.borrow_mut() = Some(pick);
         self.show_pick(false);
@@ -866,7 +992,7 @@ impl Desk {
         };
         let note = screen.get_note().to_string();
         match pick.id {
-            Some(id) if pick.snoozing => {
+            Some(id) if pick.origin == Origin::Due => {
                 let Some(Some(before)) = self.saved(self.store.get(id)) else { return self.card_over() };
                 if (&name, note.trim()) != (&before.name, before.note.as_str()) {
                     let same = Draft {
@@ -881,9 +1007,13 @@ impl Desk {
                 self.saved(self.store.snooze(id, pick.at));
                 self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
             }
-            _ if pick.snapped || pick.dropped => {
+            _ if matches!(pick.origin, Origin::Snap | Origin::Drop) => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
-                self.add_snap(&draft, now, if pick.dropped { Undo::Dropped } else { Undo::Snap });
+                self.add_snap(
+                    &draft,
+                    now,
+                    if pick.origin == Origin::Drop { Undo::Dropped } else { Undo::Snap },
+                );
             }
             id => {
                 let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
@@ -892,7 +1022,7 @@ impl Desk {
                     None => self.saved(self.store.add(&draft)),
                 };
                 if let Some(saved) = saved {
-                    if id.is_none() {
+                    if id.is_none() && pick.origin == Origin::List {
                         Reminders::get(&ui).set_typed("".into());
                         self.hear();
                     }
@@ -913,11 +1043,15 @@ impl Desk {
     }
 
     fn back(&self) {
-        match self.pick.take() {
-            Some(pick) if pick.snoozing => self.show_due(),
-            Some(pick) if pick.snapped => self.show_snap(),
-            Some(pick) if pick.dropped => self.ui().invoke_fold(),
-            _ => self.ui().invoke_open_list(),
+        match self.pick.take().map_or(Origin::List, |pick| pick.origin) {
+            Origin::List => self.ui().invoke_open_list(),
+            Origin::Due => self.show_due(),
+            Origin::Snap => self.show_snap(),
+            Origin::Drop => self.ui().invoke_fold(),
+            Origin::History => {
+                self.history.refresh();
+                self.ui().invoke_open_history();
+            }
         }
     }
 
@@ -928,7 +1062,10 @@ impl Desk {
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
             Mode::Tour => self.ui().invoke_leave_page(),
-            _ if self.drawer.escape() || self.converter.escape() || self.shelf.escape() => {}
+            _ if self.history.escape()
+                || self.drawer.escape()
+                || self.converter.escape()
+                || self.shelf.escape() => {}
             _ => self.ui().invoke_fold(),
         }
     }
@@ -937,13 +1074,16 @@ impl Desk {
     fn folded(&self) {
         self.drawer.folded();
         self.shelf.folded();
+        self.history.folded();
         self.converter.closed();
+        self.cleared_for_good();
         self.leaving.take();
+        self.next_sample();
         self.refresh();
         // Closed without picking a time: the card comes back.
-        match self.pick.take() {
-            Some(pick) if pick.snoozing => return self.show_due(),
-            Some(pick) if pick.snapped => return self.show_snap(),
+        match self.pick.take().map(|pick| pick.origin) {
+            Some(Origin::Due) => return self.show_due(),
+            Some(Origin::Snap) => return self.show_snap(),
             _ => {}
         }
         self.snapped.take();
@@ -1086,7 +1226,7 @@ impl Desk {
         let Some(reminder) = reminder else { return self.card_over() };
         let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
         let pick = Pick {
-            snoozing: true,
+            origin: Origin::Due,
             ..Pick::new(Some(reminder.id), &reminder.name, tomorrow, Repeat::Once, None)
         };
         self.start_pick(pick, &reminder.note, false);
@@ -1105,9 +1245,13 @@ impl Desk {
                 self.saved(self.store.remove(id));
                 return self.card_over();
             }
-            Some(Undo::Shelf(put, snap)) => {
+            Some(Undo::Shelf(put, before)) => {
                 self.shelf.take_back(&put);
-                return if snap { self.show_snap() } else { self.card_over() };
+                return match before {
+                    Some(Mode::Case) => self.ui().invoke_open_case(),
+                    Some(_) => self.show_snap(),
+                    None => self.card_over(),
+                };
             }
             Some(Undo::Pin) => {
                 self.computer.pin_again();
@@ -1200,7 +1344,7 @@ impl Desk {
             }
             None => (next_hour(now), Repeat::Once, None),
         };
-        let pick = Pick { snapped: true, ..Pick::new(None, &found.name, at, repeat, date) };
+        let pick = Pick { origin: Origin::Snap, ..Pick::new(None, &found.name, at, repeat, date) };
         self.start_pick(pick, &note_from(&found), false);
     }
 
@@ -1215,11 +1359,29 @@ impl Desk {
         free && !ui.get_hidden()
     }
 
-    /// Puts the picture on the shelf.
+    /// Puts the picture on the shelf, together with the text in it.
     fn keep_snap(&self) {
         let name = Snap::get(&self.ui()).get_name();
-        if let Some(put) = self.shelf.put_snap(&name) {
-            self.say(&name, "On your shelf", Undo::Shelf(put, true));
+        let text = self.snapped.borrow().as_ref().map(|found| found.text.clone()).unwrap_or_default();
+        if let Some(put) = self.shelf.put_snap(&name, &text) {
+            let said = if text.is_empty() { "On your shelf" } else { "Kept with its text" };
+            self.say(&name, said, Undo::Shelf(put, Some(Mode::Snapped)));
+        }
+    }
+
+    /// Puts the text in Case on the shelf, just as it is there.
+    fn keep_case(&self) {
+        let text = LetterCase::get(&self.ui()).get_text();
+        self.keep(&Load::Text(text.trim_matches('\n').into()), Some(Mode::Case));
+    }
+
+    /// `before` is what opens again after Undo.
+    fn keep(&self, load: &Load, before: Option<Mode>) {
+        let put = if load.is_empty() { Vec::new() } else { self.shelf.put(load) };
+        if !put.is_empty() {
+            self.say(&load.name(), "On your shelf", Undo::Shelf(put, before));
+        } else if before.is_none() {
+            self.card_over();
         }
     }
 
@@ -1285,13 +1447,7 @@ impl Desk {
             (Zone::Snippet, Load::Text(text)) => self.drawer.add_text("", text),
             (Zone::Convert | Zone::Snippet, _) => self.card_over(),
             (Zone::Remind, _) => self.remind_of(load),
-            (Zone::Keep, _) => {
-                let put = self.shelf.put(load);
-                if put.is_empty() {
-                    return self.card_over();
-                }
-                self.say(&load.name(), "On your shelf", Undo::Shelf(put, false));
-            }
+            (Zone::Keep, _) => self.keep(load, None),
         }
     }
 
@@ -1312,8 +1468,18 @@ impl Desk {
             }
         };
         let note: String = note.trim().chars().take(LONGEST_NOTE).collect();
-        let pick = Pick { dropped: true, ..Pick::new(None, &name, at, repeat, date) };
+        let pick = Pick { origin: Origin::Drop, ..Pick::new(None, &name, at, repeat, date) };
         self.start_pick(pick, &note, false);
+    }
+}
+
+/// The name and the note for a typed line. When a whole message was pasted, its start becomes the name, and
+/// all of it goes in the note.
+fn split(name: &str, typed: &str) -> (String, String) {
+    if name.chars().count() > LONGEST_NAME {
+        (named(name), typed.into())
+    } else {
+        (name.into(), String::new())
     }
 }
 
@@ -1334,9 +1500,7 @@ impl Pick {
     fn new(id: Option<i64>, name: &str, at: Moment, repeat: Repeat, date: Option<u32>) -> Pick {
         Pick {
             id,
-            snoozing: false,
-            snapped: false,
-            dropped: false,
+            origin: Origin::List,
             old_name: name.into(),
             at,
             repeat,
@@ -1370,6 +1534,10 @@ impl Pick {
     fn hear(&mut self, text: &str, now: Moment) {
         let own = self.at.minute();
         let heard = read(text, now);
+        if let Some(what) = heard.no_such {
+            self.bad = Some(format!("There’s no {what}"));
+            return;
+        }
         if let Some(gone) = heard.passed {
             self.bad = Some(format!("{} has passed", say::time(gone.minute())));
             return;

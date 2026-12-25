@@ -1,14 +1,15 @@
-//! A long list that shows five rows and scrolls. Snippets and the shelf both use it.
+//! A long list that shows a few rows and scrolls. Snippets, the shelf and the history all use it.
 
 use slint::{Model, VecModel};
 use std::cell::Cell;
 
-/// The list shows this many, and then it scrolls.
+/// Most lists show this many, and then they scroll.
 pub const ROWS: usize = 5;
 
 /// Which part of a list shows, and which row is lit.
-#[derive(Default)]
 pub struct Part {
+    /// How many rows show.
+    pub rows: usize,
     /// How many are scrolled away above.
     above: Cell<usize>,
     /// What Enter uses, counted from the first one that was found.
@@ -16,6 +17,10 @@ pub struct Part {
 }
 
 impl Part {
+    pub fn of(rows: usize) -> Part {
+        Part { rows, above: Cell::new(0), lit: Cell::new(None) }
+    }
+
     /// Back to the top. While searching, the first one is always lit.
     pub fn start(&self, searching: bool) {
         self.above.set(0);
@@ -24,11 +29,11 @@ impl Part {
 
     /// How many are scrolled away above, now that this many were found.
     pub fn above(&self, found: usize) -> usize {
-        self.above.set(self.above.get().min(found.saturating_sub(ROWS)));
+        self.above.set(self.above.get().min(found.saturating_sub(self.rows)));
         self.above.get()
     }
 
-    /// Is this one of the five lit?
+    /// Is this one of the rows that show lit?
     pub fn is_lit(&self, row: usize) -> bool {
         self.lit.get() == Some(self.above.get() + row)
     }
@@ -48,7 +53,7 @@ impl Part {
             None => 0,
         };
         self.lit.set(Some(next));
-        self.above.set(self.above.get().clamp((next + 1).saturating_sub(ROWS), next));
+        self.above.set(self.above.get().clamp((next + 1).saturating_sub(self.rows), next));
     }
 
     /// The mouse is on this row, or on none of them. True if another one is lit now.

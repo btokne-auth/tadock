@@ -201,7 +201,7 @@ export component EditScreen inherits Rectangle {
         }
         hint := Text {
             // The time comes first, and this gets the room that is left. Unless it says what's wrong.
-            property <length> room: min(156px, Picker.bad ? 156px : parent.width - when.needs - 58px);
+            property <length> room: Picker.bad ? 176px : min(156px, parent.width - when.needs - 58px);
             x: parent.width - self.width - 42px;
             width: room < 40px ? 0px : min(room, self.preferred-width);
             text: Picker.hint;

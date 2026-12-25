@@ -13,13 +13,14 @@ export struct Item {
     fresh: bool, // just added or changed
 }
 
-// nothing: the field is empty. ready: it has a time. asks: no time yet. gone: that time has passed.
-export enum Heard { nothing, ready, asks, gone }
+// nothing: the field is empty. ready: it has a time. asks: no time yet. wrong: that time has passed, or it
+// doesn't exist.
+export enum Heard { nothing, ready, asks, wrong }
 
 // The list, quick add and the resting pill.
 export global Reminders {
     in property <[Item]> items;
-    in property <string> finished; // "3 done today"
+    in property <string> finished; // "3 done today". Empty if nothing was ever finished
     in property <string> pill-name: "Nothing left to do";
     in property <string> pill-time;
     in property <bool> late; // something was missed, so she keeps her eyes open
@@ -27,8 +28,9 @@ export global Reminders {
     in property <int> new: -1; // the row that was just added or changed
 
     in-out property <string> typed;
+    in property <string> sample: "Pasa report bukas 3pm"; // what to type, another one every time
     in property <Heard> heard;
-    in property <string> chip; // the time it understood
+    in property <string> chip; // the time it understood, or what's wrong with it
     in property <string> guess; // two quick times when none was typed
     in property <string> second-guess;
     in property <bool> nudge;
@@ -40,6 +42,44 @@ export global Reminders {
     callback tick(int); // press again to take it back
     callback undo-delete(int);
     callback change(int, bool); // true: start with the name
+}
+
+// One row in the history: a day, or something that was finished on it.
+export struct Past {
+    id: int, // below 0 for a day
+    name: string, // "Yesterday", or what was finished
+    line: string, // "5 done", "2:15 PM", "Copied" or "Removed"
+    button: string, // "Copy" for a day, or "Put back" or "Do again"
+    noted: bool,
+    picked: bool, // what Enter uses
+    copied: bool,
+    gone: bool, // just removed
+}
+
+// Everything that was finished, by day.
+export global History {
+    in property <[Past]> rows; // only the ones that show
+    in property <int> all; // rows
+    in property <int> found;
+    in property <int> above; // how many are scrolled away
+    in property <string> hint; // "Find in 14 done"
+    in property <string> none; // "Nothing done called “zzz”"
+    in property <string> button; // "Copy week", "Copy all" or "Copy these"
+    in property <bool> can-copy;
+    in property <bool> copied;
+    in-out property <string> find;
+    callback begin();
+    callback search();
+    callback enter();
+    callback arrow(int); // up is -1, down is 1
+    callback scroll(int); // to this many rows above
+    callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
+    callback copy(); // the button beside the field
+    callback use(int); // the button on a row
+    callback open(int); // to look at it, and do it again
+    callback remove(int);
+    callback undo-remove(int);
+    callback back();
 }
 
 export struct DayCell {
@@ -170,9 +210,12 @@ export global Snippets {
     callback back();
 }
 
+export enum Kept { file, folder, picture, link, text }
+
 // One row on the shelf.
 export struct Shelved {
     id: int,
+    what: Kept,
     name: string,
     file: bool, // the end of its name is the kind of file, so that always shows
     line: string, // "7 days left", "Stays" or "Copied"
@@ -181,7 +224,7 @@ export struct Shelved {
     kept: bool,
     gone: bool, // just removed
     quiet: bool, // the line says something new, so the mouse doesn't change it into buttons
-    words: bool, // it's a text file, so its text can be copied
+    words: bool, // it's a text file, or a picture that was kept with its text, so that can be copied
     opens: bool,
     renaming: bool,
     picked: bool, // what Enter copies
@@ -216,13 +259,14 @@ export global Shelf {
     callback add();
 
     // The screen with a text that is on the shelf.
+    in property <Kept> text-of; // a file, a picture or a text
     in property <string> text-name; // empty if it has no name of its own
-    in property <string> text;
-    in property <bool> text-file; // it's a file, so it can also open in its own app
+    in-out property <string> text; // a change is saved when this closes. What is in a file can't be changed here
     in property <bool> text-copied;
     callback copy-text();
+    callback save-text(); // as a TXT file
     callback to-snippets();
-    callback open-file();
+    callback open-file(); // the file or the picture, in its own app
     callback close-text();
 }
 
@@ -238,6 +282,7 @@ export global LetterCase {
     callback paste();
     callback pick(int);
     callback copy();
+    callback keep(); // on the shelf
 }
 
 // Turns a file into another kind. Nothing starts before the user presses the green button.
@@ -302,6 +347,8 @@ export global Settings {
     in property <int> look; // 0: like Windows, 1: light, 2: dark
     in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <bool> case-copies; // picking a case also copies the text
+    in property <int> finished; // how many finished reminders are saved
+    in property <bool> cleared; // they were just cleared, but they can still come back
     in property <string> shortcut: "Ctrl + Alt + Q";
     in property <string> snap-shortcut: "Ctrl + Alt + W";
     in property <string> version;
@@ -310,4 +357,5 @@ export global Settings {
     callback set-look(int);
     callback set-shelf(int);
     callback set-case-copies(bool);
+    callback clear-finished(); // or bring them back
 }

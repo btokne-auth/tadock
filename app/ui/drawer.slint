@@ -56,7 +56,7 @@ export component SnippetsScreen inherits Rectangle {
         hint: Snippets.hint;
         label: "Find a snippet";
         text <=> Snippets.find;
-        can-add: Snippets.can-add;
+        main: Snippets.can-add;
         all: Snippets.all;
         found: Snippets.found;
         above: Snippets.above;
@@ -66,7 +66,7 @@ export component SnippetsScreen inherits Rectangle {
         arrow(way) => { Snippets.arrow(way); }
         scroll(above) => { Snippets.scroll(above); }
         point(i) => { Snippets.point(i); }
-        add => { Snippets.add(); }
+        press => { Snippets.add(); }
         for item[i] in Snippets.rows: SnippetRow {
             x: 0px;
             y: 40px * i;
@@ -116,7 +116,7 @@ export component SnippetScreen inherits Rectangle {
     }
 }
 
-// Type or paste text, pick a case, and copy it.
+// Type or paste text, pick a case, and copy it or keep it on the shelf.
 export component CaseScreen inherits Rectangle {
     in property <length> room;
     out property <length> full-h: 134px + text.full-h;
@@ -161,7 +161,8 @@ export component CaseScreen inherits Rectangle {
     Choices {
         x: 10px; y: 20px + text.full-h; height: 36px;
         names: ["UPPER", "lower", "Sentence", "Title"];
-        each: 77px;
+        each: 0px;
+        size: 13px;
         picked: LetterCase.picked;
         pick(i) => {
             LetterCase.pick(i);
@@ -169,7 +170,15 @@ export component CaseScreen inherits Rectangle {
         }
     }
     Button {
-        x: parent.width - 94px; y: 20px + text.full-h; width: 84px;
+        x: copy.x - self.width - 8px; y: 20px + text.full-h; width: 62px;
+        pad: 10px;
+        text: "Keep";
+        off: Snippets.blank(LetterCase.text);
+        clicked => { LetterCase.keep(); }
+    }
+    copy := Button {
+        x: parent.width - self.width - 10px; y: 20px + text.full-h; width: 74px;
+        pad: 10px;
         text: LetterCase.copied ? "Copied" : "Copy";
         main: !LetterCase.copied;
         good: LetterCase.copied;

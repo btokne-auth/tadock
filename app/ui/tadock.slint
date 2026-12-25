@@ -5,8 +5,9 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
-import { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Names, Picker, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour } from "data.slint";
+import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Picker, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour } from "data.slint";
 import { ListScreen } from "list.slint";
+import { HistoryScreen } from "history.slint";
 import { EditScreen } from "edit.slint";
 import { CaseScreen, SnippetScreen, SnippetsScreen } from "drawer.slint";
 import { ShelfScreen, TextScreen } from "shelf.slint";
@@ -15,14 +16,14 @@ import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } f
 import { Pinned } from "pin.slint";
 import { TourScreen } from "tour.slint";
 
-export { Card, Convert, DayCell, Dropped, Heard, Item, LetterCase, Look, Names, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
+export { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
 
-// nap: only the cat. rest: the pill. open, edit, settings, tour ("How to use"), snippets, snippet (adding or changing one),
-// case, convert, shelf and text (one from the shelf) take the keyboard.
+// nap: only the cat. rest: the pill. open (the list), history, edit, settings, tour ("How to use"), snippets, snippet
+// (adding or changing one), case, convert, shelf and text (one from the shelf) take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
 // dropped: a file is over her. making, made and problem: a new file is on its way, is there, or isn't.
-export enum Mode { nap, rest, open, edit, settings, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
+export enum Mode { nap, rest, open, history, edit, settings, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -67,15 +68,15 @@ export component TaDock inherits Window {
     // The panel is open, but another window has the keyboard: for a moment after something was copied,
     // while the text for a new snippet is copied from there, or while a file is dragged from there.
     in-out property <bool> aside;
-    out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.edit || mode == Mode.settings || mode == Mode.tour
+    out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.history || mode == Mode.edit || mode == Mode.settings || mode == Mode.tour
         || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf
         || mode == Mode.text || (mode == Mode.made && Convert.renaming));
     // These stay open next to other windows.
     out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert;
-    property <bool> with-tools: mode == Mode.open || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
+    property <bool> with-tools: mode == Mode.open || mode == Mode.history || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     out property <bool> on-cat: cat-area.has-hover;
-    out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.edit && edit.on-text)
+    out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.history && history.on-text) || (mode == Mode.edit && edit.on-text)
         || (mode == Mode.snippets && snippets.on-text) || (mode == Mode.snippet && snippet.on-text)
         || (mode == Mode.case && case.on-text) || (mode == Mode.made && made.on-text) || (mode == Mode.shelf && shelf.on-text)
         || (mode == Mode.text && text.on-text);
@@ -112,6 +113,10 @@ export component TaDock inherits Window {
         root.go(Mode.open);
         list.start();
     }
+    public function open-history() {
+        root.go(Mode.history);
+        history.start();
+    }
     public function open-snippets() {
         root.go(Mode.snippets);
         snippets.start();
@@ -119,6 +124,10 @@ export component TaDock inherits Window {
     public function open-snippet(with-name: bool) {
         root.go(Mode.snippet);
         snippet.start(with-name);
+    }
+    public function open-case() {
+        root.go(Mode.case);
+        case.start();
     }
     public function open-convert() { root.go(Mode.convert); }
     public function open-shelf() {
@@ -145,8 +154,7 @@ export component TaDock inherits Window {
             root.open-snippets();
         } else if (tool == 3) {
             LetterCase.begin();
-            root.go(Mode.case);
-            case.start();
+            root.open-case();
         } else {
             Shelf.begin();
             root.open-shelf();
@@ -179,6 +187,7 @@ export component TaDock inherits Window {
         mode == Mode.nap ? { w: 64px, h: 20px, r: 10px, top: 28px, cat: 42px, cat-x: 11px, cat-y: -23px, tail: 0.05 }
         : mode == Mode.rest ? { w: 272px, h: 36px, r: 18px, top: 30px, cat: 42px, cat-x: 16px, cat-y: -22px, tail: 0.05 }
         : mode == Mode.open ? { w: 424px, h: list.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.history ? { w: 424px, h: history.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.edit ? { w: 480px, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.snippets ? { w: 424px, h: snippets.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.snippet ? { w: 424px, h: snippet.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -200,7 +209,7 @@ export component TaDock inherits Window {
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover;
     property <bool> stays: near || menu || sliding || Reminders.peek;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
-    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.shelf || mode == Mode.text || copied ? Mood.happy
+    property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.history || mode == Mode.shelf || mode == Mode.text || copied ? Mood.happy
         : mode == Mode.dropped || (mode == Mode.convert && Convert.over) ? Mood.curious
         : mode == Mode.problem ? Mood.worried
         : small && watches ? Mood.curious
@@ -353,7 +362,12 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.open;
                 x: 0px; y: 0px; width: 424px; height: list.full-h;
-                list := ListScreen { }
+                list := ListScreen { see-finished => { History.begin(); root.open-history(); } }
+            }
+            Screen {
+                on: mode == Mode.history;
+                x: 0px; y: 0px; width: 424px; height: history.full-h;
+                history := HistoryScreen { }
             }
             Screen {
                 on: mode == Mode.edit;
@@ -363,7 +377,7 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.settings;
                 x: 0px; y: 0px; width: 424px; height: settings.full-h;
-                settings := SettingsScreen { back => { root.open(); } how => { root.open-tour(); } }
+                settings := SettingsScreen { room: screen-h - 48px - 12px; back => { root.open(); } how => { root.open-tour(); } }
             }
             // Only there while it's open, because its scenes keep moving.
             if mode == Mode.tour: TourScreen {

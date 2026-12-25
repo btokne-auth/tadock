@@ -93,6 +93,9 @@ impl reminders::Computer for Pretend {
     fn there(&self, path: &Path) -> bool {
         !path.ends_with("Old invoice.pdf")
     }
+    fn is_folder(&self, path: &Path) -> bool {
+        path.extension().is_none()
+    }
     fn size(&self, _path: &Path) -> u64 {
         0
     }
@@ -104,6 +107,9 @@ impl reminders::Computer for Pretend {
     }
     fn text_in(&self, _path: &Path) -> Result<String, &'static str> {
         Ok(NOTES.into())
+    }
+    fn save_text(&self, name: &str, _text: &str) -> Option<PathBuf> {
+        Some(format!("{name}.txt").into())
     }
     fn clean_up(&self, _except: &[PathBuf]) {}
 }

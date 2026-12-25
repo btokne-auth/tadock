@@ -231,7 +231,8 @@ component ShelfThing inherits Rectangle {
     in property <bool> tools; // what shows while the mouse is on it
     height: 38px;
     Rectangle { border-radius: 10px; background: hot ? Look.button : transparent; animate background { duration: Look.quick; } }
-    Text { x: 12px; text: name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+    Icon { x: 11px; y: 10px; size: 18px; commands: Drawings.file; tint: Look.muted; }
+    Text { x: 36px; text: name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
     if tools: Icon { x: parent.width - 202px; y: 11px; size: 16px; commands: Drawings.pen; tint: Look.muted; }
     if tools: Text { x: parent.width - 168px; text: "Open"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
     if tools: Text { x: parent.width - 122px; text: "Remove"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
@@ -393,6 +394,47 @@ component Changed inherits Stage {
         }
     }
     Pointer { to-x: t < 2 ? 330px : t < 6 ? 130px : t < 9 ? 340px : t < 12 ? 226px : 384px; to-y: t < 2 ? 148px : t < 6 ? 72px : t < 9 ? 104px : t < 12 ? 152px : 146px; down: t == 4 || t == 10; }
+}
+
+// "3 done today" opens everything that was finished.
+component Finishing inherits Stage {
+    steps: 17; best: 8;
+    property <int> t: root.tick;
+    property <bool> open: t >= 5;
+    property <bool> copied: t >= 11;
+    Notch {
+        w: 352px; h: open ? 126px : 84px; top: 42px; cat: 54px;
+        mood: open ? Mood.happy : Mood.awake;
+        Shown {
+            on: !open; width: 352px; height: 84px;
+            Task { x: 6px; y: 7px; width: parent.width - 12px; name: "Pasa report"; when: "Tomorrow"; time: "3:00"; }
+            Rectangle {
+                x: 6px; y: 46px; width: parent.width - 12px; height: 31px;
+                border-radius: 8px;
+                background: t >= 2 ? Look.button : transparent;
+                Icon { x: 11px; y: 6px; size: 18px; commands: Drawings.done; tint: Look.muted; }
+                Text { x: 40px; text: "3 done today"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+                Icon { x: parent.width - 28px; y: 7px; size: 16px; commands: Drawings.right; tint: Look.muted; }
+            }
+        }
+        Shown {
+            on: open; width: 352px; height: 126px;
+            Field {
+                x: 8px; y: 8px; width: parent.width - 16px; height: 36px; hint: "     Find in 14 done"; size: 14px; cursor: false;
+                Icon { x: 8px; y: 9px; size: 18px; commands: Drawings.left; tint: Look.text; }
+                Button { x: parent.width - self.width - 4px; y: 4px; width: 92px; height: 28px; radius: 8px; pad: 6px; text: copied ? "Copied" : "Copy week"; good: copied; }
+            }
+            Text { x: 16px; y: 49px; height: 20px; text: "Today"; color: Look.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+            Text { x: parent.width - self.width - 16px; y: 49px; height: 20px; text: "3 done"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            for done[i] in [{ name: "Team update", time: "2:15 PM" }, { name: "Send the invoice", time: "10:20 AM" }]: Rectangle {
+                x: 6px; y: 71px + i * 27px; width: parent.width - 12px; height: 27px;
+                Ring { x: 10px; y: 3px; on: true; }
+                Text { x: 40px; text: done.name; color: Look.text; font-size: 14px; vertical-alignment: center; }
+                Text { x: parent.width - self.width - 10px; text: done.time; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            }
+        }
+    }
+    Pointer { to-x: t < 1 || t > 13 ? 383px : t < 7 ? 130px : 318px; to-y: t < 1 || t > 13 ? 146px : t < 7 ? 104px : 68px; down: t == 4 || t == 10; }
 }
 
 // The screen dims, and a box is dragged around a message.
@@ -677,20 +719,31 @@ component Pasted inherits Stage {
     Pointer { to-x: t < 2 ? 383px : t < 9 ? 150px : 362px; to-y: t < 2 ? 144px : t < 9 ? (a-file ? 70px : 108px) : 144px; down: t == 5 || t == 6; }
 }
 
-// Another case, and Copy.
+// Another case and Copy, or Keep, and then it's on the shelf.
 component Cases inherits Stage {
-    steps: 15; best: 7;
+    in property <bool> keeps;
+    steps: keeps ? 13 : 15; best: keeps ? 3 : 7;
     property <int> t: root.tick;
-    property <bool> nicer: t >= 5;
-    property <bool> copied: t >= 10;
+    property <bool> nicer: keeps || t >= 5;
+    property <bool> copied: !keeps && t >= 10;
+    property <bool> said: keeps && t >= 5 && t < 11;
     Notch {
-        w: 368px; h: 98px; top: 46px; cat: 58px;
-        mood: copied ? Mood.happy : Mood.awake;
-        Field { width: parent.width - 16px; text: nicer ? "See you at lunch" : "SEE YOU AT LUNCH"; cursor: false; }
-        Choices { x: 8px; y: 55px; height: 35px; names: ["UPPER", "lower", "Sentence", "Title"]; each: 66px; size: 13px; picked: nicer ? 2 : -1; }
-        Button { x: 284px; y: 55px; height: 35px; width: 76px; text: copied ? "Copied" : "Copy"; main: !copied; good: copied; }
+        w: said ? 336px : 384px; h: said ? 42px : 98px; top: said ? 40px : 46px; cat: said ? 50px : 58px;
+        mood: copied || said ? Mood.happy : Mood.awake;
+        Shown {
+            on: !said; width: 384px; height: 98px;
+            Field { width: parent.width - 16px; text: nicer ? "See you at lunch" : "SEE YOU AT LUNCH"; cursor: false; }
+            Choices { x: 8px; y: 55px; height: 35px; names: ["UPPER", "lower", "Sentence", "Title"]; each: 0px; size: 12px; picked: nicer ? 2 : -1; }
+            Button { x: 256px; y: 55px; height: 35px; width: 52px; pad: 6px; text: "Keep"; }
+            Button { x: 314px; y: 55px; height: 35px; width: 62px; pad: 6px; text: copied ? "Copied" : "Copy"; main: !copied; good: copied; }
+        }
+        Shown { on: said; width: 336px; height: 42px; Said { name: "See you at lunch"; said: "On your shelf"; } }
     }
-    Pointer { to-x: t < 2 ? 383px : t < 7 ? 194px : t < 12 ? 344px : 383px; to-y: t < 2 || t > 11 ? 146px : 124px; down: t == 4 || t == 9; }
+    Pointer {
+        to-x: t < 1 || t > (keeps ? 6 : 11) ? 386px : keeps ? 288px : t < 7 ? 172px : 352px;
+        to-y: t < 1 || t > (keeps ? 6 : 11) ? 150px : 124px;
+        down: keeps ? t == 4 : t == 4 || t == 9;
+    }
 }
 
 // What is in a text file, and what can be done with it.
@@ -712,16 +765,16 @@ component Reading inherits Stage {
             Box {
                 x: 10px; y: 10px; width: parent.width - 20px; height: 66px;
                 Text { x: 12px; y: 1px; height: 31px; text: "Notes.txt"; color: Look.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                Text { x: parent.width - self.width - 14px; y: 1px; height: 31px; text: "Open file"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
                 Line { x: 12px; y: 32px; width: parent.width - 24px; }
                 Text { x: 12px; y: 33px; height: 32px; text: "Room 301. Bring an ID and the list of names."; color: Look.text; vertical-alignment: center; }
             }
             Button { x: 10px; y: 82px; height: 34px; width: 56px; pad: 6px; text: "Back"; }
-            Button { x: 72px; y: 82px; height: 34px; width: 58px; pad: 6px; text: "Open"; }
-            Button { x: 136px; y: 82px; height: 34px; width: 122px; pad: 6px; text: "Add to snippets"; }
-            Button { x: 264px; y: 82px; height: 34px; width: 94px; pad: 6px; text: copied ? "Copied" : "Copy text"; main: !copied; good: copied; }
+            Button { x: 72px; y: 82px; height: 34px; width: 130px; pad: 6px; text: "Add to snippets"; }
+            Button { x: 208px; y: 82px; height: 34px; width: 150px; pad: 6px; text: copied ? "Copied" : "Copy text"; main: !copied; good: copied; }
         }
     }
-    Pointer { to-x: t < 1 || t > 12 ? 383px : t < 7 ? 236px : 318px; to-y: t < 1 || t > 12 ? 146px : t < 7 ? 74px : 150px; down: t == 4 || t == 10; }
+    Pointer { to-x: t < 1 || t > 12 ? 383px : t < 7 ? 236px : 300px; to-y: t < 1 || t > 12 ? 146px : t < 7 ? 74px : 150px; down: t == 4 || t == 10; }
 }
 
 // Keep, so it doesn't clear.
@@ -765,11 +818,12 @@ export component TourScreen inherits Rectangle {
             { title: "Type it the way you say it", text: "English or Taglish, with a day or a time in it. Then press Enter." },
             { title: "She tells you when it’s time", text: "Press Done, or snooze it until any day and time you like." },
             { title: "Change it anytime", text: "Click a reminder to change its name, note, day or time. Click the ring when it’s done." },
+            { title: "See what you finished", text: "It’s all there, by day. Copy a week of it for a report, do something again, or remove it." },
         ] },
         { name: "Snap", line: "Grab anything on your screen", pages: [
             { title: "Drag a box around anything", text: "Press Snap, or Ctrl + Alt + W. The screen dims, and you drag a box over the part you want." },
             { title: "She reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
-            { title: "Pin it, or keep it", text: "Pin leaves the picture on top of your other windows. Keep puts it on your shelf." },
+            { title: "Pin it, or keep it", text: "Pin leaves the picture on top of your other windows. Keep puts it on your shelf, with its text." },
         ] },
         { name: "Convert", line: "Turn a file into another kind", pages: [
             { title: "Pull a file up to her", text: "Press on the file, keep holding the button, and let go on Convert. Or open Convert and press Choose file." },
@@ -783,11 +837,12 @@ export component TourScreen inherits Rectangle {
         ] },
         { name: "Case", line: "UPPER, lower, Sentence, Title", pages: [
             { title: "Change the case of any text", text: "Copy the text, open Case, pick one, and press Copy. Settings can make it copy as soon as you pick." },
+            { title: "Keep it for later", text: "Keep puts the text on your shelf, just as it is. There you can copy it again or change it." },
         ] },
         { name: "Shelf", line: "Files, links and text for later", pages: [
             { title: "Put it on the shelf", text: "Pull a file, a link or some text up to her, and let go on Keep. Snaps can go there, too." },
             { title: "Click it to copy it again", text: "Point at one for more. The pencil renames the real file. Remove never deletes your file." },
-            { title: "Read a text file right there", text: "Open shows what’s in it. From there you can copy all of it, or make it a snippet." },
+            { title: "Read and change text there", text: "Open shows the text of a note, a snap or a text file. Copy it, or make it a snippet or a TXT file." },
             { title: "It clears by itself", text: "Things stay for 7 days, unless you change that in Settings. Press Keep for what should stay." },
         ] },
     ];
@@ -860,6 +915,7 @@ export component TourScreen inherits Rectangle {
             if at == 10: Typed { }
             if at == 11: Due { }
             if at == 12: Changed { }
+            if at == 13: Finishing { }
             if at == 20: Boxed { }
             if at == 21: Found { }
             if at == 22: Pins { }
@@ -870,6 +926,7 @@ export component TourScreen inherits Rectangle {
             if at == 40: Saved { }
             if at == 41: Pasted { }
             if at == 50: Cases { }
+            if at == 51: Cases { keeps: true; }
             if at == 60: Dragged { place: 2; }
             if at == 61: Pasted { a-file: true; }
             if at == 62: Reading { }
