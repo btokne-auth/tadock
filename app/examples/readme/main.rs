@@ -1,4 +1,4 @@
-//! Makes the pictures for README.md. Everything in them is the real TaDock: a mouse and a keyboard use her
+//! Makes the pictures for README.md. Everything in them is the real TaDock: a mouse and a keyboard use it
 //! in front of a simple desktop, and one picture is taken every 40 ms.
 //! It needs ffmpeg. Run it with: cargo run --example readme
 //! They are saved in docs/pictures, each one in light and in dark. With a name, it only makes that one.
@@ -27,7 +27,7 @@ mod shelf;
 mod stage {
     slint::slint! {
         #[edition = "1.19"]
-        export { Behind, Cat, Front, Look, Mood, Place, Says } from "examples/readme/stage.slint";
+        export { Behind, Cat, Front, Look, Mood, Place, Portrait, Says } from "examples/readme/stage.slint";
     }
 }
 
@@ -70,7 +70,7 @@ fn desktop(place: Place, dark: bool, clipboard: &'static str) -> Film {
 }
 
 impl Film {
-    /// Opens her with a click, and picks one of the tools at the bottom.
+    /// Opens it with a click, and picks one of the tools at the bottom.
     fn open(&self, tool: Option<usize>) {
         self.go((self.w / 2.0, 20.0), 640);
         self.roll(160);
@@ -84,7 +84,7 @@ impl Film {
         }
     }
 
-    /// Pulls the first file of the folder up to her, and lets go on one of the three places.
+    /// Pulls the first file of the folder up to the cat, and lets go on one of the three places.
     fn pull_up(&self, name: &str, zone: usize) {
         self.go((164.0, 246.0), 640);
         self.press(true);
@@ -117,7 +117,7 @@ impl Film {
         pass(1000);
     }
 
-    /// The mouse goes back to where it started, and she goes back to sleep.
+    /// The mouse goes back to where it started, and the cat goes back to sleep.
     fn end(&self) {
         self.go(WAITING, 640);
         match self.ui.get_mode() {
@@ -162,7 +162,7 @@ fn pin(dark: bool) {
     let film = desktop(Place::Chat, dark, "");
     let messages = chat(&[("Ana", "Room 301, Sample Building, Makati po"), ("Leo", "See you there!")]);
     film.behind.set_chat(messages.clone());
-    // The same chat without the mouse and without her, to cut the picture from.
+    // The same chat without the mouse and without TaDock, to cut the picture from.
     let screen = desktop(Place::Chat, dark, "");
     screen.behind.set_chat(messages);
     film.start("pin", &CLIP);
@@ -202,7 +202,7 @@ fn pin(dark: bool) {
     film.end();
 }
 
-/// Typed today, half in Tagalog. The next day she says when it's time.
+/// Typed today, half in Tagalog. The next day the cat says when it's time.
 fn remind(dark: bool) {
     let film = desktop(Place::Chat, dark, "");
     film.behind.set_chat(chat(&[("Leo", "Pa-submit ng report bukas 3pm, salamat!"), ("", "Okay po")]));
@@ -230,7 +230,7 @@ fn remind(dark: bool) {
     film.end();
 }
 
-/// A Word file is pulled up to her, and becomes a PDF.
+/// A Word file is pulled up to the cat, and becomes a PDF.
 fn convert(dark: bool) {
     let film = desktop(Place::Folder, dark, "");
     film.behind.set_files(names(&["Report.docx", "Budget.xlsx", "Notes.txt"]));
@@ -345,7 +345,7 @@ fn shelf(dark: bool) {
 
 // The single pictures
 
-/// Only her, on a desktop with nothing else on it.
+/// Only TaDock, on a desktop with nothing else on it.
 fn alone(height: f32, dark: bool) -> Film {
     let film = Film::new((520.0, height), 2.0, dark, "");
     film.ui.invoke_open();
@@ -478,9 +478,12 @@ fn guide(dark: bool) {
 }
 
 fn settings(dark: bool) {
-    let film = alone(640.0, dark);
+    let film = alone(778.0, dark);
     // Something was finished before, so there's something to clear.
     film.tick("submit the form");
+    let settings = film.ui.global::<Settings>();
+    settings.invoke_set_cat(Cat::Calico);
+    settings.set_cat_name("Mochi".into());
     film.ui.set_mode(Mode::Settings);
     film.still("settings");
 }

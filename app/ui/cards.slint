@@ -1,6 +1,7 @@
 // The cards that come up by themselves, and the settings.
-import { Look } from "look.slint";
-import { Button, Choices, Drawings, Icon, IconButton, Line, More, Ring, Switch } from "parts.slint";
+import { Cat, Look } from "look.slint";
+import { CatOnLedge, Mood } from "cat.slint";
+import { Box, Button, Choices, Drawings, Icon, IconButton, Line, More, Ring, Switch, Typing } from "parts.slint";
 import { MadeWithSlint } from "badge.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
@@ -143,25 +144,49 @@ component Keys inherits Text {
     vertical-alignment: center;
 }
 
-// Two settings that belong together, with a name above them.
+// Settings that belong together, with a name above them.
 component Group inherits Rectangle {
     in property <string> name;
+    in property <int> rows: 2;
     width: 400px;
-    height: 96px;
+    height: 24px + rows * 36px;
     Text { x: 14px; y: 0px; height: 22px; text: name; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    Rectangle { y: 24px; height: 72px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
+    Rectangle { y: 24px; height: rows * 36px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
     @children
+}
+
+// All six cats, as big as they are while they nap. The picked one is awake, and so is the one under the mouse.
+component Cats inherits Rectangle {
+    property <[Cat]> all: [Cat.black, Cat.tilapia, Cat.orange-tabby, Cat.calico, Cat.tuxedo, Cat.siamese];
+    property <int> over: -1;
+    out property <string> kind: Look.coat(over >= 0 ? all[over] : Look.cat).name;
+    callback pick(Cat);
+    for cat[i] in all: Rectangle {
+        property <bool> picked: cat == Look.cat;
+        x: 4px + i * 65px; y: 4px; width: 66px; height: 64px;
+        border-radius: 11px;
+        background: picked || area.pressed ? Look.button : area.has-hover ? Look.hover : transparent;
+        CatOnLedge { x: 5px; y: 10px; cat: cat; mood: picked || area.has-hover ? Mood.awake : Mood.asleep; }
+        area := TouchArea {
+            changed has-hover => { if (self.has-hover) { over = i; } else if (over == i) { over = -1; } }
+            clicked => { root.pick(cat); }
+        }
+    }
 }
 
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <int> shown: max(1, min(4, floor((room - 136px) / 102px)));
+    property <int> shown: max(1, min(5, floor((room - 172px) / 102px)));
     property <length> pulled; // how far down it was scrolled
-    property <int> above: max(0, min(4 - shown, round(pulled / 102px)));
-    out property <length> full-h: 136px + shown * 102px;
+    property <int> above: max(0, min(5 - shown, round(pulled / 102px)));
+    // The first group has a row more than the others.
+    property <length> start: above == 0 ? 36px : 0px;
+    property <length> groups-h: 36px + shown * 102px;
+    out property <length> full-h: 136px + groups-h;
     callback back();
     callback how();
+    callback wag();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Settings"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
     Rectangle {
@@ -177,14 +202,38 @@ export component SettingsScreen inherits Rectangle {
         }
     }
     groups := TouchArea {
-        x: 12px; y: 96px; width: 400px; height: shown * 102px;
+        x: 12px; y: 96px; width: 400px; height: groups-h;
         scroll-event(e) => {
-            if (shown == 4) { return reject; }
-            pulled = max(0px, min((4 - shown) * 102px, pulled - e.delta-y));
+            if (shown == 5) { return reject; }
+            pulled = max(0px, min((5 - shown) * 102px, pulled - e.delta-y));
             accept
         }
         Group {
-            y: -above * 102px; visible: above == 0;
+            y: 0px; visible: above == 0;
+            rows: 3;
+            name: "Your cat";
+            Text { x: parent.width - self.width - 14px; y: 0px; height: 22px; text: cats.kind; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+            cats := Cats { y: 24px; height: 72px; pick(cat) => { Settings.set-cat(cat); root.wag(); } }
+            Setting {
+                y: 96px; name: "Name";
+                Box {
+                    x: parent.width - self.width - 6px; y: 4px; width: 188px; height: 28px;
+                    radius: 8px;
+                    active: naming.active;
+                    naming := Typing {
+                        x: 8px; width: parent.width - 16px;
+                        size: 14px;
+                        label: "Name of your cat";
+                        hint: "Give your cat a name";
+                        text <=> Settings.cat-name;
+                        edited(text) => { Settings.name-cat(text); }
+                        accepted => { if (Settings.cat-name != "") { root.wag(); } }
+                    }
+                }
+            }
+        }
+        Group {
+            y: start + (1 - above) * 102px; visible: above <= 1 && above + shown > 1;
             name: "General";
             Setting {
                 y: 24px; first: true; name: "Start with Windows";
@@ -203,7 +252,7 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: (1 - above) * 102px; visible: above <= 1 && above + shown > 1;
+            y: start + (2 - above) * 102px; visible: above <= 2 && above + shown > 2;
             name: "Reminders";
             Setting {
                 y: 24px; first: true; name: "Sound when something is due";
@@ -224,7 +273,7 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: (2 - above) * 102px; visible: above <= 2 && above + shown > 2;
+            y: start + (3 - above) * 102px; visible: above <= 3 && above + shown > 3;
             name: "Shelf and Case";
             Setting {
                 y: 24px; first: true; name: "Shelf clears after";
@@ -243,13 +292,13 @@ export component SettingsScreen inherits Rectangle {
             }
         }
         Group {
-            y: (3 - above) * 102px; visible: above + shown > 3;
+            y: start + (4 - above) * 102px; visible: above + shown > 4;
             name: "Shortcuts";
             Setting { y: 24px; first: true; name: "Open TaDock"; Keys { x: parent.width - self.width - 14px; text: Settings.shortcut; } }
             Setting { y: 60px; name: "Snap"; Keys { x: parent.width - self.width - 14px; text: Settings.snap-shortcut; } }
         }
     }
-    More { x: parent.width - 8px; y: 120px; height: shown * 102px - 30px; all: 4; shown: root.shown; above: root.above; }
+    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: root.shown; above: root.above; }
     Text { x: 26px; y: full-h - 38px; height: 28px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     MadeWithSlint { x: parent.width - self.width - 14px; y: full-h - 38px; }
 }

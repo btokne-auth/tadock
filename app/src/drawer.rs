@@ -250,7 +250,7 @@ impl Drawer {
         self.show(Snippet { id: 0, name, text: String::new(), gone: false });
     }
 
-    /// A new one that has its text already, from the shelf or dropped on her.
+    /// A new one that has its text already, from the shelf or dropped on the cat.
     pub fn add_text(&self, name: &str, text: &str) {
         let ui = self.ui();
         let screen = Snippets::get(&ui);
@@ -267,7 +267,7 @@ impl Drawer {
         screen.set_find("".into());
         let text = text.trim_matches('\n').into();
         self.show(Snippet { id: 0, name: name.into(), text, gone: false });
-        // Nothing of it is saved yet, so it also comes back if she's closed now.
+        // Nothing of it is saved yet, so it also comes back if TaDock is closed now.
         self.adding.replace(Some(Snippet { id: 0, name: String::new(), text: String::new(), gone: false }));
     }
 
@@ -411,7 +411,7 @@ impl Drawer {
         let copied = self.copies_at_once() && self.computer.copy(&text);
         screen.set_copied(copied);
         if copied {
-            // The app from before has the keyboard, but she stays for as long as the mouse is on her, so
+            // The app from before has the keyboard, but TaDock stays for as long as the mouse is on it, so
             // another case can still be picked.
             self.done();
         }

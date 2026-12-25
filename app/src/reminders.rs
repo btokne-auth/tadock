@@ -8,7 +8,7 @@ use crate::history::History;
 use crate::rows::show;
 use crate::shelf::{LONGEST_NAME, Load, Put, Shelf, in_short as named};
 use crate::{
-    Card, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
+    Card, Cat, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
     Settings, Shelf as Screen, Snap, TaDock,
 };
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
@@ -91,7 +91,7 @@ const FRESH: Duration = Duration::from_millis(1200);
 const MOST_ROWS: usize = 200;
 /// The most letters of a snap that go into the note.
 const LONGEST_NOTE: usize = 4000;
-/// What someone could type. The empty field shows another one every time she opens.
+/// What someone could type. The empty field shows another one every time TaDock opens.
 pub const SAMPLES: [&str; 8] = [
     "Pasa report bukas 3pm",
     "Call Leo in 20 min",
@@ -116,7 +116,7 @@ enum Undo {
     Due(How),
     /// Added from a snap, so its card comes back.
     Snap(i64),
-    /// Added for something that was dropped on her.
+    /// Added for something that was dropped on the cat.
     Dropped(i64),
     /// It's on the shelf now. Afterwards, this is open again: the card of the snap, or Case.
     Shelf(Put, Option<Mode>),
@@ -139,6 +139,23 @@ impl Leaving {
     }
 }
 
+/// The most letters in the name of the cat, so it always fits on the pill.
+const LONGEST_CAT: usize = 20;
+
+const CATS: [Cat; 6] = [Cat::Black, Cat::Tilapia, Cat::OrangeTabby, Cat::Calico, Cat::Tuxedo, Cat::Siamese];
+
+/// How the picked cat is saved.
+fn cat_word(cat: Cat) -> &'static str {
+    match cat {
+        Cat::Black => "black",
+        Cat::Tilapia => "tilapia",
+        Cat::OrangeTabby => "orange tabby",
+        Cat::Calico => "calico",
+        Cat::Tuxedo => "tuxedo",
+        Cat::Siamese => "siamese",
+    }
+}
+
 /// What opened the edit screen. Back goes there again.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
@@ -147,7 +164,7 @@ enum Origin {
     Due,
     /// The card of a snap.
     Snap,
-    /// Something that was dropped on her. There is no card to go back to.
+    /// Something that was dropped on the cat. There is no card to go back to.
     Drop,
     /// Something that was finished before.
     History,
@@ -363,6 +380,8 @@ impl Desk {
             on_set_start => |desk, on| desk.set("start", if on { "on" } else { "off" });
             on_set_sound => |desk, on| desk.set("sound", if on { "on" } else { "off" });
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
+            on_set_cat => |desk, cat| desk.set("cat", cat_word(cat));
+            on_name_cat => |desk, name| desk.name_cat(&name);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
             on_clear_finished => |desk| desk.clear_finished();
@@ -398,9 +417,31 @@ impl Desk {
             _ => 1,
         });
         settings.set_case_copies(self.setting("case", "shows") == "copies");
+        settings.set_cat_name(self.setting("cat name", "").into());
         settings.set_version(env!("CARGO_PKG_VERSION").into());
+        Look::get(&ui).set_cat(
+            CATS.into_iter().find(|cat| cat_word(*cat) == self.setting("cat", "")).unwrap_or_default(),
+        );
         self.computer.start_with_windows(start);
         self.follow_look();
+    }
+
+    /// The user calls the cat something. It's saved while it's typed, so there's no button for it.
+    fn name_cat(&self, typed: &str) {
+        let short: String = typed.chars().take(LONGEST_CAT).collect();
+        if short != typed {
+            Settings::get(&self.ui()).set_cat_name(short.as_str().into());
+        }
+        self.saved(self.store.set("cat name", short.trim()));
+        self.refresh();
+    }
+
+    /// What the list and the pill say when nothing is waiting.
+    fn nothing_left(&self) -> String {
+        match self.setting("cat name", "").as_str() {
+            "" => "Nothing left to do".into(),
+            name => format!("Nothing left to do, {name}"),
+        }
     }
 
     /// Clears everything that was finished, and brings it back when it's pressed again right after.
@@ -426,7 +467,7 @@ impl Desk {
         }
     }
 
-    /// Where she sits along the top of the screen, counted from the middle.
+    /// Where the cat sits along the top of the screen, counted from the middle.
     pub fn place(&self) -> i32 {
         self.setting("place", "0").parse().unwrap_or(0)
     }
@@ -594,8 +635,9 @@ impl Desk {
                 )
             }
             (Some(_), _) => (format!("{late} missed"), "See them".into()),
-            (None, _) => ("Nothing left to do".into(), today),
+            (None, _) => (self.nothing_left(), today),
         };
+        screen.set_nothing(self.nothing_left().into());
         screen.set_pill_name(name.into());
         screen.set_pill_time(time.into());
         screen.set_late(late > 0);
@@ -734,7 +776,7 @@ impl Desk {
         self.refresh();
     }
 
-    /// Another one for the next time she opens.
+    /// Another one for the next time TaDock opens.
     fn next_sample(&self) {
         self.sample.set((self.sample.get() + 1) % SAMPLES.len());
         Reminders::get(&self.ui()).set_sample(SAMPLES[self.sample.get()].into());
@@ -820,7 +862,7 @@ impl Desk {
         ui.invoke_start_edit(with_name);
     }
 
-    /// Puts the picked day and time on the screen. While she is typing one, her text stays.
+    /// Puts the picked day and time on the screen. While the user is typing one, that text stays.
     fn show_pick(&self, keep_text: bool) {
         let pick = self.pick.borrow();
         let Some(pick) = pick.as_ref() else { return };
@@ -1117,7 +1159,7 @@ impl Desk {
                 ui.set_mode(Mode::Missed);
             }
             Mode::Nap | Mode::Rest if !self.due.borrow().is_empty() => self.show_due(),
-            // She was left open to get text for a snippet. It's still there the next time, and the
+            // TaDock was left open to get text for a snippet. It's still there the next time, and the
             // card comes up as soon as this is closed.
             Mode::Snippet | Mode::Convert if ui.get_aside() && !self.nothing_waits() => ui.invoke_fold(),
             Mode::Nap | Mode::Rest => self.converter.show_card(),
@@ -1161,7 +1203,7 @@ impl Desk {
         self.card_over();
     }
 
-    /// The card is closed. Whatever is still due waits in the list, and she keeps her eyes open.
+    /// The card is closed. Whatever is still due waits in the list, and the cat keeps its eyes open.
     pub fn card_over(&self) {
         let ui = self.ui();
         match ui.get_mode() {
@@ -1312,7 +1354,7 @@ impl Desk {
         ui.set_mode(Mode::Snapped);
     }
 
-    /// Saves it right away if there was a time. If not, she asks for one.
+    /// Saves it right away if there was a time. If not, TaDock asks for one.
     fn remind_snap(&self) {
         let now = self.computer.now();
         let draft = self.snapped.borrow().as_ref().and_then(|found| {
@@ -1348,7 +1390,7 @@ impl Desk {
         self.start_pick(pick, &note_from(&found), false);
     }
 
-    /// A picture was taken off the screen. True if she can offer to put it back: not while she's busy
+    /// A picture was taken off the screen. True if TaDock can offer to put it back: not while it's busy
     /// with something else, or can't be seen.
     pub fn unpinned(&self, name: &str) -> bool {
         let ui = self.ui();
@@ -1393,7 +1435,7 @@ impl Desk {
     }
 }
 
-/// Files: converting them, and dropping them on her. Links and text can be dropped too.
+/// Files: converting them, and dropping them on the cat. Links and text can be dropped too.
 impl Desk {
     /// The user picked files to convert. None if they changed their mind.
     pub fn files_chosen(&self, files: &[PathBuf]) {
@@ -1412,7 +1454,7 @@ impl Desk {
         self.converter.news(number, news);
     }
 
-    /// Something is dragged over her. False if she can't take it right now.
+    /// Something is dragged over the cat. False if TaDock can't take it right now.
     pub fn over(&self, load: &Load) -> bool {
         self.converter.over(load)
     }
@@ -1428,7 +1470,7 @@ impl Desk {
         self.converter.left();
     }
 
-    /// Her eyes follow something that is dragged to here, counted the same way. None: it's over.
+    /// The eyes follow something that is dragged to here, counted the same way. None: it's over.
     pub fn watch(&self, at: Option<(f32, f32)>) {
         let ui = self.ui();
         if let Some((x, y)) = at {

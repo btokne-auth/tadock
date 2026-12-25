@@ -225,11 +225,13 @@ export component ListScreen inherits Rectangle {
 
     if count == 0: Rectangle {
         x: 6px; y: 62px; width: parent.width - 12px; height: 56px;
-        Text { x: 12px; text: "Nothing left to do"; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+        property <length> beside: Reminders.finished == "" ? 0px : done.preferred-width + 36px;
+        Text { x: 12px; width: parent.width - 24px - beside; text: Reminders.nothing; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+        done := Text { visible: false; text: Reminders.finished; font-size: 13px; }
         if Reminders.finished != "": Spot {
-            x: parent.width - self.width - 2px; y: 12px; width: done.preferred-width + 36px; height: 32px;
+            x: parent.width - self.width - 2px; y: 12px; width: beside; height: 32px;
             clicked => { root.see-finished(); }
-            done := Text { x: 10px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            Text { x: 10px; text: Reminders.finished; color: Look.muted; font-size: 13px; vertical-alignment: center; }
             Icon { x: parent.width - 24px; y: 8px; size: 16px; tint: Look.muted; commands: Drawings.right; }
         }
     }

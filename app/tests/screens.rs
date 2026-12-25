@@ -625,17 +625,17 @@ fn stopping_a_conversion() {
 }
 
 #[test]
-fn her_eyes_follow_what_is_dragged() {
+fn the_eyes_follow_what_is_dragged() {
     let l = Laptop::new();
     let looks = || (l.ui.get_look_x(), l.ui.get_look_y());
-    // Somewhere on the screen, while she sleeps: far to the right, and a bit lower.
+    // Somewhere on the screen, while the cat sleeps: far to the right, and a bit lower.
     assert!(l.ui.get_mode() == Mode::Nap && looks() == (0.0, 0.0));
     let before = l.ui.get_canvas_w();
     l.desk.watch(Some((900.0, 100.0)));
     l.wait(200);
     let (x, y) = looks();
     assert!(x > 0.95 && (0.05..0.3).contains(&y), "{x} {y}");
-    // She only looks, and the space around her counts for as long as that.
+    // The cat only looks, and the space around it counts for as long as that.
     assert!(l.ui.get_mode() == Mode::Nap && l.ui.get_canvas_w() > before);
     l.desk.watch(Some((-400.0, 700.0)));
     l.wait(200);
@@ -657,7 +657,7 @@ fn her_eyes_follow_what_is_dragged() {
     l.desk.left();
     l.wait(400);
     assert_eq!(looks(), (0.0, 0.0));
-    // Without animations, she keeps still.
+    // Without animations, the cat keeps still.
     l.ui.global::<Look>().set_calm(true);
     l.desk.watch(Some((900.0, 100.0)));
     l.wait(200);
@@ -665,7 +665,7 @@ fn her_eyes_follow_what_is_dragged() {
 }
 
 #[test]
-fn dropping_a_file_on_her() {
+fn dropping_a_file_on_the_cat() {
     let l = Laptop::new();
     let zones = l.ui.global::<Dropped>();
     let files = |names: &[&str]| Load::Files(home(names));
@@ -1341,7 +1341,7 @@ fn what_was_finished() {
     let s = l.ui.global::<Settings>();
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let clear = || l.click(380.0, 96.0 + 102.0 + 78.0);
+    let clear = || l.click(380.0, 96.0 + 138.0 + 102.0 + 78.0);
     assert_eq!(s.get_finished(), 4);
     clear();
     assert!(s.get_cleared() && s.get_finished() == 0);
@@ -1505,31 +1505,106 @@ fn another_sample_every_time() {
 }
 
 #[test]
+fn picking_and_naming_a_cat() {
+    let l = Laptop::new();
+    let (s, look) = (l.ui.global::<Settings>(), l.ui.global::<Look>());
+    let nothing = || l.ui.global::<Reminders>().get_nothing().to_string();
+    assert_eq!((look.get_cat(), nothing().as_str()), (Cat::Black, "Nothing left to do"));
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    // One click is enough, and TaDock stays open to try another one.
+    let all = [Cat::Black, Cat::Tilapia, Cat::OrangeTabby, Cat::Calico, Cat::Tuxedo, Cat::Siamese];
+    for (i, cat) in all.into_iter().enumerate() {
+        l.click(12.0 + 37.0 + 65.0 * i as f32, 96.0 + 24.0 + 36.0);
+        assert_eq!((look.get_cat(), l.ui.get_mode()), (cat, Mode::Settings));
+    }
+    // It's saved: another setting reads all of them again.
+    look.set_cat(Cat::Black);
+    s.invoke_set_sound(false);
+    assert_eq!(look.get_cat(), Cat::Siamese);
+
+    // The name is saved while it's typed.
+    let field = || l.click(300.0, 96.0 + 96.0 + 18.0);
+    field();
+    l.write("Mochi");
+    assert_eq!((s.get_cat_name().as_str(), nothing().as_str()), ("Mochi", "Nothing left to do, Mochi"));
+    assert_eq!(l.pill(), "Nothing left to do, Mochi | ");
+    l.press(Key::Return.into());
+    s.set_cat_name("".into());
+    s.invoke_set_sound(true);
+    assert_eq!((s.get_cat_name().as_str(), l.ui.get_mode()), ("Mochi", Mode::Settings));
+    // Escape closes the settings, and the name is still there.
+    l.ui.invoke_escaped();
+    l.wait(400);
+    assert_eq!(nothing(), "Nothing left to do, Mochi");
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    // Longer than fits on the pill.
+    field();
+    l.press(Key::End.into());
+    l.write(" the very sleepy cat of Santa Rosa");
+    assert_eq!(s.get_cat_name(), "Mochi the very sleep");
+    // Spaces are no name.
+    for _ in 0..20 {
+        l.press(Key::Backspace.into());
+    }
+    assert_eq!((s.get_cat_name().as_str(), nothing().as_str()), ("", "Nothing left to do"));
+    l.write("   ");
+    assert_eq!(nothing(), "Nothing left to do");
+    l.write("Ñoño 1");
+    assert_eq!(nothing(), "Nothing left to do, Ñoño 1");
+    // With something to do, the pill and the list are about that.
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    assert_eq!(l.pill(), "Submit form | 3:00 PM");
+}
+
+#[test]
 fn settings_on_a_small_screen() {
     let l = Laptop::new();
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
-    assert_eq!(height(), 544.0);
-    // 1366 x 768 at 125% still shows all of them.
-    l.ui.set_screen_h(614.0);
-    l.wait(400);
-    assert_eq!(height(), 544.0);
-    // At 200% on a normal screen they scroll, one whole group at a time.
+    // 1366 x 768 still shows all of them.
+    for screen in [900.0, 768.0] {
+        l.ui.set_screen_h(screen);
+        l.wait(400);
+        assert_eq!(height(), 682.0);
+    }
+    // On a smaller one they scroll, one whole group at a time.
+    for (screen, fits) in [(720.0, 580.0), (614.0, 478.0), (540.0, 478.0), (400.0, 274.0)] {
+        l.ui.set_screen_h(screen);
+        l.wait(400);
+        assert_eq!(height(), fits, "{screen}");
+        assert!(48.0 + height() < screen);
+    }
     l.ui.set_screen_h(540.0);
     l.wait(400);
-    assert_eq!(height(), 442.0);
     let s = l.ui.global::<Settings>();
     let first_switch = |y: f32| {
         let before = (s.get_start(), s.get_sound());
         l.click(390.0, y);
         (s.get_start() != before.0, s.get_sound() != before.1)
     };
+    let scroll = |by: f32| {
+        let position = l.point(200.0, 200.0);
+        l.view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: by });
+        l.wait(100);
+    };
+    // The cats are first, and they need a little more room than the others.
+    assert_eq!(first_switch(96.0 + 138.0 + 42.0), (true, false));
+    scroll(-120.0);
     assert_eq!(first_switch(96.0 + 42.0), (true, false));
-    let position = l.point(200.0, 200.0);
-    l.view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -120.0 });
-    l.wait(100);
+    scroll(-120.0);
     assert_eq!(first_switch(96.0 + 42.0), (false, true));
+    // There's nothing below the last one.
+    scroll(-120.0);
+    scroll(-120.0);
+    assert_eq!(first_switch(96.0 + 42.0), (false, true));
+    for _ in 0..3 {
+        scroll(120.0);
+    }
+    assert_eq!(first_switch(96.0 + 138.0 + 42.0), (true, false));
 }
 
 #[test]
@@ -1945,12 +2020,17 @@ fn how_to_use() {
     l.ui.invoke_escaped();
     assert_eq!(l.ui.get_mode(), Mode::Settings);
     // "Try it" opens what the topic is about.
-    for (topic, mode) in
-        [(1, Mode::Open), (3, Mode::Convert), (4, Mode::Snippets), (5, Mode::Case), (6, Mode::Shelf)]
-    {
+    for (topic, mode) in [
+        (0, Mode::Settings),
+        (1, Mode::Open),
+        (3, Mode::Convert),
+        (4, Mode::Snippets),
+        (5, Mode::Case),
+        (6, Mode::Shelf),
+    ] {
         l.ui.invoke_open_tour();
         tour.set_topic(topic);
-        tour.set_page([2, 3, 2, 3, 1, 1, 3][topic as usize]);
+        tour.set_page([3, 3, 2, 3, 1, 1, 3][topic as usize]);
         l.wait(400);
         l.click(130.0, 332.0);
         assert_eq!(l.ui.get_mode(), mode);
@@ -1973,7 +2053,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 378.0);
+    l.click(390.0, 378.0 + 138.0);
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -1988,7 +2068,7 @@ fn a_case_that_copies_at_once() {
     pick(2);
     assert_eq!((l.copied.borrow().as_str(), c.get_copied()), ("Team lunch", true));
     assert!(!l.ui.get_takes_keys(), "the other app has the keyboard, to paste it there");
-    // She stays while the mouse is on her, so another one can be picked.
+    // TaDock stays while the mouse is on it, so another one can be picked.
     l.wait(5000);
     assert_eq!(l.ui.get_mode(), Mode::Case);
     // The mouse on the text: a click there brings the keyboard back.
@@ -2214,7 +2294,7 @@ fn due_snoozed_and_ignored() {
     l.ui.invoke_fold();
     l.away();
     l.wait(1000);
-    // Ten minutes before, the pill peeks out for a few seconds, without a sound. Then she sleeps again.
+    // Ten minutes before, the pill peeks out for a few seconds, without a sound. Then the cat sleeps again.
     assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "Submit form | 3:00 PM"));
     assert_eq!(l.desk.next_wake().map(|m| m.to_string()).as_deref(), Some("2026-12-24 14:50"));
     l.clock("2026-12-24 14:50");
@@ -2244,7 +2324,7 @@ fn due_snoozed_and_ignored() {
     l.idle.set(3);
     l.wait(60_000);
     assert_eq!((l.ui.get_mode(), l.ui.global::<Reminders>().get_late()), (Mode::Due, true));
-    // Then it was ignored. She goes back to sleep with her eyes open, and doesn't ring again.
+    // Then it was ignored. The cat rests with its eyes open, and doesn't ring again.
     l.wait(60_000);
     l.clock("2026-12-24 15:06");
     assert_eq!(
@@ -2322,7 +2402,7 @@ fn missed_while_the_laptop_was_off() {
     assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "3 missed | See them"));
     l.point(32.0, 10.0);
     l.wait(400);
-    assert_eq!(l.ui.get_mode(), Mode::Rest); // the mouse is on her
+    assert_eq!(l.ui.get_mode(), Mode::Rest); // the mouse is on the cat
     l.click(100.0, 18.0);
     assert_eq!(l.ui.get_mode(), Mode::Open);
     let items = l.ui.global::<Reminders>().get_items();
@@ -2445,7 +2525,7 @@ fn pinning_and_unpinning() {
     assert!(l.desk.unpinned("Team lunch"));
     l.wait(6000);
     assert_eq!(l.ui.get_mode(), Mode::Nap);
-    // Never over something else, or while she can't be seen.
+    // Never over something else, or while TaDock can't be seen.
     l.ui.invoke_open();
     l.add("submit form 3pm");
     assert!(!l.desk.unpinned("Team lunch"));

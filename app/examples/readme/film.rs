@@ -72,13 +72,13 @@ pub struct Film {
     /// From back to front: the desktop, TaDock, and the mouse.
     layers: [(Rc<MinimalSoftwareWindow>, RefCell<Layer>); 3],
     pub mouse: Cell<(f32, f32)>,
-    on_her: Cell<bool>,
-    /// What the mouse holds, and if it's over her.
+    on_cat: Cell<bool>,
+    /// What the mouse holds, and if it's over the cat.
     pub load: RefCell<Option<Load>>,
     pub over: Cell<bool>,
     /// The box of a snap. Everything around it is dimmed.
     pub frozen: Cell<Option<[f32; 4]>>,
-    /// She steps aside while the box is drawn.
+    /// TaDock steps aside while the box is drawn.
     pub aside: Cell<bool>,
     pin: RefCell<Option<(Layer, f32, f32)>>,
     pub pulls_pin: Cell<bool>,
@@ -123,7 +123,7 @@ impl Film {
             front,
             layers: [back, mine, top].map(|view| (view, RefCell::default())),
             mouse: Cell::new((w + 40.0, h + 40.0)),
-            on_her: Cell::new(false),
+            on_cat: Cell::new(false),
             load: RefCell::new(None),
             over: Cell::new(false),
             frozen: Cell::new(None),
@@ -144,7 +144,7 @@ impl Film {
         ((self.w - self.ui.get_goal_w()) / 2.0 + x, y)
     }
 
-    /// Where her window starts.
+    /// Where TaDock's window starts.
     fn left(&self) -> f32 {
         (self.w - self.layers[1].1.borrow().w as f32 / self.scale) / 2.0
     }
@@ -166,7 +166,7 @@ impl Film {
             }
             return;
         }
-        // Only what can be seen of her feels the mouse, like in Windows.
+        // Only what can be seen of TaDock feels the mouse, like in Windows.
         let left = self.left();
         let page = self.layers[1].1.borrow();
         let (px, py) = (((x - left) * self.scale) as isize, (y * self.scale) as isize);
@@ -176,13 +176,13 @@ impl Film {
         let view = &self.layers[1].0;
         if there {
             view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x - left, y) });
-        } else if self.on_her.get() {
+        } else if self.on_cat.get() {
             view.dispatch_event(WindowEvent::PointerExited);
         }
-        self.on_her.set(there);
+        self.on_cat.set(there);
     }
 
-    /// Something is dragged. Her eyes follow it, and close to her the three places come up.
+    /// Something is dragged. The eyes follow it, and close to the cat the three places come up.
     fn hold(&self, load: &Load, x: f32, y: f32) {
         if !self.over.get() && (x - self.w / 2.0).abs() < 72.0 && y < 62.0 {
             self.over.set(self.desk.over(load));
@@ -213,7 +213,7 @@ impl Film {
         let left = self.left();
         let (x, y) = self.mouse.get();
         let (position, button) = (LogicalPosition::new(x - left, y), PointerEventButton::Left);
-        if self.on_her.get() {
+        if self.on_cat.get() {
             self.layers[1].0.dispatch_event(if down {
                 WindowEvent::PointerPressed { position, button }
             } else {
@@ -330,7 +330,7 @@ impl Film {
         for (view, page) in [&self.layers[0], &self.layers[2]] {
             page.borrow_mut().draw(view, all);
         }
-        // Like her real window: it grows at once, and only gets smaller when nothing moves anymore.
+        // Like the real window: it grows at once, and only gets smaller when nothing moves anymore.
         let (view, page) = &self.layers[1];
         let page = &mut *page.borrow_mut();
         let w = (self.ui.get_canvas_w() * self.scale / 2.0).ceil() as usize * 2;
@@ -435,25 +435,35 @@ fn finish(mut out: Child) {
     assert!(out.wait().unwrap().success());
 }
 
-/// Her five moods, one small picture each. Nothing is behind her here.
+/// The five moods and the six cats, one small picture each. Nothing is behind the cat here.
 pub fn cats(dark: bool) {
+    use stage::Cat::*;
     use stage::Mood::*;
     const SCALE: f32 = 2.0;
-    for (name, mood, look, file) in [
-        ("asleep", Asleep, (0.0, 0.0), false),
-        ("awake", Awake, (0.0, 0.0), false),
-        ("curious", Curious, (0.8, 0.8), true),
-        ("happy", Happy, (0.0, 0.0), false),
-        ("worried", Worried, (0.0, 0.0), false),
+    for (name, kind, mood) in [
+        ("asleep", Black, Asleep),
+        ("awake", Black, Awake),
+        ("curious", Black, Curious),
+        ("happy", Black, Happy),
+        ("worried", Black, Worried),
+        ("cat-black", Black, Awake),
+        ("cat-tilapia", Tilapia, Awake),
+        ("cat-orange-tabby", OrangeTabby, Awake),
+        ("cat-calico", Calico, Awake),
+        ("cat-tuxedo", Tuxedo, Awake),
+        ("cat-siamese", Siamese, Awake),
     ] {
-        let cat = stage::Cat::new().unwrap();
+        let cat = stage::Portrait::new().unwrap();
         let view = newest_view();
         cat.show().unwrap();
         cat.global::<stage::Look>().set_dark(dark);
+        cat.global::<stage::Look>().set_cat(kind);
         cat.set_mood(mood);
-        cat.set_look_x(look.0);
-        cat.set_look_y(look.1);
-        cat.set_file(file);
+        // A curious cat looks at a file.
+        let look = if mood == Curious { 0.8 } else { 0.0 };
+        cat.set_look_x(look);
+        cat.set_look_y(look);
+        cat.set_file(mood == Curious);
         view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
         let (w, h) = ((156.0 * SCALE) as usize, (104.0 * SCALE) as usize);
         let mut out = ffmpeg(name, "png", dark, (w, h), &["-frames:v", "1"]);

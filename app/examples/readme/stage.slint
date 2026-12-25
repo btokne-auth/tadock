@@ -1,13 +1,13 @@
-// What is around TaDock in the moving pictures of README.md: a simple desktop with another app behind her,
-// and the mouse and the keys in front of her.
+// What is around TaDock in the moving pictures of README.md: a simple desktop with another app behind it,
+// and the mouse and the keys in front of it.
 import "../../fonts/Geist-Regular.ttf";
 import "../../fonts/Geist-Medium.ttf";
 import "../../fonts/Geist-SemiBold.ttf";
-import { Look } from "../../ui/look.slint";
+import { Cat, Look } from "../../ui/look.slint";
 import { Sheet } from "../../ui/convert.slint";
 import { CatHead, CatPaws, Mood } from "../../ui/cat.slint";
 
-export { Look, Mood }
+export { Cat, Look, Mood }
 
 export enum Place { nothing, chat, folder, mail, page }
 export struct Says { who: string, text: string, mine: bool }
@@ -206,8 +206,8 @@ export component Front inherits Window {
     }
 }
 
-// Only her, for the table of her moods.
-export component Cat inherits Window {
+// Only the cat, for the tables of moods and kinds.
+export component Portrait inherits Window {
     in property <Mood> mood;
     in property <float> look-x;
     in property <float> look-y;

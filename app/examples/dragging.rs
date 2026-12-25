@@ -212,7 +212,7 @@ mod drag {
         Picture { w: w as usize, h: h as usize, pixels }
     }
 
-    /// How much of her eyes shows.
+    /// How much of the eyes shows.
     fn eyes(middle: i32) -> usize {
         let head = look(middle - 21, 0, 42, 50);
         let yellow = |p: &&[u8]| p[0] > 200 && (160..235).contains(&p[1]) && p[2] < 130;
@@ -230,7 +230,7 @@ mod drag {
         let (class, title) = (wide("DragTest"), wide("A folder with a file"));
         let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
         let hand = std::thread::spawn(move || {
-            let (middle, start, on_her) = (w / 2, (w / 3, h - 200), (w / 2, 38));
+            let (middle, start, on_cat) = (w / 2, (w / 3, h - 200), (w / 2, 38));
             rest(1500);
             let asleep = eyes(middle);
             mouse(start.0, start.1, 0);
@@ -240,11 +240,11 @@ mod drag {
             slide(start, (start.0 + 60, start.1 - 60));
             rest(500);
             let awake = eyes(middle);
-            slide((start.0 + 60, start.1 - 60), on_her);
+            slide((start.0 + 60, start.1 - 60), on_cat);
             rest(900);
             let over = look(middle - 260, 0, 520, 260);
             // "Keep" is the third place on the card.
-            slide(on_her, (middle + 128, 118));
+            slide(on_cat, (middle + 128, 118));
             rest(600);
             mouse(middle + 128, 118, MOUSEEVENTF_LEFTUP);
             rest(2000);
@@ -295,7 +295,7 @@ mod drag {
         report(&format!(
             "Dragging a file onto the cat, and letting go on Keep: {how}. Windows says: {ended}."
         ));
-        let look = if awake * 5 > asleep * 6 { "she opens her eyes" } else { "she keeps sleeping" };
+        let look = if awake * 5 > asleep * 6 { "the cat opens its eyes" } else { "the cat keeps sleeping" };
         let held = HELD.lock().unwrap().join(", ");
         report(&format!("While it's dragged somewhere else: {look} ({asleep}, {awake}). Held by: {held}."));
     }

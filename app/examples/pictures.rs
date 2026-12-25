@@ -102,8 +102,19 @@ fn main() {
     snap("nap");
     point(30.0, 20.0);
     snap("nothing left");
+    let call = |name: &str| ui.global::<Settings>().invoke_name_cat(name.into());
+    call("Mochi");
+    snap("nothing left, with a name");
+    call("Professor Whiskers J");
+    snap("nothing left, with a long name");
+    call("");
     click(100.0, 48.0);
     snap("open, empty");
+    call("Mochi");
+    snap("open, empty, with a name");
+    call("Professor Whiskers J");
+    snap("open, empty, with a long name");
+    call("");
     click(360.0, 48.0 + 62.0 + 28.0);
     view.dispatch_event(WindowEvent::PointerExited);
     snap("finished");
@@ -191,7 +202,12 @@ fn main() {
     click(90.0, 48.0 + 192.0);
     ui.global::<Look>().set_dark(true);
     snap("edit, dark");
+    ui.global::<Look>().set_cat(Cat::Siamese);
+    snap("edit, another cat, dark");
     ui.global::<Look>().set_dark(false);
+    ui.global::<Look>().set_cat(Cat::Calico);
+    snap("edit, another cat");
+    ui.global::<Look>().set_cat(Cat::Black);
     click(120.0, 48.0 + 425.0 - 20.0); // Delete
     snap("deleted");
     click(390.0, 48.0 + 62.0 + 28.0); // Undo
@@ -226,7 +242,20 @@ fn main() {
     ui.global::<Settings>().invoke_clear_finished();
     snap("settings, cleared");
     ui.global::<Settings>().invoke_clear_finished();
+    // The cats: the picked one, another one under the mouse, and a name.
+    ui.global::<Settings>().invoke_set_cat(Cat::Calico);
+    call("Mochi");
+    ui.global::<Settings>().set_cat_name("Mochi".into());
+    let position = at(&ui, 12.0 + 37.0 + 65.0 * 5.0, 48.0 + 150.0);
+    view.dispatch_event(WindowEvent::PointerMoved { position });
+    snap("settings, another cat");
+    view.dispatch_event(WindowEvent::PointerExited);
+    ui.global::<Settings>().invoke_set_cat(Cat::Tilapia);
     ui.global::<Look>().set_dark(true);
+    snap("settings, another cat, dark");
+    ui.global::<Settings>().invoke_set_cat(Cat::Black);
+    ui.global::<Settings>().set_cat_name("".into());
+    call("");
     ui.set_screen_h(460.0);
     snap("settings, on a small screen, dark");
     let position = at(&ui, 200.0, 48.0 + 160.0);
@@ -239,7 +268,7 @@ fn main() {
     ui.invoke_open_tour();
     snap("how to use");
     ui.global::<Look>().set_calm(true);
-    for (topic, pages) in [3, 4, 3, 4, 2, 2, 4].into_iter().enumerate() {
+    for (topic, pages) in [4, 4, 3, 4, 2, 2, 4].into_iter().enumerate() {
         for page in 0..pages {
             ui.global::<Tour>().set_topic(topic as i32);
             ui.global::<Tour>().set_page(page);
@@ -455,7 +484,7 @@ fn main() {
         pass(1000);
         desk.over(&file("Report.docx"));
         desk.moved(60.0, 40.0);
-        snap(if dark { "a file over her, dark" } else { "a file over her" });
+        snap(if dark { "a file over the cat, dark" } else { "a file over the cat" });
         desk.left();
         pass(1000);
     }
@@ -475,12 +504,12 @@ fn main() {
     ui.invoke_fold();
     desk.over(&file("song.mp3"));
     desk.moved(190.0, 40.0);
-    snap("an unknown file over her");
+    snap("an unknown file over the cat");
     desk.left();
     pass(1000);
     desk.over(&Load::Text("Room 301, ask for Leo".into()));
     desk.moved(60.0, 40.0);
-    snap("text over her");
+    snap("text over the cat");
     desk.left();
 
     // The shelf.

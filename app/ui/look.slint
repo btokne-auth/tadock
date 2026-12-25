@@ -1,3 +1,23 @@
+// The six cats. They have the same head, paws, tail and moods. Only the colours and the markings differ.
+export enum Cat { black, tilapia, orange-tabby, calico, tuxedo, siamese }
+
+export struct Coat {
+    name: string,
+    fur: color,
+    mark: color, // stripes, the first patch, a white muzzle, or the dark parts of the Siamese
+    other: color, // the muzzle of Tilapia, and the second patch of the Calico
+    paws: color,
+    tail: color,
+    // A thin line around the cat, so it still shows on a window of the same colour.
+    edge: color,
+    paws-edge: color,
+    tail-edge: color,
+    eyes: color,
+    closed: color, // the lines of closed eyes
+    pads: color, // under the paw, on the time bar
+    rim: color, // around open eyes, where the fur is light
+}
+
 // Colours and motion from DESIGN.md. Every other file reads them from here.
 export global Look {
     in-out property <bool> dark: false;
@@ -47,7 +67,7 @@ export global Look {
     out property <color> sheet-line: dark ? #00000040 : #1b1c1e47;
     out property <color> sheet-text: dark ? #8b9198 : #a9adb3;
     out property <color> dashes: dark ? #ffffff40 : #1b1c1e38;
-    // The scenes in "How to use": the screen behind her, the window of another app, keys, and the dimmed
+    // The scenes in "How to use": the screen behind the cat, the window of another app, keys, and the dimmed
     // screen of a snap.
     out property <color> desk: dark ? #565f66 : #cfd8dc;
     out property <color> app: dark ? #3b3f44 : #ffffff;
@@ -58,9 +78,39 @@ export global Look {
     // Looks see-through, but still feels the mouse.
     out property <color> glass: #00000001;
 
-    out property <color> cat: #1a1b1d;
-    out property <color> cat-edge: #ffffff99;
-    out property <color> eyes: #ffd65c;
+    // The cat that was picked in the settings.
+    in-out property <Cat> cat: Cat.black;
+    out property <color> sun: #ffd65c; // in the pictures of the guide
+    out property <color> ink: #1a1b1d; // pupils, and every line on light fur
+    out property <color> light-edge: #ffffff99; // around dark fur
+    out property <color> dark-edge: #1a1b1db3; // around light fur
+    public pure function coat(cat: Cat) -> Coat {
+        return cat == Cat.tilapia ? {
+            name: "Tilapia", fur: #8f928d, mark: #3a3c3b, other: #eceae4, paws: #8f928d, tail: #8f928d,
+            edge: light-edge, paws-edge: light-edge, tail-edge: light-edge,
+            eyes: #ffd65c, closed: ink, pads: ink, rim: ink,
+        } : cat == Cat.orange-tabby ? {
+            name: "Orange tabby", fur: #e0893a, mark: #b5601f, other: #b5601f, paws: #e0893a, tail: #e0893a,
+            edge: light-edge, paws-edge: light-edge, tail-edge: light-edge,
+            eyes: #ffd65c, closed: ink, pads: ink, rim: ink,
+        } : cat == Cat.calico ? {
+            name: "Calico", fur: #f6f1e8, mark: #e0893a, other: #2a2829, paws: #f6f1e8, tail: #f6f1e8,
+            edge: dark-edge, paws-edge: dark-edge, tail-edge: dark-edge,
+            eyes: #ffd65c, closed: ink, pads: ink, rim: ink,
+        } : cat == Cat.tuxedo ? {
+            name: "Tuxedo", fur: #1a1b1d, mark: #f6f1e8, other: #f6f1e8, paws: #f6f1e8, tail: #1a1b1d,
+            edge: light-edge, paws-edge: dark-edge, tail-edge: light-edge,
+            eyes: #ffd65c, closed: #ffd65c, pads: ink, rim: #1a1b1d,
+        } : cat == Cat.siamese ? {
+            name: "Siamese", fur: #eadfcb, mark: #4b382e, other: #4b382e, paws: #4b382e, tail: #4b382e,
+            edge: #4b382ecc, paws-edge: light-edge, tail-edge: light-edge,
+            eyes: #6fb1e0, closed: #4b382e, pads: #6fb1e0, rim: #4b382e,
+        } : {
+            name: "Black", fur: #1a1b1d, mark: #1a1b1d, other: #1a1b1d, paws: #1a1b1d, tail: #1a1b1d,
+            edge: light-edge, paws-edge: light-edge, tail-edge: light-edge,
+            eyes: #ffd65c, closed: #ffd65c, pads: #ffd65c, rim: #1a1b1d,
+        };
+    }
 
     out property <duration> grow: calm ? 0ms : 300ms;
     out property <duration> quick: calm ? 0ms : 130ms;

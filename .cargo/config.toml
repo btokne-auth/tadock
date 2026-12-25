@@ -1,4 +1,4 @@
-# Puts Microsoft's own pieces (VCRUNTIME140.dll) inside TaDock.exe. Without this, she only opens on
+# Puts Microsoft's own pieces (VCRUNTIME140.dll) inside TaDock.exe. Without this, it only opens on
 # laptops that already have them from another app.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

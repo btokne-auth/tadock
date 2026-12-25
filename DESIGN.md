@@ -4,9 +4,9 @@ Look F, locked by Pau on Dec 24, 2026.
 Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
 
 ## Direction
-A small black cat peeks over a panel at the top edge of the screen. She sleeps when nothing is near, and the panel opens under her paws when needed.
+A small cat peeks over a panel at the top edge of the screen. It sleeps when nothing is near, and the panel opens under its paws when needed.
 
-It should feel calm, quick and a little alive. The cat brings the personality, so the panel itself stays plain: one green, no decoration. Her arrow tail is the nod to Sagittarius, and the name is the nod to Taurus.
+It should feel calm, quick and a little alive. The cat brings the personality, so the panel itself stays plain: one green, no decoration. The arrow tail is the nod to Sagittarius, and the name is the nod to Taurus.
 
 ## Colour
 | Role | Light | Dark |
@@ -25,10 +25,29 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 | Line around the field in use | `#0b7a5b`, 1 px | `#55cfa6`, 1 px |
 | Menu | `#ffffff` | `#383b3f` |
 
-- The cat is always `#1a1b1d` with yellow eyes `#ffd65c`. A thin white edge at 60% keeps her visible on dark windows.
+- The cat is black from the start, and the user can pick another one. See "The six cats" below.
 - Green means "main action", "picked" or "you are typing here". Nothing else gets a colour. Missed and due are said in words.
 - There is no glow around a field. It made the outline look heavy, and one field is always in use (changed after Pau's test, Dec 25).
 - In code, colours live in `app/ui/look.slint`. Other files never write a colour of their own.
+
+### The six cats
+Asked by Pau, Dec 25. The panel and the green stay the same for every cat.
+
+| Cat | Main fur | Markings | Eyes |
+|---|---|---|---|
+| Black, from the start | `#1a1b1d` | none | `#ffd65c` |
+| Tilapia | `#8f928d` | `#3a3c3b` stripes, `#eceae4` muzzle | `#ffd65c` |
+| Orange tabby | `#e0893a` | `#b5601f` stripes on the forehead | `#ffd65c` |
+| Calico | `#f6f1e8` | `#e0893a` patch on one ear, `#2a2829` on the other | `#ffd65c` |
+| Tuxedo | `#1a1b1d` | `#f6f1e8` muzzle and paws | `#ffd65c` |
+| Siamese | `#eadfcb` | `#4b382e` ears, middle of the face, paws and tail | `#6fb1e0` |
+
+- All six have the same head, paws, arrow tail, moods, eye movement and wag. Only colours and markings differ.
+- Flat colours with clear edges, no gradients. Three stripes on the forehead at most, wide and with space between them, so they still show at nap size. The two short stripes on Tilapia's cheeks blur there, so they only show when TaDock is open.
+- The panel hides the lower half of the face. So a muzzle is a light patch between the eyes, and the dark middle of the Siamese is a stripe there.
+- **Lines on the face:** dark on light fur, in the colour of the eyes on dark fur. Open eyes on light fur have a thin dark line around them, because yellow on cream is hard to see.
+- **The thin edge:** always the opposite of the fur, so every cat shows on every window. Light, at 60%, around dark fur. Dark, at 70%, around the Calico and the white paws of the Tuxedo. Brown around the light fur of the Siamese. It's the same width all around.
+- The paw on the time bar has the colours of the cat, too.
 
 ## Type
 - Geist (free licence, packed inside the app) in three weights: 400, 500 and 600.
@@ -44,16 +63,17 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 | 12 | Tool names |
 
 - Sentence case everywhere. Short and plain: "Missed 3:00 PM", "Nothing left to do".
+- The cat is "the cat", "it", or the name the user gave it. Never she or he (asked by Pau, Dec 25). What the app does, TaDock does: "TaDock reads what's in it".
 
 ## Spacing and layout
 Sizes are in px at 100% zoom, width x height.
 
 | State | Size | Corner | Gap above |
 |---|---|---|---|
-| Nap (only the cat and her ledge) | 64 x 20 | 10 | 28 |
-| Pill | 272 x 36 | 18 | 30 |
+| Nap (only the cat and its ledge) | 64 x 20 | 10 | 28 |
+| Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
-| Settings | 424 x 544, less on a small screen | 22 | 48 |
+| Settings | 424 x 682, less on a small screen | 22 | 48 |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
 | How to use: the topics, and one page | 424 x 344, 424 x 362 | 22 | 48 |
@@ -69,17 +89,19 @@ Sizes are in px at 100% zoom, width x height.
 - A wide panel always moves back inside the screen, 8 px from the side.
 
 ## Components
-- **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open, something is coming up, or something was missed), happy (saved, done, copied), curious (a file is over her), worried (a problem).
-- **Her eyes** follow what is dragged, anywhere on the screen, and the mouse before a box is drawn for a snap (asked by Pau, Dec 25). Only the pupils move, by 3 of the 96 units that her head is wide. While she naps she opens her eyes for it and does nothing else, so nothing gets covered. Then the space around her counts too, 72 px to each side of her middle, so a file is easier to drop.
+- **Cat:** sits on the panel's top edge, left side, paws in front. Moods: asleep (resting), awake (open, something is coming up, or something was missed), happy (saved, done, copied), curious (a file is over it), worried (a problem).
+- **The eyes** follow what is dragged, anywhere on the screen, and the mouse before a box is drawn for a snap (asked by Pau, Dec 25). Only the pupils move, by 3 of the 96 units that the head is wide. A napping cat opens its eyes for it and does nothing else, so nothing gets covered. Then the space around it counts too, 72 px to each side of its middle, so a file is easier to drop.
 - **Tail:** only when open. Three quick wags when something is saved or done.
 - **Buttons:** one green button at most on a screen. The rest are plain. Darker while pressed.
 - **Field:** hints go inside it, never below it. The button that goes with it sits inside, on the right. A field that keeps its text for later has a small x there to clear it, and a Paste button once it's empty.
-- **The sample in the first field** is another one every time she opens, never on a timer (asked by Pau, Dec 25). Every sample is a line that really works, whatever day it is.
+- **The sample in the first field** is another one every time TaDock opens, never on a timer (asked by Pau, Dec 25). Every sample is a line that really works, whatever day it is.
 - **What was finished:** opens from the line "3 done today" under the list, which always has an arrow at its end. The arrow in front of the field goes back. Days are small bold names, closer to what is below them than to what is above, with how many were done on the right. A green tick in front of each reminder, and the time it was finished behind it. With the mouse on it, that time makes room for Put back or Do again, and Remove. With the mouse on a day, Copy.
-- **Settings** are in groups of two with a small name above each: General, Reminders, Shelf and Case, Shortcuts. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
+- **Settings** are in groups with a small name above each: Your cat, General, Reminders, Shelf and Case, Shortcuts. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
 - **A place for a file:** a thin dashed line with the button inside it. While a file is over it, the line is green and it says "Drop it here".
-- **A file, link or text over her:** three big places to let go, side by side: Convert, Remind me and Keep. For text, the first one is Snippet. The one under the mouse is green, and what can't be done with it is greyed out. The whole card counts, so nobody has to aim well. They also come up while Convert is open, if what is dragged isn't for Convert. She never refuses something without showing why (changed after Pau's test, Dec 25).
+- **Your cat**, the first group: all six side by side, as big as they are while they nap. The picked one is awake on a grey background, and the others nap. One opens its eyes when the mouse is on it, and the kind of that one shows on the right, above them. A click changes the cat right away, with a wag, and the settings stay open. Below them is the field for its name, up to 20 letters, saved while it's typed (asked by Pau, Dec 25).
+- **The name of the cat** shows where nothing is left to do: "Nothing left to do, Mochi". Without a name, only the first part.
+- **A file, link or text over the cat:** three big places to let go, side by side: Convert, Remind me and Keep. For text, the first one is Snippet. The one under the mouse is green, and what can't be done with it is greyed out. The whole card counts, so nobody has to aim well. They also come up while Convert is open, if what is dragged isn't for Convert. TaDock never refuses something without showing why (changed after Pau's test, Dec 25).
 - **What a file becomes:** first the place for a file, and below it a short list of what can become what. Then the file, one line that says what the new one is good for, the kinds side by side, and one green button that says exactly what will happen: "Convert to PDF". Picking a kind starts nothing. Only the button does (changed after Pau's test, Dec 25: it wasn't clear when it converts, and to what).
 - **Making a file:** its name and a thin bar that never goes back. Stop shows when the mouse is on the card. Then the new name, where it is, and Open. The name lights up under the mouse, because a click on it changes it.
 - **When it can't:** what couldn't be made, why, and one button with what works instead.
@@ -87,12 +109,12 @@ Sizes are in px at 100% zoom, width x height.
 - **A row on the shelf:** a small grey drawing that says what it is (file, folder, picture, link or text), the name, how long it stays, and Keep in green. With the mouse on it, the time makes room for a pencil, Open and Remove, and Copy text for a text file or a snap with text. Kept has a soft green background. If the shelf never clears, there is no time and no Keep. Whatever happens to a row is said right there, where the time was: "Copied", "File renamed", or why it didn't work.
 - **A text from the shelf:** opens right in the panel, ready to type in. Below it Back, Save as TXT, Add to snippets, and Copy text in green. If it belongs to a picture or a file, its name is above the text, with Open picture or Open file on the right. A real file can't be changed here, so its field has no green line. A change is saved on the way out, without a Save button, and the row says "Text changed" with Undo.
 - **Keep** always does the same, wherever it is: the thing goes on the shelf, and the small card says so, with Undo. Undo goes back to where it was pressed.
-- **Something typed that can't be:** she says what's wrong right in the field, in grey words, never in red: "There’s no Feb 30", "9 AM has passed", "It needs a name". Until it's right, the green button is off and Enter saves nothing.
+- **Something typed that can't be:** TaDock says what's wrong right in the field, in grey words, never in red: "There’s no Feb 30", "9 AM has passed", "It needs a name". Until it's right, the green button is off and Enter saves nothing.
 - **Long file names** lose their middle, never their end, so the kind of file always shows.
 - **Renaming:** the name becomes a field in the same place, with everything selected. The ending, like .docx, stays beside it in grey.
 - **Note:** grows with its text, up to ten lines, and fewer on a small screen. Then it scrolls. The due card shows four lines, and joins short ones with a dot.
 - **Never half a line or half a row.** When there's more, a thin bar on the right shows it, and it scrolls by whole lines (changed after Pau's test, Dec 24). Long text always opens at its first line.
-- **Copied:** the word "Copied" in green, right where it was clicked, and she looks happy. TaDock then closes by itself, and the app from before already has the keyboard. Nothing is ever copied, and nothing says "Copied", before the user clicks something that promises it: a snippet, Copy or Copy text (changed after Pau's test, Dec 24). The one exception is a setting, off at first: "Picking a case also copies it". Then she also stays open for as long as the mouse is on her, so another case can be picked.
+- **Copied:** the word "Copied" in green, right where it was clicked, and the cat looks happy. TaDock then closes by itself, and the app from before already has the keyboard. Nothing is ever copied, and nothing says "Copied", before the user clicks something that promises it: a snippet, Copy or Copy text (changed after Pau's test, Dec 24). The one exception is a setting, off at first: "Picking a case also copies it". Then TaDock also stays open for as long as the mouse is on it, so another case can be picked.
 - **The big time always shows completely.** The hint beside it gets the room that is left, and is cut first. Only what's wrong with a typed time comes before the time.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a new name or a changed text on the shelf, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
@@ -107,8 +129,8 @@ Sizes are in px at 100% zoom, width x height.
 - Hover, fades and rings: 130 ms.
 - A small bounce only for "reminder due" and "file ready", because those should catch the eye.
 - Everything follows "Animation effects" in Windows. When that is off, changes are instant.
-- Nothing moves while she naps, so TaDock uses no processor.
-- She always goes back to her nap by herself, half a second after the mouse leaves. Nothing stays out for longer than it has something to say.
+- Nothing moves while the cat naps, so TaDock uses no processor.
+- The cat always goes back to its nap by itself, half a second after the mouse leaves. Nothing stays out for longer than it has something to say.
 
 ## Don'ts
 - No coloured strip on the side of a card, no gradients, no icons in coloured squares, no colour-coding.

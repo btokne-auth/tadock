@@ -53,25 +53,25 @@ cargo run --release --example dragging
 3. On GitHub, open Releases and draft a new one: a new tag on `main` like `v0.1.0`, short notes, and that `TaDock.exe`. The files on a build's page are deleted after 14 days, but a release keeps them.
 
 ## Structure
-- `.cargo/config.toml`: puts Microsoft's own pieces inside `TaDock.exe`, so she also opens on a laptop that doesn't have them.
+- `.cargo/config.toml`: puts Microsoft's own pieces inside `TaDock.exe`, so it also opens on a laptop that doesn't have them.
 - `app/ui/`: the screens, in Slint.
-  - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
+  - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, and the markings of each kind. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
-  - `convert.slint`: converting a file, and the card for a file that is dropped on her.
+  - `convert.slint`: converting a file, and the card for a file that is dropped on the cat.
   - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
   - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
-- `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on her.
+- `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on the cat.
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The window to choose a file, opening one, and the Recycle Bin also run there.
 - `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
-- `app/src/drop.rs`: hears it when files, links or text are dragged over her.
-- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, staying on top, and what her eyes follow.
-- `app/src/full_screen.rs`: knows when an app really uses the whole screen, so she hides only then.
+- `app/src/drop.rs`: hears it when files, links or text are dragged over the cat.
+- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, staying on top, and what the eyes follow.
+- `app/src/full_screen.rs`: knows when an app really uses the whole screen, so TaDock hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/pin.rs`: a snap that stays on top of other windows: moving, resizing and unpinning it.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
@@ -110,19 +110,20 @@ cargo run --release --example dragging
 - **Done:** the changes after Pau's tests on Dec 24 (`d7b.patch`): a pin can be resized from every side and corner, the text in letter case stays until it's cleared, only Copy copies it, and Unpin leaves the keyboard with the app in use. All work on Pau's laptop
 - **Done:** D8, converting documents: MD to PDF, PDF to TXT, PDF pages as pictures, and the PDF button for a real Word and a real Excel file all work on Pau's laptop
 - **Done:** D9, converting images, the shelf, and Keep. All of it works on Pau's laptop, also dragging a file from a folder and text from Opera, Keep on a snap, and the Recycle Bin
-- **Done:** the changes after her tests on Dec 25 (`d9b.patch`). On Pau's laptop these work: a file and text dragged onto her, the clearer Convert, a GIF that moves, a wide Excel sheet on one page, text on the shelf, Undo for a new name, and the setting for Case. Still to hear from her: "How to use TaDock"
-- **Done:** getting ready for the first release (`d10b.patch`): clean GIFs, everything inside `TaDock.exe`, and Slint's badge. On Pau's laptop she takes 4.0 MB of memory asleep, and 0% of the processor
-- **Built, waits for Pau's test:** what she asked for after that (`d11.patch`):
+- **Done:** the changes after her tests on Dec 25 (`d9b.patch`). On Pau's laptop these work: a file and text dragged onto the cat, the clearer Convert, a GIF that moves, a wide Excel sheet on one page, text on the shelf, Undo for a new name, and the setting for Case
+- **Done:** getting ready for the first release (`d10b.patch`): clean GIFs, everything inside `TaDock.exe`, and Slint's badge. On Pau's laptop TaDock takes 4.0 MB of memory asleep, and 0% of the processor
+- **Done:** what Pau asked for after that (`d11.patch`). All of it works on her laptop, except that she hasn't said anything about "How to use TaDock" yet:
   - What was finished, by day: find it, copy a week, put it back, do it again, or remove it
   - Keep in Case, a snap that keeps its text, and text on the shelf that can be changed or saved as TXT
   - A lighter outline around fields, settings in groups, a smaller badge, and another sample every time
   - Days and times that don't exist are never saved, and small typing mistakes in the names of days and months don't matter
-- **In progress:** D10. Still to do: the test of `d11.patch`, and the release `v0.1.0`
+- **Built, waits for Pau's test:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
+- **In progress:** D10. Still to do: the test of `d12.patch`, and the release `v0.1.0`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
 - No rotation, stretching or frosted glass in the UI. The light way of drawing can't do them.
-- Nothing runs on a timer while she naps. Wait for Windows to say something instead.
+- Nothing runs on a timer while the cat naps. Wait for Windows to say something instead.
 - A reminder never disappears by itself. If it was missed, it waits for the user.
 - Must run on Windows 10 and 11 office laptops with 8 GB RAM, offline and without admin rights.
 - Never work around a company's IT restrictions.
@@ -131,6 +132,7 @@ cargo run --release --example dragging
 - Never overwrite the original file when converting.
 - Clearing the shelf never deletes or moves the user's original files.
 - Snippets are not for passwords. Say so in the app.
+- The cat is neutral: "the cat", "it", or the name the user gave it. Never she or he, also not in comments (asked by Pau, Dec 25).
 - Reminders about pending work cover this project only.
 - UI: no coloured strip on the left side of cards, no gradients, no icon tiles, no colour-coding everything.
 - UI references: use `docs/ui-references.md` for rules and ideas only. This file and `DESIGN.md` win over any reference.

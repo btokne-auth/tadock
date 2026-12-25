@@ -94,7 +94,7 @@ As built in D8:
 - **Protected files** aren't opened. That includes a PDF that can be read but not copied from; only its pages can become pictures.
 - **What the simple layout keeps:** headings, bold, italic, lists, tables, links and code. Pictures, page headers and text boxes are left out. Excel to text gives every sheet that isn't hidden, with the last results of the formulas.
 - **Stop** works at any moment, also while Word is busy. Files over 300 MB are refused, and after 10 minutes TaDock gives up.
-- **If something fails:** the card says why. `converting.txt` in her folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
+- **If something fails:** the card says why. `converting.txt` in TaDock's folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
 - **Works with** the real Word and the real Excel on Pau's laptop (Dec 25).
 - **Memory:** converting happens in a second copy of TaDock that closes right after. A PDF of 1,600 pages took 2 seconds and 350 MB there, and TaDock itself stayed the same.
 - **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** puts it on the shelf.
@@ -132,7 +132,7 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | Installer | under 20 MB | no installer yet, the app is 6.3 MB |
 | CPU when idle | about 0% | 0.0% |
 
-With all features (Dec 25): 4.0 MB of memory while she sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
+With all features (Dec 25): 4.0 MB of memory while the cat sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
 
 ## Stack
 | Part | Choice | Status |
@@ -158,7 +158,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
-- **Drag and drop:** works on Pau's laptop, from a folder and from Opera (Dec 25). GitHub also drags a file onto her with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
+- **Drag and drop:** works on Pau's laptop, from a folder and from Opera (Dec 25). GitHub also drags a file onto the cat with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
 - **Office conversions:** they depend on the Word or Excel version on the laptop. Both work on Pau's laptop (Dec 25). Hard cases, like a password or a question from Word, were only tested with a pretend Word and Excel.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
 
@@ -222,16 +222,16 @@ A small notch at the top edge of the screen instead of a normal window. It grows
 
 Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
 
-- Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. She always goes back to that by herself, however soon the next reminder is (changed after Pau's test, Dec 24). The pill with the next reminder shows while the mouse is on the cat. Ten minutes before something is due it also comes out for 8 seconds, without a sound
+- Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The cat always goes back to that by itself, however soon the next reminder is (changed after Pau's test, Dec 24). The pill with the next reminder shows while the mouse is on the cat. Ten minutes before something is due it also comes out for 8 seconds, without a sound
 - Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
 - Full screen: TaDock hides while an app really uses the whole screen, like a video, a game or a slideshow, for more than half a second. A window that is only maximized doesn't count, and neither do Alt + Tab, the Start menu, the desktop or the screenshot tool. A reminder that comes due then only plays its sound, and shows as soon as the app leaves full screen (proposed)
-- On top: she moves above every window that opens or comes to the front. Only Windows' own screens, like Alt + Tab and the Start menu, can still cover her for a moment. No app can go above those
-- If she hides when she shouldn't: `hidden.txt` in her folder on the laptop (`%LOCALAPPDATA%\TaDock`) lists the last 40 times she hid, with the time, the program and the size of its window. It has no window titles, and it never leaves the laptop
+- On top: TaDock moves above every window that opens or comes to the front. Only Windows' own screens, like Alt + Tab and the Start menu, can still cover it for a moment. No app can go above those
+- If it hides when it shouldn't: `hidden.txt` in its folder on the laptop (`%LOCALAPPDATA%\TaDock`) lists the last 40 times it hid, with the time, the program and the size of its window. It has no window titles, and it never leaves the laptop
 - Right-click the cat: Hide for 1 hour, Settings, Quit. While hidden, reminders wait quietly and show when it's back (proposed)
-- Colours: light and dark. The panel is solid, and the cat has a thin light edge so she still shows on dark windows
+- Colours: light and dark. The panel is solid, and the cat has a thin edge so it still shows on a window of its own colour
 - Keyboard: opening TaDock takes the keyboard, and closing it gives the keyboard back to the app that had it. Pointing at the cat never takes it
 - Reminder due: it grows to show the reminder with Done and Snooze, then shrinks back
-- Click or shortcut: opens to Quick add, the reminder list (it scrolls), Snap, Convert, Snippets, Case and Shelf. Click her head or anywhere else to close
+- Click or shortcut: opens to Quick add, the reminder list (it scrolls), Snap, Convert, Snippets, Case and Shelf. Click the cat or anywhere else to close
 - Drag a file onto it: choose convert, remind me, or keep on the shelf
 
 ## Choosing a time (as designed in look F)
@@ -246,7 +246,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Ignored while the laptop was on:** it waits at the top as "Missed 3:00 PM" until it is ticked, snoozed or changed. A reminder never disappears by itself.
 - **Several due at the same time:** show the first and say how many more. (Rule only, not in the demo.)
 - **Ringing while someone is typing in TaDock:** the sound plays, and the card waits until the panel is closed.
-- **Nobody touches the card for a minute:** she goes back to being small, but keeps her eyes open until it is ticked, snoozed or changed. Pointing at her says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
+- **Nobody touches the card for a minute:** the card closes, but the cat keeps its eyes open until the reminder is ticked, snoozed or changed. Pointing at the cat says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
 - A month without that date uses its last day, then goes back to the original date the month after. Save the original date, or a reminder on the 31st slowly turns into the 28th.
@@ -271,6 +271,7 @@ As built in D5:
 - The card never takes the keyboard, and closes by itself after a minute. Remind me can be undone, and then the card comes back.
 - In a chat, the newest message with a time wins. "3pm pala" or "sa Monday na lang" changes the plan above it. A time like 2:07 PM with nothing beside it is when the message was sent, so it's skipped.
 - What it understands is listed in `core/tests/snaps.md`.
+- Windows sometimes reads a 9 as a small g. So "gam" is 9am, and "g:30" is 9:30 (seen on Pau's laptop, Dec 25).
 - If Windows can't read the text at all, the card still comes up, so the picture can be pinned or used for a reminder.
 
 As built in D6:
@@ -315,19 +316,19 @@ As built in D7:
 - Tested with 1,000 snippets on a stand-in for Windows: about 0.5 MB more memory than with none, and a search takes about 10 ms per typed letter. Still to check on a real laptop.
 
 ## Wrong input (checked Dec 25, asked by Pau)
-- **Days and times that don't exist**, like "feb 30", "every 32nd", "25:00" or "3:75pm": she says "There’s no Feb 30" where the time would be, and Enter saves nothing. The calendar button is still there. The same goes for the big line in the edit screen.
+- **Days and times that don't exist**, like "feb 30", "every 32nd", "25:00" or "3:75pm": TaDock says "There’s no Feb 30" where the time would be, and Enter saves nothing. The calendar button is still there. The same goes for the big line in the edit screen.
 - **Small typing mistakes** in the longer names of days and months are understood: "wensday", "firday", "febuary". Names and words that only look like a day aren't: "Frida", "Sundar", "sundae". "330pm" is 3:30 PM.
 - **A whole message pasted into quick add:** its first 80 letters become the name, and all of it goes in the note.
 - **Names:** a reminder without one keeps the old one, a snippet gets the first words of its text, and a file says "It needs a name" or "Windows can’t use that name".
 - **Nothing, or only spaces:** Add, Save, Copy and Keep do nothing.
 - **Very long text:** 100,000 letters is the most that can be pasted at once. Every field was tried with that many.
-- What she understands is listed in `core/tests/phrases.md`, and `wrong_input` in `app/tests/screens.rs` types all of this into the real screens.
+- What TaDock understands is listed in `core/tests/phrases.md`, and `wrong_input` in `app/tests/screens.rs` types all of this into the real screens.
 
 ## Letter case (as built in D7)
 - **The text stays until the user clears it**, also after TaDock closes and whatever is copied in the meantime (asked by Pau, Dec 24). The x in the field clears it. It's never saved, so it's gone when TaDock quits.
 - An empty field starts with the text that was copied last. What was just cleared doesn't come back by itself, but Paste brings it back with one click. Text that a password manager marked as secret stays out.
 - **UPPER, lower, Sentence or Title only changes the text.** Another one starts from the original text again, and the same one again brings the original back.
-- **A setting makes it faster**, off at first (asked by Pau, Dec 25): "Picking a case also copies it". Then Case starts with the text that was copied last, and one click on a case copies the result. TaDock stays for as long as the mouse is on her, so another case can still be picked.
+- **A setting makes it faster**, off at first (asked by Pau, Dec 25): "Picking a case also copies it". Then Case starts with the text that was copied last, and one click on a case copies the result. TaDock stays for as long as the mouse is on it, so another case can still be picked.
 - **Only Copy copies it**, and closes TaDock. Ctrl + Enter does the same. Before Pau's test, picking a case also copied right away, which was confusing: it said "Copied" without anyone pressing Copy.
 - With Sentence and Title, links, emails and short forms like PDF, DTR and HR stay as they are. Units after a number and names like GitHub get their right capitals: "2.4 mb" becomes "2.4 MB". Names keep their capitals if the text was typed normally. In a text that is all capitals, TaDock can't know what a name is, so Sentence only keeps the ones it knows, like days and months.
 - What it understands is listed in `core/tests/cases.md`.
@@ -344,9 +345,17 @@ As built in D7:
 - **Left out on purpose:** streaks, points and charts.
 - A reminder ticked just before adding another one must still reach the history.
 
+## Your cat (asked by Pau, Dec 25)
+- **Six to pick from** in Settings: Black, Tilapia, Orange tabby, Calico, Tuxedo and Siamese. Black is there from the start. What they look like is in `DESIGN.md`.
+- One click changes the cat right away. The icon of `TaDock.exe` stays black, because Windows takes it from the file.
+- **A name:** up to 20 letters, saved while it's typed. It shows where nothing is left to do: "Nothing left to do, Mochi". The pill gets as wide as it needs for that.
+- The cat is never called she or he, not in the app and not in the README.
+
 ## Settings (as designed in look F)
 | Setting | Starts as |
 |---|---|
+| Your cat | Black |
+| Name of the cat | Empty |
 | Start with Windows | On |
 | Sound when something is due | On |
 | Hide when I share my screen | On |
@@ -357,7 +366,7 @@ As built in D7:
 | Picking a case also copies it | Off |
 | Finished reminders | Clear, with Undo |
 
-- They are in four groups (asked by Pau, Dec 25): General (Start with Windows, Look), Reminders (Sound, Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
+- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Sound, Finished reminders), Shelf and Case (Shelf clears after, Picking a case also copies it), and Shortcuts.
 - Not built yet: Hide when I share my screen, and changing the shortcuts.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.

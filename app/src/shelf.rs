@@ -19,7 +19,7 @@ use tadock_core::{files, say};
 
 /// How long something that was removed can be taken back.
 const UNDO: Duration = Duration::from_secs(5);
-/// The same for a new name or text. People first go and look at the file, so this waits, also while she's
+/// The same for a new name or text. People first go and look at the file, so this waits, also while TaDock is
 /// closed.
 const UNDO_CHANGE: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
@@ -30,7 +30,7 @@ pub const LONGEST_NAME: usize = 80;
 /// When the kept screenshots take more than this, the shelf says so.
 const MUCH: u64 = 500 << 20;
 
-/// What is dragged over her.
+/// What is dragged over the cat.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Load {
     Files(Vec<PathBuf>),

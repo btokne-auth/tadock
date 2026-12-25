@@ -73,11 +73,12 @@ component Month inherits Rectangle {
     }
 }
 
+// The box grows with the line, like in cat.slint.
 component PawShape inherits Path {
-    x: 0px;
-    y: 0px;
-    width: 34px;
-    height: 50px;
+    x: -self.stroke-width / 2;
+    y: -self.stroke-width / 2;
+    width: 34px + self.stroke-width;
+    height: 50px + self.stroke-width;
     viewbox-width: 34;
     viewbox-height: 50;
     commands: "M8 50V24H26V50ZM31 20A14 12.5 0 1 1 3 20A14 12.5 0 1 1 31 20ZM9.8 11.63A4.6 5.6 -24 1 1 1.4 15.37A4.6 5.6 -24 1 1 9.8 11.63ZM17.16 7.36A4.6 5.6 -8 1 1 8.04 8.64A4.6 5.6 -8 1 1 17.16 7.36ZM25.96 8.64A4.6 5.6 8 1 1 16.84 7.36A4.6 5.6 8 1 1 25.96 8.64ZM32.6 15.37A4.6 5.6 24 1 1 24.2 11.63A4.6 5.6 24 1 1 32.6 15.37Z";
@@ -130,10 +131,10 @@ component DayBar inherits Rectangle {
         Rectangle { x: -1px; y: 0px; width: 2px; height: 17px; background: Look.accent; }
         Rectangle {
             x: -17px; y: 12px; width: 34px; height: 50px;
-            PawShape { stroke: Look.cat-edge; stroke-width: 2.4px; }
-            PawShape { fill: Look.cat; }
+            PawShape { stroke: Look.coat(Look.cat).paws-edge; stroke-width: 2.4px; }
+            PawShape { fill: Look.coat(Look.cat).paws; }
             PawShape {
-                fill: Look.eyes;
+                fill: Look.coat(Look.cat).pads;
                 commands: "M17 16.5C20.5 16.5 24 21 23.5 24.2C23 27 19.5 26 17 26C14.5 26 11 27 10.5 24.2C10 21 13.5 16.5 17 16.5ZM7.94 13.23A1.9 2.7 -24 1 1 4.46 14.77A1.9 2.7 -24 1 1 7.94 13.23ZM14.68 8.74A1.9 2.7 -8 1 1 10.92 9.26A1.9 2.7 -8 1 1 14.68 8.74ZM23.08 9.26A1.9 2.7 8 1 1 19.32 8.74A1.9 2.7 8 1 1 23.08 9.26ZM29.54 14.77A1.9 2.7 24 1 1 26.06 13.23A1.9 2.7 24 1 1 29.54 14.77Z";
             }
         }

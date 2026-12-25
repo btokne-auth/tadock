@@ -35,7 +35,7 @@ const WINDOWS_OWN: &[&str] = &[
     "snippingtool.exe",
     "screenclippinghost.exe",
 ];
-/// How many lines the list of what she hid behind can have.
+/// How many lines the list of what TaDock hid behind can have.
 const MOST_LINES: usize = 40;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,8 +56,8 @@ pub struct FullScreen {
 }
 
 impl FullScreen {
-    /// True while she has to stay out of the way.
-    pub fn hides_her(&self) -> bool {
+    /// True while TaDock has to stay out of the way.
+    pub fn hides_it(&self) -> bool {
         self.hidden.get()
     }
 
@@ -65,7 +65,7 @@ impl FullScreen {
         self.maybe.set(maybe);
     }
 
-    /// Looks at the window in front. True if she has to hide now, or can come back.
+    /// Looks at the window in front. True if TaDock has to hide now, or can come back.
     pub fn look(&self, ours: HWND, frozen: Option<HWND>) -> bool {
         let app = match front(ours, frozen) {
             Front::Unknown => return false,
@@ -77,7 +77,7 @@ impl FullScreen {
             _ => Instant::now(),
         };
         self.seen.set(app.map(|app| (app, since(app))));
-        // From one full screen app to the next, she stays hidden.
+        // From one full screen app to the next, TaDock stays hidden.
         let hide = self.seen.get().is_some_and(|(_, since)| self.hidden.get() || since.elapsed() >= SURE);
         hide != self.hidden.replace(hide)
     }
@@ -91,7 +91,7 @@ impl FullScreen {
         }
     }
 
-    /// Writes down what she hid behind. If she ever hides when she shouldn't, this says why.
+    /// Writes down what TaDock hid behind. If it ever hides when it shouldn't, this says why.
     /// It has no window titles, and it stays on the laptop.
     pub fn write_down(&self, folder: &Path, now: &str) {
         let Some((app, _)) = self.seen.get() else { return };

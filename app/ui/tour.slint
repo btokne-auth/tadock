@@ -1,7 +1,7 @@
 // "How to use": a list of topics, and a few short pages about each. Every page has a small scene that shows
 // what to do, made of the same parts as the real screens. Nothing in a scene can be clicked.
-import { Look } from "look.slint";
-import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
+import { Cat, Look } from "look.slint";
+import { CatHead, CatOnLedge, CatPaws, CatTail, Mood } from "cat.slint";
 import { Box, Button, Choices, Drawings, Icon, IconButton, Line, Ring, RowText } from "parts.slint";
 import { BecomesList, Sheet } from "convert.slint";
 import { Time } from "list.slint";
@@ -47,13 +47,14 @@ component Stage inherits Rectangle {
     TouchArea { }
 }
 
-// The cat and her panel, as large as the scene needs. What is on the panel goes in as children.
+// The cat and the panel, as large as the scene needs. What is on the panel goes in as children.
 component Notch inherits Rectangle {
     in property <length> w: 64px;
     in property <length> h: 20px;
     in property <length> top: 28px;
     in property <length> middle: 200px;
-    in property <length> cat: 42px;
+    in property <length> cat: 42px; // how wide its head is
+    in property <Cat> kind: Look.cat;
     in property <Mood> mood: Mood.asleep;
     in property <float> look-x;
     in property <float> look-y;
@@ -63,8 +64,8 @@ component Notch inherits Rectangle {
     property <float> tail: h < 40px ? 0.05 : cat / 68px * 0.81;
     x: middle - w / 2; y: top; width: w; height: h;
     animate x, y, width, height, c, cat-x, tail { duration: pace; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    CatTail { x: root.width - 32px - 32px * self.s; y: 14px - 54px * self.s; s: tail; }
-    CatHead { x: cat-x; y: -0.545 * c; width: c; mood: root.mood; look-x: root.look-x; look-y: root.look-y; }
+    CatTail { cat: kind; x: root.width - 32px - 32px * self.s; y: 14px - 54px * self.s; s: tail; }
+    CatHead { cat: kind; x: cat-x; y: -0.545 * c; width: c; mood: root.mood; look-x: root.look-x; look-y: root.look-y; }
     Rectangle {
         border-radius: min(18px, root.height / 2);
         background: Look.panel;
@@ -75,7 +76,7 @@ component Notch inherits Rectangle {
         drop-shadow-color: Look.shadow.with-alpha(0.16);
     }
     Rectangle { clip: true; @children }
-    CatPaws { x: cat-x; y: -5px * c / 68px; width: c; }
+    CatPaws { cat: kind; x: cat-x; y: -5px * c / 68px; width: c; }
 }
 
 // Something on a panel that comes and goes with a step.
@@ -241,7 +242,7 @@ component ShelfThing inherits Rectangle {
     Text { x: parent.width - 58px; width: 54px; text: button; color: Look.accent-text; font-size: 14px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
 }
 
-// The three places on the card for something that is over her.
+// The three places on the card for something that is over the cat.
 component Places inherits Rectangle {
     in property <int> on: -1;
     for place[i] in [{ text: "Convert", icon: Drawings.convert }, { text: "Remind me", icon: Drawings.clock }, { text: "Keep", icon: Drawings.shelf }]: Rectangle {
@@ -259,7 +260,7 @@ component Places inherits Rectangle {
 
 // The scenes
 
-// Click her to open, and again to close.
+// Click the cat to open, and again to close.
 component Opening inherits Stage {
     steps: 15; best: 7;
     property <int> t: root.tick;
@@ -285,7 +286,7 @@ component Opening inherits Stage {
     }
 }
 
-// Drag her along the top.
+// Drag the cat along the top.
 component Sliding inherits Stage {
     steps: 12; best: 6;
     property <int> t: root.tick;
@@ -319,6 +320,46 @@ component Shortcuts inherits Stage {
         }
     }
     Pointer { to-x: t < 9 ? 340px : t < 12 ? 198px : 250px; to-y: t < 9 ? 128px : t < 12 ? 36px : 78px; down: t == 10; }
+}
+
+// Another cat is picked in the settings, and gets a name.
+component Choosing inherits Stage {
+    steps: 17; best: 12;
+    property <int> t: root.tick;
+    property <[Cat]> all: [Cat.black, Cat.tilapia, Cat.orange-tabby, Cat.calico, Cat.tuxedo, Cat.siamese];
+    // Not the one that is already there.
+    property <int> other: Look.cat == Cat.calico ? 1 : 3;
+    property <Cat> now: t < 5 ? Look.cat : all[other];
+    property <string> typed: t < 10 ? "" : t == 10 ? "Mo" : "Mochi";
+    Notch {
+        w: 364px; h: 118px; top: 44px; cat: 56px;
+        kind: now;
+        mood: t == 5 || t == 6 || t > 11 ? Mood.happy : Mood.awake;
+        Shown {
+            on: true; width: 364px; height: 118px;
+            for cat[i] in all: Rectangle {
+                x: 8px + i * 58px; y: 8px; width: 58px; height: 56px;
+                border-radius: 10px;
+                background: cat == now ? Look.button : t == 4 && i == other ? Look.hover : transparent;
+                CatOnLedge { x: (parent.width - self.width) / 2; y: 9px; head: 37px; cat: cat; mood: cat == now || (t == 4 && i == other) ? Mood.awake : Mood.asleep; }
+            }
+            Line { x: 16px; y: 70px; width: parent.width - 24px; }
+            Text { x: 16px; y: 70px; height: 48px; text: "Name"; color: Look.text; font-size: 15px; vertical-alignment: center; }
+            Rectangle {
+                x: parent.width - self.width - 10px; y: 78px; width: 188px; height: 32px;
+                Box {
+                    radius: 8px;
+                    active: t >= 9;
+                    Text { x: 11px; text: typed == "" ? "Give your cat a name" : typed; color: typed == "" ? Look.placeholder : Look.text; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    Pointer {
+        to-x: t < 3 ? 352px : t < 7 ? 58px + other * 58px : t < 12 ? 300px : 366px;
+        to-y: t < 3 ? 140px : t < 7 ? 92px : t < 12 ? 140px : 112px;
+        down: t == 5 || t == 9;
+    }
 }
 
 // The reminder is typed word by word, and Enter adds it.
@@ -537,7 +578,7 @@ component Pins inherits Stage {
     }
 }
 
-// A file is pulled up to her. On Convert, the next screen opens. On Keep, it's on the shelf.
+// A file is pulled up to the cat. On Convert, the next screen opens. On Keep, it's on the shelf.
 component Dragged inherits Stage {
     in property <int> place; // 0 is Convert, 2 is Keep
     steps: 17; best: 9;
@@ -634,7 +675,7 @@ component Photo inherits Rectangle {
     background: Look.app;
     border-width: 1px;
     border-color: Look.outline;
-    Rectangle { x: 14px + n * 22px; y: n == 1 ? 8px : 15px; width: 12px; height: 12px; border-radius: 6px; background: Look.eyes; }
+    Rectangle { x: 14px + n * 22px; y: n == 1 ? 8px : 15px; width: 12px; height: 12px; border-radius: 6px; background: Look.sun; }
     Path { x: 5px; y: 27px; width: 74px; height: 28px; viewbox-width: 74; viewbox-height: 28; commands: "M0 28V22L20 6L36 18L50 9L74 24V28Z"; fill: Look.sheet-text; }
 }
 
@@ -809,38 +850,39 @@ export component TourScreen inherits Rectangle {
     callback try(int); // opens what this topic is about
     callback finish();
     property <[Topic]> topics: [
-        { name: "The basics", line: "Open, move and hide her", pages: [
-            { title: "Click her to open", text: "She naps at the top of your screen. Click her again, or press Esc, and she goes back to sleep." },
-            { title: "Drag her along the top", text: "Put her where she isn’t in your way. She remembers the spot." },
-            { title: "Open or hide her quickly", text: "Ctrl + Alt + Q opens her from any app. Right-click her to hide her for an hour." },
+        { name: "The basics", line: "Open, move and pick your cat", pages: [
+            { title: "Click the cat to open", text: "It naps at the top of your screen. Click it again, or press Esc, and it goes back to sleep." },
+            { title: "Drag it along the top", text: "Put your cat where it isn’t in the way. It stays there, also after a restart." },
+            { title: "Open or hide it quickly", text: "Ctrl + Alt + Q opens TaDock from any app. Right-click the cat to hide it for an hour." },
+            { title: "Pick your cat", text: "There are six in Settings. You can give yours a name, too." },
         ] },
         { name: "Reminders", line: "Type it the way you say it", pages: [
             { title: "Type it the way you say it", text: "English or Taglish, with a day or a time in it. Then press Enter." },
-            { title: "She tells you when it’s time", text: "Press Done, or snooze it until any day and time you like." },
+            { title: "Your cat tells you when it’s time", text: "Press Done, or snooze it until any day and time you like." },
             { title: "Change it anytime", text: "Click a reminder to change its name, note, day or time. Click the ring when it’s done." },
             { title: "See what you finished", text: "It’s all there, by day. Copy a week of it for a report, do something again, or remove it." },
         ] },
         { name: "Snap", line: "Grab anything on your screen", pages: [
             { title: "Drag a box around anything", text: "Press Snap, or Ctrl + Alt + W. The screen dims, and you drag a box over the part you want." },
-            { title: "She reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
+            { title: "TaDock reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
             { title: "Pin it, or keep it", text: "Pin leaves the picture on top of your other windows. Keep puts it on your shelf, with its text." },
         ] },
         { name: "Convert", line: "Turn a file into another kind", pages: [
-            { title: "Pull a file up to her", text: "Press on the file, keep holding the button, and let go on Convert. Or open Convert and press Choose file." },
+            { title: "Pull a file up to the cat", text: "Press on the file, keep holding the button, and let go on Convert. Or open Convert and press Choose file." },
             { title: "Pick a kind, then press the green button", text: "Nothing starts before that. The new file goes next to your own, which stays as it is." },
-            { title: "What can become what", text: "She only shows the kinds that work for your file." },
+            { title: "What can become what", text: "TaDock only shows the kinds that work for your file." },
             { title: "A few pictures, one file", text: "Choose or drop more than one picture to make a GIF that moves, or a PDF with all of them." },
         ] },
         { name: "Snippets", line: "Text you use again and again", pages: [
             { title: "Save text you use a lot", text: "An email address, a meeting link, a greeting. Not passwords, because it’s saved as plain text." },
-            { title: "Click it, then paste", text: "One click copies it and closes her. Then press Ctrl + V where you need it." },
+            { title: "Click it, then paste", text: "One click copies it and closes TaDock. Then press Ctrl + V where you need it." },
         ] },
         { name: "Case", line: "UPPER, lower, Sentence, Title", pages: [
             { title: "Change the case of any text", text: "Copy the text, open Case, pick one, and press Copy. Settings can make it copy as soon as you pick." },
             { title: "Keep it for later", text: "Keep puts the text on your shelf, just as it is. There you can copy it again or change it." },
         ] },
         { name: "Shelf", line: "Files, links and text for later", pages: [
-            { title: "Put it on the shelf", text: "Pull a file, a link or some text up to her, and let go on Keep. Snaps can go there, too." },
+            { title: "Put it on the shelf", text: "Pull a file, a link or some text up to the cat, and let go on Keep. Snaps can go there, too." },
             { title: "Click it to copy it again", text: "Point at one for more. The pencil renames the real file. Remove never deletes your file." },
             { title: "Read and change text there", text: "Open shows the text of a note, a snap or a text file. Copy it, or make it a snippet or a TXT file." },
             { title: "It clears by itself", text: "Things stay for 7 days, unless you change that in Settings. Press Keep for what should stay." },
@@ -912,6 +954,7 @@ export component TourScreen inherits Rectangle {
             if at == 0: Opening { }
             if at == 1: Sliding { }
             if at == 2: Shortcuts { }
+            if at == 3: Choosing { }
             if at == 10: Typed { }
             if at == 11: Due { }
             if at == 12: Changed { }
@@ -935,9 +978,9 @@ export component TourScreen inherits Rectangle {
         Text { x: 16px; y: 238px; height: 24px; text: topic.pages[Tour.page].title; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
         Text { x: 16px; y: 264px; height: 40px; width: parent.width - 32px; text: topic.pages[Tour.page].text; color: Look.muted; font-size: 14px; wrap: word-wrap; }
         Button { x: 12px; y: 314px; width: 72px; text: "Back"; clicked => { before(); } }
-        if end && Tour.topic > 0: Button { x: 92px; y: 314px; width: 78px; text: "Try it"; clicked => { root.try(Tour.topic); } }
+        if end: Button { x: 92px; y: 314px; width: 78px; text: "Try it"; clicked => { root.try(Tour.topic); } }
         Button {
-            x: end && Tour.topic > 0 ? 178px : 92px; y: 314px; width: parent.width - self.x - 12px;
+            x: end ? 178px : 92px; y: 314px; width: parent.width - self.x - 12px;
             main: true;
             text: !end ? "Next" : Tour.topic + 1 < topics.length ? "Next: " + topics[Tour.topic + 1].name : "Done";
             clicked => { next(); }

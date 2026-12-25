@@ -2,7 +2,7 @@
 import "../fonts/Geist-Regular.ttf";
 import "../fonts/Geist-Medium.ttf";
 import "../fonts/Geist-SemiBold.ttf";
-import { Look } from "look.slint";
+import { Cat, Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
 import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Picker, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour } from "data.slint";
@@ -16,13 +16,13 @@ import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } f
 import { Pinned } from "pin.slint";
 import { TourScreen } from "tour.slint";
 
-export { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
+export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Picker, Pinned, Reminders, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
 
 // nap: only the cat. rest: the pill. open (the list), history, edit, settings, tour ("How to use"), snippets, snippet
 // (adding or changing one), case, convert, shelf and text (one from the shelf) take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
-// dropped: a file is over her. making, made and problem: a new file is on its way, is there, or isn't.
+// dropped: a file is over the cat. making, made and problem: a new file is on its way, is there, or isn't.
 export enum Mode { nap, rest, open, history, edit, settings, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
@@ -56,7 +56,7 @@ export component TaDock inherits Window {
     in property <length> screen-h: 800px;
     in property <bool> sliding;
     in property <bool> hidden; // behind a full screen app, or for an hour
-    // Something is being dragged, and her eyes follow it. Its place is counted from the top left corner
+    // Something is being dragged, and the eyes follow it. Its place is counted from the top left corner
     // of the panel.
     in-out property <bool> watches;
     in property <length> seen-x;
@@ -89,7 +89,7 @@ export component TaDock inherits Window {
     callback escaped();
     callback look-again(); // once in a while, but only while someone is looking
     callback card-over(); // nobody touched the card for a while
-    callback next-card(); // she is free again, if something else is waiting
+    callback next-card(); // the card is free again, if something else is waiting
     callback hide-for-an-hour();
     callback quit();
 
@@ -174,7 +174,7 @@ export component TaDock inherits Window {
         menu = false;
         if (!small) {
             root.clear-focus-now();
-            mode = Mode.rest; // then to sleep, if nothing needs her
+            mode = Mode.rest; // then back to sleep, if nothing is late
             folded();
             aside = false;
         }
@@ -183,9 +183,12 @@ export component TaDock inherits Window {
     function clear-focus-now() { nothing.focus(); }
     nothing := FocusScope { width: 0px; height: 0px; }
 
+    // With a name in it, "Nothing left to do" can need more room.
+    property <length> rest-w: Reminders.pill-name != Reminders.nothing ? 272px
+        : max(272px, min(400px, pill-name.preferred-width + pill-time.preferred-width + (Reminders.pill-time == "" ? 34px : 50px)));
     property <Shape> goal:
         mode == Mode.nap ? { w: 64px, h: 20px, r: 10px, top: 28px, cat: 42px, cat-x: 11px, cat-y: -23px, tail: 0.05 }
-        : mode == Mode.rest ? { w: 272px, h: 36px, r: 18px, top: 30px, cat: 42px, cat-x: 16px, cat-y: -22px, tail: 0.05 }
+        : mode == Mode.rest ? { w: rest-w, h: 36px, r: 18px, top: 30px, cat: 42px, cat-x: 16px, cat-y: -22px, tail: 0.05 }
         : mode == Mode.open ? { w: 424px, h: list.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.history ? { w: 424px, h: history.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.edit ? { w: 480px, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -240,7 +243,7 @@ export component TaDock inherits Window {
             && !Convert.renaming && !panel-area.has-hover && !hidden;
         triggered => { card-over(); }
     }
-    // A case was picked and copied. She stays for as long as the mouse is on her.
+    // A case was picked and copied. TaDock stays open for as long as the mouse is on it.
     Timer {
         interval: 800ms;
         running: mode == Mode.case && aside && !near;
@@ -270,7 +273,7 @@ export component TaDock inherits Window {
     }
     property <length> left: (root.width - w) / 2 + move;
 
-    // From the middle of her head to what she watches. Close to her, her eyes move less.
+    // From the middle of the head to what the cat watches. When that is close, the eyes move less.
     property <float> to-x: (seen-x - cat-x - cat-w / 2) / 1px;
     property <float> to-y: (seen-y - cat-y - cat-w * 0.45) / 1px;
     property <float> far: max(24, sqrt(to-x * to-x + to-y * to-y));
@@ -299,7 +302,7 @@ export component TaDock inherits Window {
         drop-shadow-color: Look.shadow.with-alpha(0.2);
     }
 
-    // While the pill shows, the strip above it counts as TaDock too. Without this, she would slip
+    // While the pill shows, the strip above it counts as TaDock too. Without this, it would slip
     // out from under the mouse as the pill grows. The strip is almost see-through (1 of 255),
     // because Windows never sends the mouse to a pixel that is fully see-through.
     above-area := TouchArea {
@@ -312,7 +315,7 @@ export component TaDock inherits Window {
         Rectangle { background: Look.glass; }
     }
 
-    // She is small, so a file is easier to drop when the space around her counts too.
+    // The cat is small, so a file is easier to drop when the space around it counts too.
     if small && watches: Rectangle {
         x: left + (w - 144px) / 2; y: 0px; width: 144px; height: 62px;
         background: Look.glass;
@@ -355,8 +358,8 @@ export component TaDock inherits Window {
             // At rest.
             Screen {
                 on: mode == Mode.rest;
-                x: 0px; y: 0px; width: 272px; height: 36px;
-                Text { x: 16px; width: pill-time.x - 28px; text: Reminders.pill-name; color: Look.text; font-weight: 500; vertical-alignment: center; overflow: elide; }
+                x: 0px; y: 0px; width: rest-w; height: 36px;
+                pill-name := Text { x: 16px; width: pill-time.x - 28px; text: Reminders.pill-name; color: Look.text; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 pill-time := Text { x: parent.width - self.width - 16px; text: Reminders.pill-time; color: Look.muted; vertical-alignment: center; }
             }
             Screen {
@@ -377,14 +380,14 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.settings;
                 x: 0px; y: 0px; width: 424px; height: settings.full-h;
-                settings := SettingsScreen { room: screen-h - 48px - 12px; back => { root.open(); } how => { root.open-tour(); } }
+                settings := SettingsScreen { room: screen-h - 48px - 12px; back => { root.open(); } how => { root.open-tour(); } wag => { root.wag(); } }
             }
             // Only there while it's open, because its scenes keep moving.
             if mode == Mode.tour: TourScreen {
                 x: 0px; y: 0px; width: 424px; height: 362px;
                 back => { root.leave-page(); }
                 finish => { root.open-list(); }
-                try(topic) => { if (topic == 1) { root.open-list(); } else { root.use(topic == 2 ? 0 : topic - 2); } }
+                try(topic) => { if (topic == 0) { mode = Mode.settings; } else if (topic == 1) { root.open-list(); } else { root.use(topic == 2 ? 0 : topic - 2); } }
             }
             Screen {
                 on: mode == Mode.snippets;
@@ -486,7 +489,7 @@ export component TaDock inherits Window {
         y: top - 5px * (cat-w / 68px);
         width: cat-w;
     }
-    // Click her to open or close. Drag her to slide TaDock along the top.
+    // Click the cat to open or close. Drag it to slide TaDock along the top.
     cat-area := TouchArea {
         x: left + cat-x;
         y: top + cat-y;

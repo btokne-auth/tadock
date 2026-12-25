@@ -1,4 +1,5 @@
 // What the screens show, and what they ask for. `reminders.rs` fills these in and answers.
+import { Cat } from "look.slint";
 
 export struct Item {
     id: int,
@@ -21,9 +22,10 @@ export enum Heard { nothing, ready, asks, wrong }
 export global Reminders {
     in property <[Item]> items;
     in property <string> finished; // "3 done today". Empty if nothing was ever finished
-    in property <string> pill-name: "Nothing left to do";
+    in property <string> nothing: "Nothing left to do"; // with the name of the cat, if it has one
+    in property <string> pill-name: nothing;
     in property <string> pill-time;
-    in property <bool> late; // something was missed, so she keeps her eyes open
+    in property <bool> late; // something was missed, so the cat keeps its eyes open
     in property <bool> peek; // something is coming up, so the pill comes out for a few seconds
     in property <int> new: -1; // the row that was just added or changed
 
@@ -328,7 +330,7 @@ export global Names {
     pure callback end(string) -> string;
 }
 
-// A file, a link or text is being dragged over her.
+// A file, a link or text is being dragged over the cat.
 export global Dropped {
     in property <int> zone: -1; // 0: Convert or Snippet, 1: Remind me, 2: Keep
     in property <bool> can-convert;
@@ -351,10 +353,13 @@ export global Settings {
     in property <bool> cleared; // they were just cleared, but they can still come back
     in property <string> shortcut: "Ctrl + Alt + Q";
     in property <string> snap-shortcut: "Ctrl + Alt + W";
+    in-out property <string> cat-name; // what the user calls the cat
     in property <string> version;
     callback set-start(bool);
     callback set-sound(bool);
     callback set-look(int);
+    callback set-cat(Cat);
+    callback name-cat(string);
     callback set-shelf(int);
     callback set-case-copies(bool);
     callback clear-finished(); // or bring them back

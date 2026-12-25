@@ -60,7 +60,7 @@ jobs:
           $line = if ($extra) { "It needs $extra, and not every laptop has that." } else { "Everything it needs is inside." }
           $line | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
-          # A picture of the screen, to see how she looks on real Windows. Fine if it doesn't work.
+          # A picture of the screen, to see how TaDock looks on real Windows. Fine if it doesn't work.
           try {
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -84,7 +84,7 @@ jobs:
         continue-on-error: true
         run: cargo run --release --locked -p tadock --example converting
 
-      # A real mouse drags a file from a window onto the cat, and lets go on Keep. This also says if she
+      # A real mouse drags a file from a window onto the cat, and lets go on Keep. This also says if the cat
       # notices that something is dragged somewhere else on the screen.
       - name: Drag a file onto the cat
         continue-on-error: true

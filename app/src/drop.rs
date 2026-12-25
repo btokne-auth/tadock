@@ -30,7 +30,7 @@ const LARGEST: usize = 100 << 20;
 #[implement(IDropTarget)]
 struct Target {
     load: RefCell<Option<Load>>,
-    /// She takes it.
+    /// TaDock takes it.
     welcome: Cell<bool>,
 }
 

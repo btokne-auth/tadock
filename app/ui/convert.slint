@@ -1,4 +1,4 @@
-// Convert: choosing a file and a type, the card for a file that is dropped on her, and the cards
+// Convert: choosing a file and a type, the card for a file that is dropped on the cat, and the cards
 // while a new file is being made and after.
 import { Look } from "look.slint";
 import { Box, Button, Choices, Drawings, FileName, Icon, Typing } from "parts.slint";
@@ -124,7 +124,7 @@ export component ConvertScreen inherits Rectangle {
     }
 }
 
-// A file, a link or text is over her. Three places to let go of it.
+// A file, a link or text is over the cat. Three places to let go of it.
 export component DropCard inherits Rectangle {
     for zone[i] in [
         { text: Dropped.text ? "Snippet" : "Convert", icon: Dropped.text ? Drawings.snippets : Drawings.convert, off: !Dropped.text && !Dropped.can-convert },

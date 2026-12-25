@@ -120,7 +120,7 @@ pub fn newest_view() -> Rc<MinimalSoftwareWindow> {
     VIEW.take().expect("Slint didn't ask for a window")
 }
 
-/// The mouse button is held down on her.
+/// The mouse button is held down on the cat.
 #[derive(Clone, Copy)]
 struct Grab {
     from: i32,
@@ -138,19 +138,19 @@ struct Notch {
     picture: RefCell<Picture>,
     /// The picture is new, so everything has to be drawn once.
     fresh: Cell<bool>,
-    /// She moved, so the window has to follow even if nothing was redrawn.
+    /// The cat moved, so the window has to follow even if nothing was redrawn.
     moved: Cell<bool>,
     /// The main screen, without the taskbar.
     screen: Cell<RECT>,
     scale: Cell<f32>,
-    /// How far she sits from the middle of the screen, in pixels.
+    /// How far the cat sits from the middle of the screen, in pixels.
     place: Cell<i32>,
     grab: Cell<Option<Grab>>,
     mouse_inside: Cell<bool>,
     in_use: Cell<bool>,
     /// The frozen screen, while a box is being dragged on it.
     aim: RefCell<Option<Rc<Aim>>>,
-    /// She steps aside while the mouse draws the box.
+    /// TaDock steps aside while the mouse draws the box.
     dragging: Cell<bool>,
     /// The words in the last snap, once they are read.
     words: RefCell<Option<Receiver<Words>>>,
@@ -158,7 +158,7 @@ struct Notch {
     shot: RefCell<Option<(Arc<Shot>, POINT)>>,
     /// The pin that was just taken off, for as long as there is an Undo.
     unpinned: RefCell<Option<Rc<Pin>>>,
-    /// She was asked for with a shortcut, so she shows even over a full screen app.
+    /// TaDock was asked for with a shortcut, so it shows even over a full screen app.
     asked: Cell<bool>,
     /// Knows when to stay out of the way.
     full_screen: FullScreen,
@@ -242,7 +242,7 @@ pub fn run() {
         let how = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let event = EVENT_SYSTEM_FOREGROUND;
         SetWinEventHook(event, event, null_mut(), Some(another_window), 0, 0, how);
-        // And each time a window holds on to the mouse. That's how she knows that something is dragged.
+        // And each time a window holds on to the mouse. That's how TaDock knows that something is dragged.
         let (from, to) = (EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTUREEND);
         SetWinEventHook(from, to, null_mut(), Some(mouse_held), 0, 0, how);
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
@@ -329,7 +329,7 @@ fn make_window() -> HWND {
     }
 }
 
-/// Showing and hiding happens at once. A snap has to be sure that she is out of the picture.
+/// Showing and hiding happens at once. A snap has to be sure that TaDock is out of the picture.
 pub fn no_fading(hwnd: HWND) {
     let yes: i32 = 1;
     let size = size_of::<i32>() as u32;
@@ -430,7 +430,7 @@ impl Notch {
         self.desk.tidy_up(&self.folder);
     }
 
-    /// The hour is over, or the user wants her back sooner.
+    /// The hour is over, or the user wants the cat back sooner.
     fn come_back(&self) {
         if self.away.take().is_some() {
             self.show_or_hide();
@@ -554,8 +554,8 @@ impl Notch {
             self.unpinned.take();
         }
         if self.asked.get() && self.ui.get_small() {
-            self.asked.set(false); // done with her
-            if self.full_screen.hides_her() {
+            self.asked.set(false); // done with TaDock
+            if self.full_screen.hides_it() {
                 self.show_or_hide();
             }
         }
@@ -613,7 +613,7 @@ impl Notch {
             };
         }
         if changed {
-            if self.full_screen.hides_her() {
+            if self.full_screen.hides_it() {
                 self.full_screen.write_down(&self.folder, &Laptop.now().to_string());
             }
             self.show_or_hide();
@@ -632,11 +632,11 @@ impl Notch {
     }
 
     fn has_to_hide(&self) -> bool {
-        let behind = self.full_screen.hides_her() && !self.asked.get();
+        let behind = self.full_screen.hides_it() && !self.asked.get();
         behind || self.away.get().is_some() || self.dragging.get()
     }
 
-    /// Above every other window, also the ones that opened after her.
+    /// Above every other window, also the ones that opened later.
     fn stay_on_top(&self) {
         if !self.has_to_hide() {
             let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
@@ -644,7 +644,7 @@ impl Notch {
         }
     }
 
-    /// Something is dragged from one app to another, somewhere on the screen. Her eyes follow it.
+    /// Something is dragged from one app to another, somewhere on the screen. The eyes follow it.
     fn watch_drag(&self, on: bool) {
         if on && !self.has_to_hide() {
             unsafe { SetTimer(self.hwnd, WATCH_TIMER, WATCH_EVERY, None) };
@@ -676,7 +676,7 @@ impl Notch {
         if !self.ui.get_small() {
             self.ui.invoke_fold();
         }
-        // Two frames after hiding, she is out of the picture. The sleep is for computers that don't wait.
+        // Two frames after hiding, TaDock is out of the picture. The sleep is for computers that don't wait.
         let hid = Instant::now();
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
@@ -769,7 +769,7 @@ impl Notch {
         LogicalPosition::new(x / self.scale.get(), y / self.scale.get())
     }
 
-    /// Follows the mouse while the button is held. True while she is being slid.
+    /// Follows the mouse while the button is held. True while the cat is being slid.
     fn slide(&self) -> bool {
         let Some(mut grab) = self.grab.get() else { return false };
         let x = mouse().x;
@@ -833,7 +833,7 @@ impl Notch {
                 let left = message == WM_LBUTTONDOWN;
                 let position = self.spot(l);
                 self.send(WindowEvent::PointerMoved { position });
-                // The box can also start on her, in case she sits on top of the thing to snap.
+                // The box can also start on the cat, in case it sits on top of the thing to snap.
                 if self.aim.borrow().is_some() && !self.ui.get_on_link() {
                     if left {
                         self.aim.borrow().as_ref().inspect(|aim| aim.start());
@@ -897,7 +897,7 @@ impl Notch {
                 unsafe { SetCursor(LoadCursorW(null_mut(), shape)) };
                 return Some(1);
             }
-            // While she rests, touching her never takes the keyboard from the app in use.
+            // While the cat rests, touching it never takes the keyboard from the app in use.
             WM_MOUSEACTIVATE => {
                 return Some(if self.in_use.get() { MA_ACTIVATE } else { MA_NOACTIVATE } as LRESULT);
             }
@@ -1107,7 +1107,7 @@ fn with_notch<T: Default>(act: impl FnOnce(&Notch) -> T) -> T {
     NOTCH.with(|n| n.get().cloned()).map(|notch| act(&notch)).unwrap_or_default()
 }
 
-/// Something is dragged over TaDock. False if she can't take it.
+/// Something is dragged over TaDock. False if it can't be taken.
 pub fn drag_over(load: &Load) -> bool {
     with_notch(|notch| notch.desk.over(load))
 }

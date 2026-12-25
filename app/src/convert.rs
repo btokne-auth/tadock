@@ -1,4 +1,4 @@
-//! Converting files: the Convert screen, the card for a file that is dropped on her, and the cards that
+//! Converting files: the Convert screen, the card for a file that is dropped on the cat, and the cards that
 //! say how the new file is doing.
 //!
 //! Like in `reminders.rs`, there is no Windows code in here, so it can be tested anywhere. The computer
@@ -228,7 +228,7 @@ pub struct Converter {
     place: RefCell<String>,
     /// The card says for a moment why something didn't work. The number says which time that is.
     excuse: Cell<u32>,
-    /// What was open before a file came over her.
+    /// What was open before a file came over the cat.
     before: Cell<Option<Mode>>,
 }
 
@@ -495,7 +495,7 @@ impl Converter {
         self.ui().invoke_open_convert();
     }
 
-    /// She is free: shows the file that was picked, or how a conversion ended.
+    /// Nothing else is on: shows the file that was picked, or how a conversion ended.
     pub fn show_card(&self) {
         let picked = self.picked.take();
         if !picked.is_empty() {
@@ -666,9 +666,9 @@ impl Converter {
         self.made_before.take();
     }
 
-    // Something that is dragged over her
+    // Something that is dragged over the cat
 
-    /// It came over TaDock. False if she can't take it right now.
+    /// It came over TaDock. False if it can't be taken right now.
     pub fn over(&self, load: &Load) -> bool {
         let ui = self.ui();
         let mode = ui.get_mode();
