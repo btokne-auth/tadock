@@ -211,13 +211,12 @@ her for an hour, open the settings, or quit.
 
 ## Install
 
-TaDock needs 64-bit Windows 10 or 11. It's one file, with no setup and no
-administrator rights.
+TaDock needs 64-bit Windows 10 or 11. It's one file with everything inside, so
+there's no setup, and it doesn't need administrator rights.
 
-1. Open the [builds](https://github.com/btokne-auth/tadock/actions/workflows/build.yml)
-   and click the newest one with a green tick.
-2. Scroll down to **Artifacts** and download `TaDock.exe`.
-3. Put it in a folder where it can stay, and open it. After that it starts
+1. Open the [newest release](https://github.com/btokne-auth/tadock/releases/latest)
+   and download `TaDock.exe`. It's under **Assets**.
+2. Put it in a folder where it can stay, and open it. After that it starts
    with Windows by itself.
 
 Windows may say that it protected your PC, because TaDock isn't signed. Press
@@ -289,6 +288,10 @@ rules the project follows. The look is in [DESIGN.md](DESIGN.md), and the plan
 in [docs/scope.md](docs/scope.md).
 
 ## Credits
+
+<p>
+  <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/made-with-slint-dark.svg"><img src="docs/pictures/made-with-slint-light.svg" width="140" alt="#MadeWithSlint"></picture></a>
+</p>
 
 * Made with [Slint](https://slint.dev), [SQLite](https://sqlite.org) and
   Microsoft's [windows-rs](https://github.com/microsoft/windows-rs).

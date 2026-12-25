@@ -44,13 +44,20 @@ cargo run --release --example converting
 cargo run --release --example dragging
 ```
 
+## How to make a release
+1. Every release has its own version, in `app/Cargo.toml` and `core/Cargo.toml`. Settings shows it. Raise it for the next one, and build once so `Cargo.lock` follows.
+2. Push, wait for the build, and try its `TaDock.exe`. The build's page has to say "Everything it needs is inside".
+3. On GitHub, open Releases and draft a new one: a new tag on `main` like `v0.1.0`, short notes, and that `TaDock.exe`. The files on a build's page are deleted after 14 days, but a release keeps them.
+
 ## Structure
+- `.cargo/config.toml`: puts Microsoft's own pieces inside `TaDock.exe`, so she also opens on a laptop that doesn't have them.
 - `app/ui/`: the screens, in Slint.
   - `look.slint`: every colour. `cat.slint`: the cat. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on her.
+  - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
   - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
   - `pin.slint`: the frame around a pinned picture. It's a window of its own.
   - `data.slint`: everything the screens show and ask for.
@@ -83,7 +90,7 @@ cargo run --release --example dragging
   - `docx_in.rs`, `docx_out.rs`: Word. `xlsx_in.rs`: Excel. `md_in.rs`: Markdown and plain text. `pdf_out.rs`: writes a PDF, with `font.rs`.
   - `pdf_in.rs`: finds the lines, columns, lists and tables on a PDF page, from the letters that `pdf_file.rs`, `pdf_fonts.rs` and `pdf_ink.rs` read.
   - `pack.rs` and `xml.rs`: opening and packing the files inside a DOCX or XLSX.
-  - `picture.rs`: writes a PNG, puts pictures in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF, also one that moves.
+  - `picture.rs`: writes a PNG, puts pictures in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF, also one that moves. `colours.rs`: finds the 256 colours for it.
 - `core/src/files.rs`: names for new files, and their order. Never on top of another one.
 - `core/tests/files/`: documents to test with, and next to each one what should come out.
 - `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
@@ -98,17 +105,14 @@ cargo run --release --example dragging
 - **Done:** D4, reminders, D5, snap, D6, pin a snap, and D7, snippets and letter case: all work on Pau's laptop. Left for later: the history screen ("3 done today" is only a number for now), changing the shortcuts, and the small bounce when something is due
 - **Done:** the changes after Pau's tests on Dec 24 (`d7b.patch`): a pin can be resized from every side and corner, the text in letter case stays until it's cleared, only Copy copies it, and Unpin leaves the keyboard with the app in use. All work on Pau's laptop
 - **Done:** D8, converting documents: MD to PDF, PDF to TXT, PDF pages as pictures, and the PDF button for a real Word and a real Excel file all work on Pau's laptop
-- **In progress:** D9, converting images, the shelf, and Keep on the snap card and on the card for a dropped file. Renaming the real file, a picture to GIF, and reading the text in a picture work on Pau's laptop. Still to check: dragging from a folder on the laptop, links and text from Opera, Keep on a snap, and the Recycle Bin
-- **Built, waits for Pau's test:** the changes after her tests on Dec 25 (`d9b.patch`):
-  - Convert says what a file becomes and what that is good for, and nothing starts before the green button is pressed. A few pictures become one moving GIF, or one PDF
-  - Text files on the shelf can be read, copied and added to snippets right there. Text can also be dropped on her as a new snippet
-  - Her eyes follow what is dragged, anywhere on the screen
-  - Dragging: while Convert is open she takes everything, and a picture from a web page is kept as the picture itself
-  - Undo for a new name stays for 2 minutes, also on the card of a new file
-  - A setting that copies a case as soon as it's picked. Off at first
-  - "How to use TaDock" in Settings: a tour in seven topics, one to four short pages each, with a small scene that moves on every page (Pau's idea)
-  - Better files: code and titles stay in order, and a wide Excel sheet fits on the page
-- **In progress:** D10. The README is written, with moving pictures of every tool. Still to do: the final check on Pau's laptop
+- **Done:** D9, converting images, the shelf, and Keep. Dragging a file from a folder and text from Opera works on Pau's laptop. Still to check there: Keep on a snap, and the Recycle Bin
+- **Done:** the changes after her tests on Dec 25 (`d9b.patch`). On Pau's laptop these work: a file and text dragged onto her, the clearer Convert, a GIF that moves, a wide Excel sheet on one page, text on the shelf, Undo for a new name, and the setting for Case. Still to hear from her: "How to use TaDock"
+- **Built, waits for Pau's test:** getting ready for the first release (`d10b.patch`):
+  - A GIF of pages or screenshots stays clean. Windows chose the 256 colours before, and put dots in every grey box
+  - `TaDock.exe` has everything inside, so it also opens on a laptop without Microsoft's extra files
+  - Slint's badge in the settings and in the README, the way its free licence asks for it
+  - Text that was dropped on the shelf doesn't show its first words twice
+- **In progress:** D10. The README is written, with moving pictures of every tool. Still to do: the test of `d10b.patch`, and the release `v0.1.0`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

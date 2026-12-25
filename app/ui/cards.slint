@@ -1,6 +1,7 @@
 // The cards that come up by themselves, and the settings.
 import { Look } from "look.slint";
 import { Button, Choices, Drawings, Icon, IconButton, Line, Ring, Switch } from "parts.slint";
+import { MadeWithSlint } from "badge.slint";
 import { Card, Settings, Snap } from "data.slint";
 import { Time } from "list.slint";
 
@@ -135,7 +136,7 @@ component Line inherits Rectangle {
 }
 
 export component SettingsScreen inherits Rectangle {
-    out property <length> full-h: 52px + 320px + 40px;
+    out property <length> full-h: 52px + 320px + 68px;
     callback back();
     callback how();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
@@ -195,5 +196,6 @@ export component SettingsScreen inherits Rectangle {
             Switch { x: parent.width - 46px; y: 9px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
         }
     }
-    Text { y: full-h - 28px; height: 16px; width: parent.width; text: "TaDock " + Settings.version + ". Made with Slint."; color: Look.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    Text { x: 26px; y: full-h - 58px; height: 48px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    MadeWithSlint { x: parent.width - self.width - 12px; y: full-h - 58px; }
 }

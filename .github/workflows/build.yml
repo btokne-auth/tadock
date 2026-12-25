@@ -5,9 +5,9 @@ name: Build TaDock
 on:
   push:
     branches: [main]
-    paths: ["app/**", "core/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+    paths: ["app/**", "core/**", ".cargo/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
   pull_request:
-    paths: ["app/**", "core/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
+    paths: ["app/**", "core/**", ".cargo/**", "Cargo.toml", "Cargo.lock", ".github/workflows/build.yml"]
   workflow_dispatch: # adds a "Run workflow" button on the Actions page
 
 permissions:
@@ -27,8 +27,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: windows-${{ hashFiles('Cargo.lock') }}
-          restore-keys: windows- # a new library doesn't mean starting over
+          key: static-${{ hashFiles('Cargo.lock') }}
+          restore-keys: static- # a new library doesn't mean starting over
 
       # Dates, reminders and saving. If any of these is wrong, there is no new app to download.
       - name: Test the reminder logic
@@ -55,6 +55,10 @@ jobs:
           $memory = [math]::Round($app.PrivateMemorySize64 / 1MB, 1)
           $size = [math]::Round((Get-Item target/release/TaDock.exe).Length / 1MB, 1)
           "TaDock starts. Memory: $memory MB. Size of the app: $size MB." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          # GitHub's computer has these files of Microsoft, but some laptops don't.
+          $extra = @($app.Modules.ModuleName) -match "^(vcruntime|msvcp)\d" -join ", "
+          $line = if ($extra) { "It needs $extra, and not every laptop has that." } else { "Everything it needs is inside." }
+          $line | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
           # A picture of the screen, to see how she looks on real Windows. Fine if it doesn't work.
           try {

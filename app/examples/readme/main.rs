@@ -425,13 +425,13 @@ fn text(dark: bool) {
 }
 
 fn guide(dark: bool) {
-    let film = alone(480.0, dark);
+    let film = alone(510.0, dark);
     film.ui.invoke_open_tour();
     film.still("guide");
 }
 
 fn settings(dark: bool) {
-    let film = alone(480.0, dark);
+    let film = alone(510.0, dark);
     film.ui.set_mode(Mode::Settings);
     film.still("settings");
 }

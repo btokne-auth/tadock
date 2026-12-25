@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 25, 2026
-Status: building. Look F is locked. The empty notch (D2), reminders (D4), Snap (D5), Pin (D6), snippets and letter case (D7) and converting documents (D8) work on Pau's laptop. Converting images and the shelf (D9) are built and partly checked there.
+Status: almost done. Look F is locked. All 9 features (D4 to D9) work on Pau's laptop. Left: a last test, and the first release, `v0.1.0` (D10).
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -73,7 +73,8 @@ As built after Pau's tests of D8 and D9 (Dec 25):
 - **What can become what** shows on the screen before a file is chosen. After that, one line says what the new file is good for, like "Only the words, without the design".
 - **A few pictures at once** become one moving GIF, or one PDF with a picture on every page. Choose them together, or drop them on Convert together. They go in the order of their names, so "Photo 2" comes before "Photo 10".
 - **The moving GIF** has the size that most of the pictures have, at most 1280 on the longer side. The others sit in the middle of a white sheet. Every picture shows for 0.2, 0.5, 1 or 2 seconds, and it starts over at the end. If the file gets larger than 25 MB, which is what most mail and chat apps take, the pictures get smaller.
-- **Excel to PDF:** a sheet that is wider than the page used to be cut into pieces. Now it gets smaller until it fits, and a much wider one lies on its side. It never gets smaller than about 40%, because nobody could read that. If someone already set up how a sheet prints, that stays. Nothing of this is saved in the original. Tested with a pretend Excel, still to check with the real one.
+- **The colours of a GIF:** it can have 256 at most, and TaDock finds the best ones itself. Paper, grey boxes and other flat colours stay exactly the same, and only photos get fine dots for the colours in between. Before Pau's test, Windows did this and put dots in every grey box.
+- **Excel to PDF:** a sheet that is wider than the page used to be cut into pieces. Now it gets smaller until it fits, and a much wider one lies on its side. It never gets smaller than about 40%, because nobody could read that. If someone already set up how a sheet prints, that stays. Nothing of this is saved in the original. On Pau's laptop, the sample budget went from 5 pages to 2 (Dec 25).
 - **PDF to TXT and MD:** a block of code keeps its lines in order, also when it's in two columns. **MD to PDF:** long lines of code get slightly smaller letters before they wrap.
 - **Excel to TXT and MD:** a title or a note above the table stays a line of text, and doesn't become the names of the columns.
 
@@ -131,6 +132,8 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | Installer | under 20 MB | no installer yet, the app is 6.3 MB |
 | CPU when idle | about 0% | 0.0% |
 
+With all features (Dec 25): 3.3 MB of memory right after it starts, and an app of 10.6 MB, on GitHub's Windows.
+
 ## Stack
 | Part | Choice | Status |
 |---|---|---|
@@ -145,7 +148,9 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 
 **Why without the graphics card:** another small Windows tray app made with Slint reports 21 MB when idle that way, and 91 MB with the graphics card (https://dev.to/hofknecht/rewriting-a-c-winforms-tray-app-in-rust-and-slint-for-windows-macos-and-linux-18ob). TaDock itself uses 3.2 MB on Pau's laptop. This way of drawing has limits: nothing can rotate or stretch, and there is no frosted glass. So the panel is a solid colour, and the tail wag is a few drawn frames.
 
-**Credit:** Slint's free licence asks for a visible credit, so Settings says "Made with Slint". Check the exact wording before any public release.
+**Credit:** Slint's free licence allows giving the app to others if it shows the "AboutSlint" badge on a screen that opens from the main menu, or if the badge is on a public web page, best where the app can be downloaded. TaDock has it in the settings, and in the README.
+
+**Everything inside:** a Windows app made with Rust needs `VCRUNTIME140.dll`, which not every laptop has. It's inside `TaDock.exe` since Dec 25, and GitHub checks that after every build.
 
 ## Risks to test first
 - **OCR:** Microsoft's docs limit the built-in OCR to desktop apps with "package identity" (a certain type of installer), but Microsoft's own PowerToys uses it without one. Filipino isn't one of its languages, so Taglish is read with English. It works on Pau's laptop, and read a Taglish chat without a mistake (Dec 24).
@@ -153,7 +158,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
-- **Drag and drop:** works on a stand-in for Windows, also from a real browser. Still to check on Pau's laptop, from a folder. GitHub now drags a file onto her with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
+- **Drag and drop:** works on Pau's laptop, from a folder and from Opera (Dec 25). GitHub also drags a file onto her with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
 - **Office conversions:** they depend on the Word or Excel version on the laptop. Both work on Pau's laptop (Dec 25). Hard cases, like a password or a question from Word, were only tested with a pretend Word and Excel.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
 
@@ -343,6 +348,11 @@ As built in D7:
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - Both shortcuts can be changed, because another app may already use them. If one is taken, say so.
 - "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
+
+## Before the repo goes public
+- Choose a licence for TaDock.
+- Add a file with the licences of all libraries in it. Most of them ask for that.
+- Check trademarks and domains, see below.
 
 ## Open questions
 - Check trademarks and domains before any public release. Similar names already exist, such as TDock and TaraDock, which are also Windows dock tools.
