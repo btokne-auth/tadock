@@ -1,9 +1,8 @@
-//! The picture tools that come with Windows. They open PNG, JPG and most other kinds, write JPG, and find
-//! the best colours for a GIF.
+//! The picture tools that come with Windows. They open PNG, JPG and most other kinds, and write JPG.
 
 use crate::convert::Why;
 use std::ptr::null;
-use tadock_core::convert::{Picture, look_at_jpg, write_gif};
+use tadock_core::convert::{Picture, look_at_jpg};
 use windows::Win32::Foundation::HGLOBAL;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, PROPBAG2};
@@ -20,8 +19,6 @@ const MOST: usize = 100_000_000;
 const QUALITY: f32 = 0.92;
 
 type Failed = (Why, String);
-/// A few colours, and the number of one for every pixel.
-type Few = (Vec<[u8; 4]>, Vec<u8>);
 
 pub struct Tools(IWICImagingFactory);
 
@@ -76,7 +73,7 @@ impl Tools {
             }
             let source = photo.then(|| self.usual_colours(&frame).ok()).flatten();
             let source = source.map_or_else(|| frame.cast(), Ok)?;
-            let source = self.changed(&source, &GUID_WICPixelFormat32bppRGBA, None)?;
+            let source = self.changed(&source, &GUID_WICPixelFormat32bppRGBA)?;
             let mut pixels = vec![0; size * 4];
             source.CopyPixels(null(), w * 4, &mut pixels)?;
             Ok(Some(Picture { w: w as usize, h: h as usize, pixels }))
@@ -101,18 +98,11 @@ impl Tools {
         }
     }
 
-    unsafe fn changed(
-        &self,
-        source: &IWICBitmapSource,
-        to: &GUID,
-        colours: Option<&IWICPalette>,
-    ) -> Result<IWICFormatConverter> {
+    unsafe fn changed(&self, source: &IWICBitmapSource, to: &GUID) -> Result<IWICFormatConverter> {
         unsafe {
             let change = self.0.CreateFormatConverter()?;
-            // Fewer colours look better with some noise, instead of large flat spots.
-            let how =
-                if colours.is_some() { WICBitmapDitherTypeErrorDiffusion } else { WICBitmapDitherTypeNone };
-            change.Initialize(source, to, how, colours, 50.0, WICBitmapPaletteTypeCustom)?;
+            let (how, kind) = (WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom);
+            change.Initialize(source, to, how, None, 0.0, kind)?;
             Ok(change)
         }
     }
@@ -122,51 +112,9 @@ impl Tools {
         unsafe { self.packed(&picture.solid()) }.map_err(other)
     }
 
-    pub fn gif(&self, picture: Picture) -> std::result::Result<Vec<u8>, Failed> {
-        let picture = picture.there_or_not();
-        let (colours, numbers) = self.colours(&picture)?;
-        write_gif(picture.w, picture.h, &colours, &numbers).ok_or((Why::TooBig, String::new()))
-    }
-
-    /// The colours for a GIF, 256 at most, and which of them every pixel gets.
-    pub fn colours(&self, picture: &Picture) -> std::result::Result<Few, Failed> {
-        match picture.few_colours() {
-            Some(few) => Ok(few),
-            None => unsafe { self.fewer_colours(picture) }.map_err(other),
-        }
-    }
-
     unsafe fn source(&self, picture: &Picture) -> Result<IWICBitmapSource> {
         let (w, h, kind) = (picture.w as u32, picture.h as u32, &GUID_WICPixelFormat32bppRGBA);
         unsafe { self.0.CreateBitmapFromMemory(w, h, kind, w * 4, &picture.pixels)?.cast() }
-    }
-
-    /// The 256 colours that suit it best, and which of them every pixel gets.
-    unsafe fn fewer_colours(&self, picture: &Picture) -> Result<Few> {
-        let clear = |pixel: &[u8]| pixel[3] == 0;
-        let some_clear = picture.pixels.chunks_exact(4).any(clear);
-        unsafe {
-            let source = self.source(&picture.clone().solid())?;
-            let best = self.0.CreatePalette()?;
-            best.InitializeFromBitmap(&source, if some_clear { 255 } else { 256 }, false)?;
-            let (mut list, mut count) = ([0u32; 256], 0);
-            best.GetColors(&mut list, &mut count)?;
-            let split = |colour: &u32| {
-                let [_, r, g, b] = colour.to_be_bytes();
-                [r, g, b, 255]
-            };
-            let mut colours: Vec<[u8; 4]> = list[..count as usize].iter().map(split).collect();
-            let mut numbers = vec![0; picture.w * picture.h];
-            let new = self.changed(&source, &GUID_WICPixelFormat8bppIndexed, Some(&best))?;
-            new.CopyPixels(null(), picture.w as u32, &mut numbers)?;
-            if some_clear {
-                let last = colours.len() as u8;
-                colours.push([0; 4]);
-                let pixels = numbers.iter_mut().zip(picture.pixels.chunks_exact(4));
-                pixels.filter(|(_, pixel)| clear(pixel)).for_each(|(number, _)| *number = last);
-            }
-            Ok((colours, numbers))
-        }
     }
 
     unsafe fn packed(&self, picture: &Picture) -> Result<Vec<u8>> {
@@ -189,7 +137,7 @@ impl Tools {
             frame.SetSize(picture.w as u32, picture.h as u32)?;
             let mut kind = GUID_WICPixelFormat24bppBGR;
             frame.SetPixelFormat(&mut kind)?;
-            frame.WriteSource(&self.changed(&self.source(picture)?, &kind, None)?, null())?;
+            frame.WriteSource(&self.changed(&self.source(picture)?, &kind)?, null())?;
             frame.Commit()?;
             file.Commit()?;
             let mut size = 0;

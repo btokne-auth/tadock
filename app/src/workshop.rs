@@ -427,7 +427,7 @@ fn moving(pictures: &[PathBuf], tools: &Tools, wait: u16) -> Result<Vec<u8>, Fai
             let now = first_picture(&load(file)?, tools)?.on_sheet(w, h);
             // Only the part that is different, so screenshots of the same window stay small.
             let place = before.as_ref().map_or([0, 0, w, h], |before| now.changed(before));
-            let (colours, numbers) = tools.colours(&now.part(place))?;
+            let (colours, numbers) = now.part(place).best_colours();
             gif.add(place, &colours, &numbers);
             before = Some(now);
             step(0.05 + 0.9 * (i + 1) as f32 / pictures.len() as f32);
@@ -454,7 +454,7 @@ fn picture(bytes: &[u8], to: Kind, title: &str) -> Result<Vec<u8>, Failed> {
     match to {
         Kind::Png => Ok(picture.to_png()),
         Kind::Jpg => tools.jpg(picture),
-        Kind::Gif => tools.gif(picture),
+        Kind::Gif => picture.to_gif().ok_or((Why::TooBig, String::new())),
         _ => {
             let mut picture = picture.solid();
             // The reader wants blue first.

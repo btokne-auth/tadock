@@ -1,8 +1,9 @@
 //! Pictures: writing a PNG, putting a picture in a PDF, and turning a photo the right way up.
 
-use super::Paper;
+use super::colours::Few;
 use super::pack::{pack, sum};
 use super::pdf_out::{File, wide};
+use super::{Paper, gif};
 use crate::resize::resize;
 use std::collections::HashMap;
 
@@ -48,7 +49,7 @@ impl Picture {
     }
 
     /// Every colour once, and the number of its colour for every pixel. None if there are more than 256.
-    pub fn few_colours(&self) -> Option<(Vec<[u8; 4]>, Vec<u8>)> {
+    pub(super) fn few_colours(&self) -> Option<Few> {
         let (mut colours, mut known) = (Vec::new(), HashMap::new());
         let mut numbers = Vec::with_capacity(self.w * self.h);
         let mut last = None;
@@ -76,8 +77,15 @@ impl Picture {
         self.pixels.chunks_exact(4).flat_map(mix).collect()
     }
 
+    /// None if it's too large for a GIF.
+    pub fn to_gif(self) -> Option<Vec<u8>> {
+        let picture = self.there_or_not();
+        let (colours, numbers) = picture.best_colours();
+        gif::write(picture.w, picture.h, &colours, &numbers)
+    }
+
     /// A pixel in a GIF is there or it isn't. Nothing in between.
-    pub fn there_or_not(mut self) -> Picture {
+    fn there_or_not(mut self) -> Picture {
         let white = self.on_white();
         for (pixel, white) in self.pixels.chunks_exact_mut(4).zip(white.chunks_exact(3)) {
             let new = if pixel[3] < 128 { [0; 4] } else { [white[0], white[1], white[2], 255] };

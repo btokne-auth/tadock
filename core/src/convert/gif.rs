@@ -282,7 +282,7 @@ fn put(out: &mut Vec<u8>, place: [usize; 4], own: &[[u8; 4]], bits: u8, numbers:
 
 /// A GIF with one picture. `numbers` says for every pixel which of the colours it has. There are 256 of
 /// them at most, and one can be see-through. None if the picture is too large for a GIF.
-pub fn write(w: usize, h: usize, colours: &[[u8; 4]], numbers: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn write(w: usize, h: usize, colours: &[[u8; 4]], numbers: &[u8]) -> Option<Vec<u8>> {
     let mut out = start(w, h, colours)?;
     if let Some(clear) = colours.iter().position(|c| c[3] == 0) {
         out.extend([0x21, 0xF9, 4, 1, 0, 0, clear as u8, 0]);

@@ -3,6 +3,7 @@
 //! Every file is first read into the same few blocks (`doc.rs`): headings, text, lists, tables and code.
 //! From there it can be written as any other kind.
 
+mod colours;
 mod doc;
 mod docx_in;
 mod docx_out;
@@ -22,7 +23,7 @@ mod xml;
 
 use crate::snap::Piece;
 pub use doc::Block;
-pub use gif::{Gif, Moving, write as write_gif};
+pub use gif::{Gif, Moving};
 pub use pdf_out::Fonts;
 pub use picture::{Album, Inside, Jpg, Picture, look_at_jpg};
 pub use xml::text_of;
