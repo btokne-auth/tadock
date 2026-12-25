@@ -502,6 +502,26 @@ Lunch bukas l2nn
 Lunch | Fri, Dec 25, 12 PM
 
 ```
+Reminder: team stand-up every Monday gam. Same link as last week.
+```
+Team stand-up | Mon, Dec 28, 9 AM
+
+```
+Review bukas gpm, bring your notes
+```
+Review, bring your notes | Fri, Dec 25, 9 PM
+
+```
+Dentist tomorrow g:30 AM
+```
+Dentist | Fri, Dec 25, 9:30 AM
+
+```
+The new pump does 30 gpm
+```
+The new pump does 30 gpm | no time
+
+```
 Pasa report by 5prn today
 ```
 Pasa report | Thu, Dec 24, 5 PM

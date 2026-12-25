@@ -553,20 +553,22 @@ fn is_over(sentence: &str) -> bool {
         || words.windows(2).any(|two| two[0] == "last" && is(&two[1], PAST))
 }
 
-/// Fixes letters that were read wrong inside a time or a date: "3:OO PM", "l2nn", "5prn" and "Dec 2S".
+/// Fixes letters that were read wrong inside a time or a date: "3:OO PM", "l2nn", "5prn", "gam" and "Dec 2S".
 fn fix_times(text: &str) -> String {
     let mut fixed: Vec<String> = Vec::new();
     for word in text.split(' ').filter(|w| !w.is_empty()) {
         let after_month = fixed.last().is_some_and(|w| is_month(w));
+        // In "30 gpm" it's gallons per minute.
+        let after_number = fixed.last().is_some_and(|w| w.ends_with(|c: char| c.is_ascii_digit()));
         let inside = word.trim_matches(['(', ')', ',', '.', '!', '?', ';']);
         let at = word.find(inside).unwrap_or_default();
-        let new = fix_time(inside, after_month).unwrap_or_else(|| inside.into());
+        let new = fix_time(inside, after_month, after_number).unwrap_or_else(|| inside.into());
         fixed.push(format!("{}{new}{}", &word[..at], &word[at + inside.len()..]));
     }
     fixed.join(" ")
 }
 
-fn fix_time(word: &str, after_month: bool) -> Option<String> {
+fn fix_time(word: &str, after_month: bool, after_number: bool) -> Option<String> {
     let low = word.to_ascii_lowercase();
     let halves = [
         ("arn", "am"),
@@ -588,10 +590,12 @@ fn fix_time(word: &str, after_month: bool) -> Option<String> {
         Some((read, right)) => (&word[..word.len() - read.len()], right),
         None => (word, ""),
     };
+    // A small g looks just like a 9.
+    let nine = ["g", "q"].contains(&digits) && !half.is_empty() && !after_number;
     let like_digits = !digits.is_empty()
         && digits.len() <= 5
-        && digits.chars().all(|c| "0123456789OolI|SB:.".contains(c))
-        && (digits.contains(|c: char| c.is_ascii_digit()) || digits.contains(':'));
+        && digits.chars().all(|c| "0123456789OolI|SBgq:.".contains(c))
+        && (digits.contains(|c: char| c.is_ascii_digit()) || digits.contains(':') || nine);
     if !like_digits || (half.is_empty() && !digits.contains(':') && !after_month) {
         return None;
     }
@@ -600,6 +604,7 @@ fn fix_time(word: &str, after_month: bool) -> Option<String> {
         'l' | 'I' | '|' => '1',
         'S' => '5',
         'B' => '8',
+        'g' | 'q' => '9',
         c => c,
     };
     Some(digits.chars().map(right).chain(half.chars()).collect())
