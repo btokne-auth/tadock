@@ -8,13 +8,14 @@
 <h1 align="center">TaDock</h1>
 
 <p align="center">
-  A small cat at the top of your screen. She turns screenshots into reminders,<br>
+  A small cat at the top of your screen. It turns screenshots into reminders,<br>
   converts files, and keeps your files and text within reach.
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#how-to-use-her">How to use her</a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#your-cat">Your cat</a> ·
   <a href="#keys">Keys</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -23,23 +24,24 @@
 </p>
 
 TaDock is a desktop widget for Windows. The cat naps at the top edge of the
-screen until you need her. Click her, and she opens with your reminders and
+screen until you need it. Click it, and TaDock opens with your reminders and
 five tools: Snap, Convert, Snippets, Case and Shelf.
 
-* **She reads Taglish.** Type or snap "pasa report bukas 3pm", and the
+* **It reads Taglish.** Type or snap "pasa report bukas 3pm", and the
   reminder is for tomorrow at 3:00 PM.
-* **She's light.** One file, about 4 MB of memory, and no processor time while
-  she sleeps. [The numbers](#light-on-your-laptop).
-* **She works offline.** There's no account, and nothing leaves your laptop.
-  [What she saves](#privacy).
-* **She's careful.** Nothing is saved, copied or converted before you ask for
+* **It's light.** One file, about 4 MB of memory, and no processor time while
+  the cat sleeps. [The numbers](#light-on-your-laptop).
+* **It works offline.** There's no account, and nothing leaves your laptop.
+  [What it saves](#privacy).
+* **It's careful.** Nothing is saved, copied or converted before you ask for
   it. Almost everything can be undone.
-* **She isn't only for developers.** Every screen uses plain words, and a
+* **It isn't only for developers.** Every screen uses plain words, and a
   guide with moving pictures is built in.
+* **It's your cat.** Pick one of six, and [give it a name](#your-cat).
 
 The name is Taurus and dock together, and it sounds like "ta-da!".
 
-## How to use her
+## How to use it
 
 The same steps are in the app. Right-click the cat, press **Settings**, then
 **How to use TaDock**.
@@ -52,7 +54,7 @@ reminder is ready, like in the picture at the top of this page.
 
 | Then press | What it does |
 |---|---|
-| **Remind me** | Saves the reminder. If there was no time in the text, she asks for one |
+| **Remind me** | Saves the reminder. If there was no time in the text, TaDock asks for one |
 | **Edit** | Lets you change the name, the note, the day and the time first |
 | **Copy text** | Copies all the text in the box |
 | **Pin** | Leaves the picture on top of your other windows |
@@ -79,7 +81,7 @@ it, and press **Unpin** to take it off.
 
 Click the cat, type it the way you'd say it, and press `Enter`.
 
-| You type | She sets |
+| You type | TaDock sets |
 |---|---|
 | `pasa report bukas 3pm` | Pasa report, tomorrow at 3:00 PM |
 | `call Leo in 20 min` | Call Leo, 20 minutes from now |
@@ -87,9 +89,9 @@ Click the cat, type it the way you'd say it, and press `Enter`.
 | `timesheet every friday 5pm` | Timesheet, every Friday at 5:00 PM |
 | `dentist jan 5 9am` | Dentist, January 5 at 9:00 AM |
 
-If there's no time in it, she offers two quick ones and a calendar. A day that
-doesn't exist, like Feb 30, is never saved. Click a reminder to change its name,
-note, day or time. Click its ring when it's done.
+If there's no time in it, TaDock offers two quick ones and a calendar. A day
+that doesn't exist, like Feb 30, is never saved. Click a reminder to change its
+name, note, day or time. Click its ring when it's done.
 
 | Your list | Any day and time |
 |---|---|
@@ -149,7 +151,7 @@ there, TaDock says so.
 </p>
 
 Save text you use again and again: an address, a meeting link, a greeting. Type
-a few letters to find it, and click it. She copies it and closes, so
+a few letters to find it, and click it. TaDock copies it and closes, so
 `Ctrl + V` pastes it right where you were.
 
 **Snippets aren't for passwords**, because they're saved as plain text.
@@ -191,7 +193,7 @@ then paste it into a folder, an email or a chat.
 * **Remove** only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
 
-## What her face says
+## What the cat's face says
 
 <table>
   <tr>
@@ -203,12 +205,37 @@ then paste it into a folder, an email or a chat.
   </tr>
   <tr>
     <td width="20%" align="center" valign="top"><b>Asleep</b><br>Nothing is due soon</td>
-    <td width="20%" align="center" valign="top"><b>Awake</b><br>She's open, or you missed something</td>
-    <td width="20%" align="center" valign="top"><b>Curious</b><br>You're dragging something to her</td>
+    <td width="20%" align="center" valign="top"><b>Awake</b><br>TaDock is open, or you missed something</td>
+    <td width="20%" align="center" valign="top"><b>Curious</b><br>You're dragging something to the cat</td>
     <td width="20%" align="center" valign="top"><b>Happy</b><br>It's saved, done or copied</td>
     <td width="20%" align="center" valign="top"><b>Worried</b><br>Something didn't work</td>
   </tr>
 </table>
+
+## Your cat
+
+<table>
+  <tr>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-black-dark.png"><img src="docs/pictures/cat-black-light.png" width="118" alt="Black"></picture></td>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-tilapia-dark.png"><img src="docs/pictures/cat-tilapia-light.png" width="118" alt="Tilapia"></picture></td>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-orange-tabby-dark.png"><img src="docs/pictures/cat-orange-tabby-light.png" width="118" alt="Orange tabby"></picture></td>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-calico-dark.png"><img src="docs/pictures/cat-calico-light.png" width="118" alt="Calico"></picture></td>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-tuxedo-dark.png"><img src="docs/pictures/cat-tuxedo-light.png" width="118" alt="Tuxedo"></picture></td>
+    <td width="16%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/cat-siamese-dark.png"><img src="docs/pictures/cat-siamese-light.png" width="118" alt="Siamese"></picture></td>
+  </tr>
+  <tr>
+    <td width="16%" align="center"><b>Black</b></td>
+    <td width="16%" align="center"><b>Tilapia</b></td>
+    <td width="16%" align="center"><b>Orange tabby</b></td>
+    <td width="16%" align="center"><b>Calico</b></td>
+    <td width="16%" align="center"><b>Tuxedo</b></td>
+    <td width="16%" align="center"><b>Siamese</b></td>
+  </tr>
+</table>
+
+Black is there from the start. For another one, right-click the cat, press
+**Settings**, and click the cat you like. Your cat can have a name, too. When
+everything is done, TaDock says "Nothing left to do, Mochi".
 
 ## Keys
 
@@ -221,14 +248,14 @@ then paste it into a folder, an email or a chat.
 | `Ctrl + Enter` | Save a snippet, or copy in Case |
 | `Esc` | Go back, or close |
 
-Drag the cat to move her along the top of the screen. Right-click her to hide
-her for an hour, open the settings, or quit.
+Drag the cat to move it along the top of the screen. Right-click it to hide it
+for an hour, open the settings, or quit.
 
 ## Settings
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in four groups: General, Reminders, Shelf and Case, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name, General, Reminders, Shelf and Case, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
 
 ## Install
 
@@ -248,19 +275,19 @@ first.
 Your reminders, snippets and shelf stay.
 
 **Remove:** turn off **Start with Windows** in Settings, quit, and delete
-`TaDock.exe`. Everything she saved is in `%LOCALAPPDATA%\TaDock`. Delete that
+`TaDock.exe`. Everything TaDock saved is in `%LOCALAPPDATA%\TaDock`. Delete that
 folder, too, if you don't need it anymore.
 
 ## Light on your laptop
 
 | | |
 |---|---|
-| Memory while she sleeps | about 4 MB |
-| Processor while she sleeps | 0% |
+| Memory while the cat sleeps | about 4 MB |
+| Processor while the cat sleeps | 0% |
 | The app | one file, about 11 MB |
 
 The memory and the processor were measured on a Windows 11 laptop in December
-2026. She waits for Windows to wake her, so nothing runs in between. Reading
+2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
 text and converting files happen in a second copy that closes right after.
 
 ## Privacy
@@ -272,10 +299,10 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 
 | File | What's in it |
 |---|---|
-| `tadock.db` | Reminders, what you finished, snippets, the shelf and your settings |
+| `tadock.db` | Reminders, what you finished, snippets, the shelf, and your settings and cat |
 | `tadock-backup.db` | A copy of it, made once a day |
 | `shelf` | Snaps and web pictures you put on the shelf |
-| `hidden.txt` | When she hid behind a full screen app, to find mistakes |
+| `hidden.txt` | When TaDock hid behind a full screen app, to find mistakes |
 | `converting.txt` | Why a file couldn't be converted, without its name |
 
 ## Good to know
@@ -284,11 +311,11 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
   Download it first.
 * Windows 11 may show its own bar at the top of the screen while you drag a
   file. To turn it off, go to Settings > System > Nearby sharing > Drag Tray.
-* She hides behind full screen videos and games. A reminder still plays its
+* TaDock hides behind full screen videos and games. A reminder still plays its
   sound, and shows when you're back.
 * WEBP and HEIC pictures only work if Windows can open them.
 * The two shortcuts can't be changed yet.
-* She's only for Windows now. Android comes later.
+* It's only for Windows now. Android comes later.
 
 ## For developers
 
