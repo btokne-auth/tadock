@@ -6,6 +6,7 @@
 
 use crate::clock::{Day, Moment, days_in};
 use crate::repeat::Repeat;
+use crate::say;
 
 /// What was understood from the text.
 #[derive(Clone, PartialEq, Debug)]
@@ -24,6 +25,8 @@ pub struct Heard {
     pub passed: Option<Moment>,
     /// More than one reminder can hold, like "every 2 hours" or "8am and 8pm". Better to ask than guess.
     pub unclear: bool,
+    /// A day or a time that doesn't exist, like "Feb 30" or "25:00". Then there's no day, so it asks.
+    pub no_such: Option<String>,
 }
 
 impl Heard {
@@ -35,6 +38,10 @@ impl Heard {
     /// Two good guesses for when no time was typed. They are always still ahead.
     pub fn suggest(&self, now: Moment) -> [Moment; 2] {
         let today = now.day();
+        // Only the day was wrong, like in "feb 30 3pm".
+        if let (None, Some(minute)) = (self.day, self.minute) {
+            return [1, 2].map(|days| Moment::new(today.plus(days), minute));
+        }
         let at = |day, hour: u32| Moment::new(day, hour * 60);
         match (self.day.filter(|_| self.said_day), self.passed) {
             (Some(day), _) if day > today => [at(day, 9), at(day, 18)],
@@ -66,8 +73,10 @@ pub fn read(text: &str, now: Moment) -> Heard {
             said_day: false,
             passed: None,
             unclear: true,
+            no_such: None,
         };
     }
+    let wrong_day = r.take(Reader::wrong_day);
 
     let every = r.take(Reader::repeat);
     let mut repeat = every.map_or(Repeat::Once, |e| e.0);
@@ -115,13 +124,28 @@ pub fn read(text: &str, now: Moment) -> Heard {
         (None, None) if said.is_some() || each_day => r.take_beside(Reader::bare_hour),
         _ => clock,
     };
+    // Only if there's no real time. "Read Isaiah 40:31 8pm" is fine.
+    let wrong_time = if clock.is_none() && span.is_none() { r.wrong_time() } else { None };
     let part = said.and_then(|s| s.part).or(every.and_then(|e| e.1)).or_else(|| r.take(Reader::loose_part));
 
     let today = now.day();
     let name = r.name();
     let date = said.and_then(|s| s.date);
-    let mut out =
-        Heard { name, day: None, minute: None, repeat, date, said_day: false, passed: None, unclear: false };
+    let mut out = Heard {
+        name,
+        day: None,
+        minute: None,
+        repeat,
+        date,
+        said_day: false,
+        passed: None,
+        unclear: false,
+        no_such: wrong_day.map(NoSuch::say).or(wrong_time),
+    };
+    if wrong_day.is_some() {
+        out.minute = clock.map(|c| c.settle(part, false, now).0);
+        return out;
+    }
 
     match span {
         Some(Span::Minutes(minutes)) => {
@@ -145,13 +169,14 @@ pub fn read(text: &str, now: Moment) -> Heard {
                 out.day = out.day.map(|d| d.plus(1)); // "tonight at 12" is already tomorrow
             }
         }
-        (None, Some(part)) => {
+        // "3:75 in the afternoon" isn't just any afternoon.
+        (None, Some(part)) if out.no_such.is_none() => {
             out.minute = Some(part.usual());
             if part == Part::Midnight && out.day == Some(today) {
                 out.day = Some(today.plus(1));
             }
         }
-        (None, None) => {}
+        _ => {}
     }
 
     let Some(minute) = out.minute else {
@@ -347,6 +372,25 @@ struct Said {
 impl Said {
     fn on(day: Day) -> Said {
         Said { day, part: None, date: None, keep: false }
+    }
+}
+
+/// A day that isn't on any calendar.
+#[derive(Clone, Copy, Debug)]
+enum NoSuch {
+    /// Month, day, and the year if it was typed.
+    Date(u32, u32, Option<i32>),
+    /// "every 32nd"
+    Nth(u32),
+}
+
+impl NoSuch {
+    fn say(self) -> String {
+        match self {
+            NoSuch::Date(month, day, None) => format!("{} {day}", say::month(month)),
+            NoSuch::Date(month, day, Some(year)) => format!("{} {day}, {year}", say::month(month)),
+            NoSuch::Nth(day) => say::ordinal(day),
+        }
     }
 }
 
@@ -1026,13 +1070,24 @@ impl<'a> Reader<'a> {
             let c = Clock::new(hour, minute, half, None);
             Clock { exact: c.exact || (zero && half.is_none()), ..c }
         };
-        // A bigger number, a price or a date: "1,500", "2.5", "12/28".
-        if i > 0 && self.glued(i) && self.mark(i - 1, "/.,-$₱#") && !self.after_mag(i) {
+        // A bigger number, a price or a date: "1,500", "2.5", "12/28". Or half of a time: "3:3pm".
+        let after_number =
+            i > 1 && self.mark(i - 1, ":") && self.glued(i - 1) && self.number(i - 2).is_some();
+        if i > 0 && self.glued(i) && (self.mark(i - 1, "/.,-$₱#") || after_number) && !self.after_mag(i) {
             return None;
         }
         if digits == 4 && self.is(i + 1, &["h"]) && self.glued(i + 1) {
             let (h, m) = (hour / 100, hour % 100);
             return (h < 24 && m < 60).then(|| (i + 2, Clock { exact: true, ..clock(h, m, None) }, true));
+        }
+        // "330pm", "1030 am"
+        if matches!(digits, 3 | 4)
+            && !zero
+            && let Some((after, half, part)) = self.half(i + 1)
+        {
+            let (h, m) = (hour / 100, hour % 100);
+            let fine = (1..=12).contains(&h) && m < 60;
+            return fine.then(|| (after, Clock { part, ..clock(h, m, half) }, true));
         }
         if digits > 2 || hour > 23 {
             return None;
@@ -1052,10 +1107,9 @@ impl<'a> Reader<'a> {
             (end, minute, sure) = (i + 3, m, colon);
         }
         if let Some((after, half, part)) = self.half(end) {
-            if hour == 0 {
-                return None;
-            }
-            return Some((after, Clock { part, ..clock(hour, minute, half) }, true));
+            // "0:30am" is 12:30 AM.
+            let hour = if hour == 0 { 12 } else { hour };
+            return Some((after, Clock { part, ..Clock::new(hour, minute, half, None) }, true));
         }
         // "3 o'clock", "8 sharp"
         if self.is(end, &["o'clock", "oclock", "sharp"]) {
@@ -1066,6 +1120,34 @@ impl<'a> Reader<'a> {
             return None;
         }
         Some((end, clock(hour, minute, None), sure))
+    }
+
+    /// "25:00", "3:75pm" or "99pm": it looks like a time, but no clock ever shows it. Gives it the way it
+    /// was typed.
+    fn wrong_time(&self) -> Option<String> {
+        (0..self.pieces.len()).find_map(|i| {
+            let hour = self.number(i).filter(|_| self.at(i).is_some_and(|p| p.text.len() < 3))?;
+            if i > 0 && self.glued(i) {
+                return None;
+            }
+            let minute = self
+                .number(i + 2)
+                .filter(|_| self.mark(i + 1, ":.") && self.glued(i + 1) && self.glued(i + 2))
+                .map(|minute| (minute, self.pieces[i + 2].text.len()));
+            let end = if minute.is_some() { i + 3 } else { i + 1 };
+            let half = self.half(end).filter(|_| self.is(end, &["am", "pm", "nn", "mn"]));
+            let wrong = match minute {
+                None => half.is_some() && hour > 23,
+                Some((minute, 2)) => (half.is_some() || self.mark(i + 1, ":")) && (hour > 23 || minute > 59),
+                Some(_) => half.is_some(),
+            };
+            // "40:31:10" is something else.
+            if !wrong || (self.glued(end) && half.is_none() && !self.over(end)) {
+                return None;
+            }
+            let last = &self.pieces[half.map_or(end, |half| half.0) - 1];
+            Some(self.text[self.pieces[i].start..last.start + last.text.len()].into())
+        })
     }
 
     /// am, pm, p.m., nn (noon) and mn (midnight)
@@ -1227,6 +1309,7 @@ impl<'a> Reader<'a> {
             | "tmrrw" => {
                 return with_part(i + 1, today.plus(1));
             }
+            low if almost(low, "tomorrow") => return with_part(i + 1, today.plus(1)),
             // "Tom" with a capital T is a person.
             "tom" if piece.text == "tom" && i > 0 && self.time_after_later(i + 1) => {
                 return with_part(i + 1, today.plus(1));
@@ -1324,7 +1407,12 @@ impl<'a> Reader<'a> {
             "thursday" | "thu" | "thur" | "thurs" | "huwebes" | "hwebes" => 4,
             "friday" | "fri" | "biyernes" | "byernes" => 5,
             "saturday" | "sabado" => 6,
-            _ => return None,
+            "wensday" | "wendsday" => 3,
+            low => {
+                const DAYS: [&str; 7] =
+                    ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+                DAYS.iter().position(|day| almost(low, day))? as u32
+            }
         };
         Some((day, single.is_some()))
     }
@@ -1428,7 +1516,17 @@ impl<'a> Reader<'a> {
             "oct" | "october" | "oktubre" => 10,
             "nov" | "november" | "nobyembre" => 11,
             "dec" | "december" | "disyembre" => 12,
-            _ => return None,
+            low => {
+                const LONG: [(u32, &str); 6] = [
+                    (1, "january"),
+                    (2, "february"),
+                    (9, "september"),
+                    (10, "october"),
+                    (11, "november"),
+                    (12, "december"),
+                ];
+                LONG.iter().find(|(_, month)| almost(low, month))?.0
+            }
         })
     }
 
@@ -1581,6 +1679,56 @@ impl<'a> Reader<'a> {
         Some((end, today.in_months(months, day), day))
     }
 
+    /// "feb 30", "31 june", "2026-02-29" or "every 32nd".
+    fn wrong_day(&self, i: usize) -> Found<NoSuch> {
+        // Up to two digits, with or without "th".
+        let day_at = |i: usize| {
+            let day = self.number(i).filter(|_| self.at(i).is_some_and(|p| p.text.len() < 3))?;
+            let suffix = self.glued(i + 1) && self.is(i + 1, &["st", "nd", "rd", "th"]);
+            let end = i + 1 + usize::from(suffix);
+            (!self.glued(end) || self.mark(end, ",.")).then_some((end, day, suffix))
+        };
+        if let Some((end, day, true)) = day_at(i)
+            && self.after_word(i, EVERY)
+            && !(1..=31).contains(&day)
+            && self.time_next(end)
+        {
+            return Some((end, NoSuch::Nth(day)));
+        }
+        if let Some(year) = self.number(i).filter(|year| (2000..2100).contains(year))
+            && self.mark(i + 1, "-")
+            && self.mark(i + 3, "-")
+            && (i + 1..i + 5).all(|i| self.glued(i))
+        {
+            let (month, day) = (self.number(i + 2)?, self.number(i + 4)?);
+            let real = !(1..=12).contains(&month) || Day::new(year as i32, month, day).is_some();
+            return (!real).then_some((i + 5, NoSuch::Date(month, day, Some(year as i32))));
+        }
+        let (end, month, day) = match self.month(i) {
+            Some(month) => {
+                let (end, day, _) = day_at(self.skip_mark(i + 1, "."))?;
+                (end, month, day)
+            }
+            None => {
+                let (end, day, _) = day_at(i)?;
+                let j = self.skip(end, &["of", "ng"]);
+                (j + 1, self.month(j)?, day)
+            }
+        };
+        let (after, year) = self.year(end).map_or((end, None), |(end, year)| (end, Some(year)));
+        let longest = days_in(year.unwrap_or(2028), month);
+        if (1..=longest).contains(&day) {
+            return None;
+        }
+        // "may 50 tao" means "there are 50 people", and "Mar 45 min" is about someone called Mar.
+        let sure = (29..=31).contains(&day) || (month != 5 && self.time_next(after));
+        sure.then_some((after, NoSuch::Date(month, day, year)))
+    }
+
+    fn after_word(&self, i: usize, words: &[&str]) -> bool {
+        i > 0 && self.is(i - 1, words)
+    }
+
     /// The next time a date comes around, unless a year was typed.
     fn next_date(&self, year: Option<i32>, month: u32, day: u32) -> Option<Day> {
         let today = self.now.day();
@@ -1683,6 +1831,25 @@ fn single_end(word: &str) -> &str {
     match (letters.next(), letters.next()) {
         (Some(last), Some(before)) if last == before => &word[..word.len() - last.len_utf8()],
         _ => word,
+    }
+}
+
+/// A small mistake while typing: one letter is wrong, missing or too many, or two of them changed places.
+/// The first and the last one have to be right, so "Frida", "Sundar" and "sundae" aren't days.
+fn almost(typed: &str, word: &str) -> bool {
+    const REAL_WORDS: [&str; 2] = ["sundry", "friary"];
+    let (a, b): (Vec<char>, Vec<char>) = (typed.chars().collect(), word.chars().collect());
+    let ends = a.first() == b.first() && a.last() == b.last();
+    if !ends || a.len() < 5 || a.len().abs_diff(b.len()) > 1 || REAL_WORDS.contains(&typed) {
+        return false;
+    }
+    let same = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[same..], &b[same..]);
+    match (a, b) {
+        ([], []) => true,
+        _ if a.len() > b.len() => a[1..] == *b,
+        _ if a.len() < b.len() => *a == b[1..],
+        _ => a[1..] == b[1..] || (a.len() > 1 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..]),
     }
 }
 

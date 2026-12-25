@@ -23,7 +23,8 @@ const WORDS: &str = "a the at by on in for of to sa ng na mga this next every ea
     12/28 1/2 28/12 2026-12-28 2027 dec-28 28th 31st ika-5 a-kinse kinse katapusan alas ala tres dose una medya y \
     half kalahating isang dalawang 3 12 0 00 24 25 99 3pm 12am 12nn 12mn 3:30 23:59 24:00 0600H 2400H 7:5 3-5pm \
     11-1pm at@ @ - – , . : ; ( ) / # ₱500 1,500 2.5 \" “ ” 😺 ñ é report meeting Ana remind me paalala from now after \
-    pagkatapos sharp o'clock end eod susunod darating hanggang x ' ’ 999999999999999999999";
+    pagkatapos sharp o'clock end eod susunod darating hanggang x ' ’ 999999999999999999999 32nd 0th 330pm \
+    1390pm 3:75pm 24:60 99pm 0:30am wensday febuary june 2027-02-29";
 
 #[test]
 fn random_lines() {
@@ -52,6 +53,7 @@ fn random_lines() {
         if let Some(at) = heard.when() {
             assert!(at > now, "{line:?} at {now} became {at}");
             assert!(heard.passed.is_none(), "{line:?} is both ahead and gone");
+            assert!(heard.no_such.is_none(), "{line:?} is both ahead and impossible");
         }
         let [a, b] = heard.suggest(now);
         assert!(a > now && b > now && a != b, "bad guesses {a} and {b} for {line:?} at {now}");

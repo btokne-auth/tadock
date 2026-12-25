@@ -346,6 +346,57 @@ This list is also the test. Each row is typed into TaDock, and the build fails i
 | kick-off jan 15 friday 9am | Kick-off | Fri, Jan 15, 2027, 9 AM | |
 | kick-off bukas friday 9am | Kick-off | Fri, Dec 25, 9 AM | |
 
+## Small mistakes
+
+One letter that is wrong, missing or too many doesn't matter in the longer names of days and months. Names and words that only look like a day stay as they are.
+
+| You type | Name | When | Repeats |
+|---|---|---|---|
+| report wensday 3pm | Report | Wed, Dec 30, 3 PM | |
+| report wednsday 3pm | Report | Wed, Dec 30, 3 PM | |
+| report thrusday 3pm | Report | Thu, Dec 24, 3 PM | |
+| report firday 3pm | Report | Fri, Dec 25, 3 PM | |
+| report every tusday 9am | Report | Tue, Dec 29, 9 AM | Every Tue |
+| report satuday 3pm | Report | Sat, Dec 26, 3 PM | |
+| report febuary 3 9am | Report | Wed, Feb 3, 2027, 9 AM | |
+| report 5 janaury 9am | Report | Tue, Jan 5, 2027, 9 AM | |
+| report tomorow 3pm | Report | Fri, Dec 25, 3 PM | |
+| report tmorrow 3pm | Report | Fri, Dec 25, 3 PM | |
+| call Frida 3pm | Call Frida | Thu, Dec 24, 3 PM | |
+| call Sundar 3pm | Call Sundar | Thu, Dec 24, 3 PM | |
+| sundae with Mondal 3pm | Sundae with Mondal | Thu, Dec 24, 3 PM | |
+| buy sundry items 3pm | Buy sundry items | Thu, Dec 24, 3 PM | |
+| report 330pm | Report | Thu, Dec 24, 3:30 PM | |
+| report 1030 am | Report | Fri, Dec 25, 10:30 AM | |
+| report 0:30am | Report | Fri, Dec 25, 12:30 AM | |
+| order 300 pcs 3pm | Order 300 pcs | Thu, Dec 24, 3 PM | |
+
+## Days and times that don't exist
+
+TaDock says so, and nothing is saved until it's right.
+
+| You type | Name | When | Repeats |
+|---|---|---|---|
+| report feb 30 3pm | Report | there's no Feb 30 | |
+| report 31 june | Report | there's no Jun 31 | |
+| report 31st of september 9am | Report | there's no Sep 31 | |
+| report dec 32 3pm | Report | there's no Dec 32 | |
+| report dec 0 3pm | Report | there's no Dec 0 | |
+| report feb 29 2027 9am | Report | there's no Feb 29, 2027 | |
+| report 2027-02-29 9am | Report | there's no Feb 29, 2027 | |
+| report every 32nd 9am | Report | there's no 32nd | |
+| report 25:00 | Report 25:00 | there's no 25:00 | |
+| report bukas 24:00 | Report 24:00 | there's no 24:00 | |
+| report 3:75pm | Report 3:75pm | there's no 3:75pm | |
+| report 3:3pm | Report 3:3pm | there's no 3:3pm | |
+| report 99pm | Report 99pm | there's no 99pm | |
+| report feb 29 9am | Report | Tue, Feb 29, 2028, 9 AM | |
+| may 50 tao sa event bukas 9am | May 50 tao sa event | Fri, Dec 25, 9 AM | |
+| meeting with Mar 45 min bukas 9am | Meeting with Mar 45 min | Fri, Dec 25, 9 AM | |
+| read Isaiah 40:31 8pm | Read Isaiah 40:31 | Thu, Dec 24, 8 PM | |
+| prize for the 100th customer bukas 9am | Prize for the 100th customer | Fri, Dec 25, 9 AM | |
+| invoice 2026-13-05 bukas 9am | Invoice 2026-13-05 | Fri, Dec 25, 9 AM | |
+
 ## Too much for one reminder
 
 TaDock can't do these yet, so it keeps everything you typed and asks, instead of guessing.

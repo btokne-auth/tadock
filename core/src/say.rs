@@ -35,6 +35,11 @@ pub fn weekday(day: Day) -> &'static str {
     DAYS[day.weekday() as usize]
 }
 
+/// "Feb"
+pub fn month(month: u32) -> &'static str {
+    MONTHS[month as usize - 1]
+}
+
 fn date(day: Day) -> String {
     let (_, month, date) = day.parts();
     format!("{} {date}", MONTHS[month as usize - 1])

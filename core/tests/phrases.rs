@@ -8,6 +8,10 @@ fn now() -> Moment {
 
 fn when(heard: &Heard) -> String {
     let today = now().day();
+    if let Some(what) = &heard.no_such {
+        assert_eq!(heard.when(), None);
+        return format!("there's no {what}");
+    }
     match (heard.when(), heard.passed, heard.day) {
         (Some(at), ..) => say::full(at, today),
         (_, Some(gone), _) => format!("gone {}", say::full(gone, today)),
