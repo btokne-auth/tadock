@@ -28,7 +28,7 @@ five tools: Snap, Convert, Snippets, Case and Shelf.
 
 * **She reads Taglish.** Type or snap "pasa report bukas 3pm", and the
   reminder is for tomorrow at 3:00 PM.
-* **She's light.** One file, about 3 MB of memory, and no processor time while
+* **She's light.** One file, about 4 MB of memory, and no processor time while
   she sleeps. [The numbers](#light-on-your-laptop).
 * **She works offline.** There's no account, and nothing leaves your laptop.
   [What she saves](#privacy).
@@ -56,7 +56,7 @@ reminder is ready, like in the picture at the top of this page.
 | **Edit** | Lets you change the name, the note, the day and the time first |
 | **Copy text** | Copies all the text in the box |
 | **Pin** | Leaves the picture on top of your other windows |
-| **Keep** | Puts the picture on your shelf |
+| **Keep** | Puts the picture on your shelf, together with its text |
 
 <p align="center">
   <picture>
@@ -87,8 +87,9 @@ Click the cat, type it the way you'd say it, and press `Enter`.
 | `timesheet every friday 5pm` | Timesheet, every Friday at 5:00 PM |
 | `dentist jan 5 9am` | Dentist, January 5 at 9:00 AM |
 
-If there's no time in it, she offers two quick ones and a calendar. Click a
-reminder to change its name, note, day or time. Click its ring when it's done.
+If there's no time in it, she offers two quick ones and a calendar. A day that
+doesn't exist, like Feb 30, is never saved. Click a reminder to change its name,
+note, day or time. Click its ring when it's done.
 
 | Your list | Any day and time |
 |---|---|
@@ -99,6 +100,10 @@ reminder to change its name, note, day or time. Click its ring when it's done.
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/due-dark.png"><img src="docs/pictures/due-light.png" width="400" alt="A reminder that is due, with buttons to snooze it and Done"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/missed-dark.png"><img src="docs/pictures/missed-light.png" width="400" alt="Three reminders that were missed while the laptop was off"></picture> |
 
 A reminder never disappears by itself. If you miss one, it waits for you.
+
+| What you finished | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each and a button to copy the week"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text, ready for a report.<br><br>Point at one to put it back, do it again, or remove it. |
 
 ### Convert
 
@@ -160,7 +165,7 @@ a few letters to find it, and click it. She copies it and closes, so
 
 Copy a text, open **Case**, pick UPPER, lower, Sentence or Title, and press
 **Copy**. In Sentence and Title, links, emails and short forms like PDF or HR
-stay as they are.
+stay as they are. **Keep** puts the text on your shelf instead.
 
 ### Shelf
 
@@ -175,19 +180,35 @@ A place for files, links, text and pictures you'll need later. Pull something
 up to the cat and let go on **Keep**. Click it on the shelf to copy it again,
 then paste it into a folder, an email or a chat.
 
-| Point at one for more | Open a text file right there |
+| Point at one for more | Open a text, or the text in a snap |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a file, with buttons to copy all of it or add it to the snippets"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it"></picture> |
 
 * The pencil gives a file a new name. That renames the real file.
+* **Open** shows the text of a note, a snap or a text file. You can change it,
+  copy it, or make it a snippet or a TXT file. A real text file only changes in
+  its own app.
 * **Remove** only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
 
 ## What her face says
 
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/asleep-dark.png"><img src="docs/pictures/asleep-light.png" width="130" alt="Asleep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/awake-dark.png"><img src="docs/pictures/awake-light.png" width="130" alt="Awake"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/curious-dark.png"><img src="docs/pictures/curious-light.png" width="130" alt="Curious"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/happy-dark.png"><img src="docs/pictures/happy-light.png" width="130" alt="Happy"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/worried-dark.png"><img src="docs/pictures/worried-light.png" width="130" alt="Worried"></picture> |
-|:---:|:---:|:---:|:---:|:---:|
-| **Asleep**<br>Nothing is due soon | **Awake**<br>She's open, or you missed something | **Curious**<br>You're dragging something to her | **Happy**<br>It's saved, done or copied | **Worried**<br>Something didn't work |
+<table>
+  <tr>
+    <td width="20%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/asleep-dark.png"><img src="docs/pictures/asleep-light.png" width="130" alt="Asleep"></picture></td>
+    <td width="20%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/awake-dark.png"><img src="docs/pictures/awake-light.png" width="130" alt="Awake"></picture></td>
+    <td width="20%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/curious-dark.png"><img src="docs/pictures/curious-light.png" width="130" alt="Curious"></picture></td>
+    <td width="20%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/happy-dark.png"><img src="docs/pictures/happy-light.png" width="130" alt="Happy"></picture></td>
+    <td width="20%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/worried-dark.png"><img src="docs/pictures/worried-light.png" width="130" alt="Worried"></picture></td>
+  </tr>
+  <tr>
+    <td width="20%" align="center" valign="top"><b>Asleep</b><br>Nothing is due soon</td>
+    <td width="20%" align="center" valign="top"><b>Awake</b><br>She's open, or you missed something</td>
+    <td width="20%" align="center" valign="top"><b>Curious</b><br>You're dragging something to her</td>
+    <td width="20%" align="center" valign="top"><b>Happy</b><br>It's saved, done or copied</td>
+    <td width="20%" align="center" valign="top"><b>Worried</b><br>Something didn't work</td>
+  </tr>
+</table>
 
 ## Keys
 
@@ -207,7 +228,7 @@ her for an hour, open the settings, or quit.
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings: start with Windows, sound, look, shortcuts, how long the shelf keeps things, and letter case"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in four groups: General, Reminders, Shelf and Case, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
 
 ## Install
 
@@ -234,7 +255,7 @@ folder, too, if you don't need it anymore.
 
 | | |
 |---|---|
-| Memory while she sleeps | about 3 MB |
+| Memory while she sleeps | about 4 MB |
 | Processor while she sleeps | 0% |
 | The app | one file, about 11 MB |
 
@@ -251,7 +272,7 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 
 | File | What's in it |
 |---|---|
-| `tadock.db` | Reminders, snippets, the shelf and your settings |
+| `tadock.db` | Reminders, what you finished, snippets, the shelf and your settings |
 | `tadock-backup.db` | A copy of it, made once a day |
 | `shelf` | Snaps and web pictures you put on the shelf |
 | `hidden.txt` | When she hid behind a full screen app, to find mistakes |
@@ -290,11 +311,13 @@ in [docs/scope.md](docs/scope.md).
 ## Credits
 
 <p>
-  <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/made-with-slint-dark.svg"><img src="docs/pictures/made-with-slint-light.svg" width="140" alt="#MadeWithSlint"></picture></a>
+  <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/made-with-slint-dark.svg"><img src="docs/pictures/made-with-slint-light.svg" width="96" alt="#MadeWithSlint"></picture></a>
 </p>
 
 * Made with [Slint](https://slint.dev), [SQLite](https://sqlite.org) and
   Microsoft's [windows-rs](https://github.com/microsoft/windows-rs).
+* Everyone else whose work is inside, with their licences, is in
+  [docs/libraries.md](docs/libraries.md).
 * The font is [Geist](https://vercel.com/font), under the SIL Open Font License
   in [app/fonts](app/fonts).
 * [Isola](https://github.com/Scriptily/isola-notch) and
