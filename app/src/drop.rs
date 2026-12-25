@@ -1,8 +1,8 @@
 //! Files, links and text that are dragged over TaDock. Windows asks what would happen here, again and again
 //! while the mouse moves, and tells when they are let go.
 
-use crate::clipboard::MOST_LETTERS;
-use crate::computer::wide;
+use crate::clipboard::{MOST_LETTERS, number};
+use crate::drag::is_pulling;
 use crate::shelf::Load;
 use crate::window::{drag_left, drag_moved, drag_over, dropped};
 use std::cell::{Cell, RefCell};
@@ -20,7 +20,6 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::core::{Ref, Result, implement};
-use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::UI::Shell::DragQueryFileW;
 
@@ -118,10 +117,6 @@ impl Drop for Held {
     }
 }
 
-fn number(name: &str) -> u16 {
-    unsafe { RegisterClipboardFormatW(wide(name).as_ptr()) as u16 }
-}
-
 /// What is being dragged: files first, then a picture or a link, then text.
 fn look(data: &IDataObject) -> Option<Load> {
     if let Some(list) = Held::get(data, CF_HDROP.0) {
@@ -136,11 +131,13 @@ fn look(data: &IDataObject) -> Option<Load> {
         return Some(Load::Files((0..count.min(10_000)).map(name).collect()));
     }
     let text = || Held::get(data, CF_UNICODETEXT.0).map(|held| held.text(0)).unwrap_or_default();
-    let link = Held::get(data, number("UniformResourceLocatorW")).map_or_else(text, |held| held.text(0));
+    let link =
+        Held::get(data, number("UniformResourceLocatorW") as u16).map_or_else(text, |held| held.text(0));
     let address = Some(link.trim()).filter(|link| is_link(link)).map(String::from);
     // Browsers also offer it as a file: a picture as "cat.jpg", and a link as "Title of the page.url". The
     // name comes after 76 bytes.
-    let name = Held::get(data, number("FileGroupDescriptorW")).map(|held| held.text(76)).unwrap_or_default();
+    let name =
+        Held::get(data, number("FileGroupDescriptorW") as u16).map(|held| held.text(76)).unwrap_or_default();
     if Kind::of(&name).is_some_and(Kind::is_picture) {
         // It can be large, so the picture itself has to wait until it's let go.
         return Some(Load::Picture { address: address.unwrap_or_default(), name, bytes: Vec::new() });
@@ -177,6 +174,11 @@ impl IDropTarget_Impl for Target_Impl {
         at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
+        // Something from the shelf itself. Here it only goes back to where it was.
+        if is_pulling() {
+            answer(true, effect);
+            return Ok(());
+        }
         let load = data.as_ref().and_then(look);
         self.welcome.set(load.as_ref().is_some_and(drag_over));
         self.load.replace(load);
@@ -185,7 +187,7 @@ impl IDropTarget_Impl for Target_Impl {
     }
 
     fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
-        answer(self.welcome.get() && drag_moved(at.x, at.y), effect);
+        answer(is_pulling() || (self.welcome.get() && drag_moved(at.x, at.y)), effect);
         Ok(())
     }
 
@@ -209,7 +211,7 @@ impl IDropTarget_Impl for Target_Impl {
             let here = drag_moved(at.x, at.y);
             if let (Load::Picture { bytes, .. }, Some(data), true) = (&mut load, data.as_ref(), here) {
                 let ways = TYMED_HGLOBAL.0 | TYMED_ISTREAM.0;
-                let picture = Held::ask(data, number("FileContents"), 0, ways);
+                let picture = Held::ask(data, number("FileContents") as u16, 0, ways);
                 *bytes = picture.map(|held| held.all()).unwrap_or_default();
             }
             dropped(&load, at.x, at.y);

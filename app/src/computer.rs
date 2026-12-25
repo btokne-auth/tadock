@@ -2,7 +2,8 @@
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::reminders::{Computer, Wish};
-use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, last_shot, listen, our_window};
+use crate::shelf::Load;
+use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, hide_from_sharing, last_shot, listen, our_window, pull};
 use crate::{office, sound, workshop};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,9 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
     RegSetKeyValueW,
 };
-use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
+use windows_sys::Win32::System::SystemInformation::{
+    GetLocalTime, GetTickCount, GetVersionExW, OSVERSIONINFOW,
+};
 use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
 use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -220,6 +223,20 @@ impl Computer for Laptop {
         // That folder is gone, or on a disk that isn't there right now.
         let saved = first.or_else(|why| downloads().map_or(Err(why), |folder| save(&folder)));
         saved.inspect_err(|why| self.trouble(&why.to_string())).ok()
+    }
+
+    fn pull(&self, load: Load) {
+        pull(load);
+    }
+
+    fn hide_from_sharing(&self, on: bool) -> bool {
+        // Version 2004 of Windows 10 is the first one that leaves a window out. Before that, everyone would
+        // see a black box instead.
+        const FIRST: u32 = 19041;
+        let size = size_of::<OSVERSIONINFOW>() as u32;
+        let mut about = OSVERSIONINFOW { dwOSVersionInfoSize: size, ..Default::default() };
+        let new = unsafe { GetVersionExW(&mut about) } != 0 && about.dwBuildNumber >= FIRST;
+        !on && hide_from_sharing(false) || on && new && hide_from_sharing(true)
     }
 
     /// Only the names of the files count, because Windows can write the same folder in more than one way.

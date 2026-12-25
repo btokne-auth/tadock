@@ -4,7 +4,7 @@
 use crate::computer::wide;
 use crate::picture::Picture;
 use crate::reader::Shot;
-use crate::window::{EDGE, WM_MOUSELEAVE, mouse, newest_view, no_fading, say_when_it_leaves};
+use crate::window::{EDGE, WM_MOUSELEAVE, follow_sharing, mouse, newest_view, no_fading, say_when_it_leaves};
 use crate::{Look, Pinned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
@@ -82,6 +82,7 @@ pub fn add(owner: HWND, shot: &Shot, at: POINT, name: SharedString, dark: bool) 
 
 /// Shows one that was taken off.
 pub fn put_back(pin: Rc<Pin>) {
+    follow_sharing(pin.hwnd);
     pin.raise();
     PINS.with_borrow_mut(|pins| pins.push(pin));
 }
@@ -100,6 +101,11 @@ pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
         }
     }
     Some(pin)
+}
+
+/// The windows of all pins that are on the screen.
+pub fn windows() -> Vec<HWND> {
+    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.hwnd).collect())
 }
 
 pub fn take_all_off() {

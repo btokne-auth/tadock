@@ -60,6 +60,8 @@ struct Pretend {
     pins: Rc<Cell<u32>>,
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
+    /// This Windows can leave a window out of what is shared.
+    new_windows: Rc<Cell<bool>>,
     pictures: Rc<RefCell<Vec<PathBuf>>>,
 }
 impl reminders::Computer for Pretend {
@@ -166,6 +168,12 @@ impl reminders::Computer for Pretend {
         self.asked.borrow_mut().push(format!("save {name}.txt: {text}"));
         Some(folder.join(format!("{name}.txt")))
     }
+    fn pull(&self, load: Load) {
+        self.asked.borrow_mut().push(format!("pull {load:?}"));
+    }
+    fn hide_from_sharing(&self, _on: bool) -> bool {
+        self.new_windows.get()
+    }
     fn clean_up(&self, except: &[PathBuf]) {
         self.pictures.borrow_mut().retain(|picture| except.contains(picture));
     }
@@ -188,6 +196,7 @@ struct Laptop {
     /// What TaDock asked the computer to do with files.
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
+    new_windows: Rc<Cell<bool>>,
     /// The screenshots in TaDock's own folder.
     pictures: Rc<RefCell<Vec<PathBuf>>>,
 }
@@ -203,6 +212,7 @@ impl Laptop {
         let (sounds, played) = (Rc::new(Cell::new(0)), Rc::<Cell<Option<(Sound, u32)>>>::default());
         let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
         let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
+        let new_windows = Rc::new(Cell::new(true));
         let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
         let computer = Pretend {
             now: now.clone(),
@@ -213,12 +223,26 @@ impl Laptop {
             pins: pins.clone(),
             asked: asked.clone(),
             has_word: has_word.clone(),
+            new_windows: new_windows.clone(),
             pictures: pictures.clone(),
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
-        let laptop =
-            Laptop { ui, desk, view, now, sounds, played, copied, idle, pins, asked, has_word, pictures };
+        let laptop = Laptop {
+            ui,
+            desk,
+            view,
+            now,
+            sounds,
+            played,
+            copied,
+            idle,
+            pins,
+            asked,
+            has_word,
+            new_windows,
+            pictures,
+        };
         laptop.wait(100);
         laptop
     }
@@ -1365,7 +1389,7 @@ fn what_was_finished() {
     let s = l.ui.global::<Settings>();
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let clear = || l.click(380.0, 96.0 + 138.0 + 102.0 + 78.0);
+    let clear = || l.click(380.0, 96.0 + 2.0 * 138.0 + 78.0);
     assert_eq!(s.get_finished(), 4);
     clear();
     assert!(s.get_cleared() && s.get_finished() == 0);
@@ -1591,7 +1615,7 @@ fn settings_on_a_small_screen() {
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
     // On a small one they scroll, one whole group at a time.
     let sizes =
-        [(900.0, 718.0), (768.0, 616.0), (720.0, 616.0), (614.0, 478.0), (540.0, 478.0), (400.0, 340.0)];
+        [(900.0, 754.0), (768.0, 652.0), (720.0, 652.0), (614.0, 514.0), (540.0, 478.0), (400.0, 274.0)];
     for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
         l.wait(400);
@@ -2080,7 +2104,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 96.0 + 138.0 + 2.0 * 102.0 + 24.0 + 90.0);
+    l.click(390.0, 96.0 + 2.0 * 138.0 + 102.0 + 24.0 + 90.0);
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -2823,7 +2847,7 @@ fn choosing_a_sound() {
     assert_eq!((s.get_sound(), s.get_volume(), s.get_sound_line().as_str()), (1, 100, "Windows sound"));
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(200.0, 96.0 + 138.0 + 102.0 + 42.0);
+    l.click(200.0, 96.0 + 2.0 * 138.0 + 42.0);
     assert_eq!(l.ui.get_mode(), Mode::Notices);
     // A click plays it, so nobody has to wait for a reminder to know how it sounds.
     let pick = |i: i32| l.click(12.0 + 8.0 + 32.0 + 64.0 * i as f32, 52.0 + 42.0);
@@ -2896,7 +2920,7 @@ fn heads_up_and_ringing_again() {
     let l = Laptop::new();
     let s = l.ui.global::<Settings>();
     let next = || l.desk.next_wake().map(|m| m.to_string()[11..].to_string()).unwrap_or_default();
-    let pill = || (l.ui.get_mode() == Mode::Rest).then(|| l.pill()).unwrap_or_default();
+    let pill = || if l.ui.get_mode() == Mode::Rest { l.pill() } else { String::new() };
     l.ui.invoke_open();
     l.add("submit form 3pm");
     l.ui.set_mode(Mode::Notices);
@@ -3005,7 +3029,7 @@ fn where_new_files_go() {
     // The same page from the settings, and back there.
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let from_settings = || l.click(200.0, 96.0 + 138.0 + 2.0 * 102.0 + 42.0);
+    let from_settings = || l.click(200.0, 96.0 + 2.0 * 138.0 + 102.0 + 42.0);
     from_settings();
     assert_eq!(l.ui.get_mode(), Mode::Saving);
     l.desk_escape();
@@ -3061,6 +3085,81 @@ fn where_new_files_go() {
 }
 
 #[test]
+fn pulling_something_off_the_shelf() {
+    let l = Laptop::new();
+    let keep = |load: &Load| {
+        l.desk.dropped(load, 320.0, 50.0);
+        l.wait(400);
+    };
+    l.snap("Total: P1,250.00");
+    l.ui.global::<Snap>().invoke_keep();
+    keep(&Load::Text("Good day!\nThe notes".into()));
+    keep(&Load::Link { address: "https://www.example.com/team".into(), name: "Team page".into() });
+    keep(&Load::Files(vec!["/home/ana/lost.docx".into()]));
+    keep(&Load::Files(vec!["/home/ana/Report.docx".into()]));
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.asked.take();
+    l.copied.replace(String::new());
+    // Holds the mouse button down on a row, and moves this far before letting go.
+    let pull = |row: i32, far: f32| -> String {
+        let y = 82.0 + 40.0 * row as f32;
+        let button = PointerEventButton::Left;
+        let position = l.point(100.0, y);
+        l.view.dispatch_event(WindowEvent::PointerPressed { position, button });
+        for step in 1..=4 {
+            let position = LogicalPosition::new(position.x + far * step as f32 / 4.0, position.y + 2.0);
+            l.view.dispatch_event(WindowEvent::PointerMoved { position });
+            l.wait(16);
+        }
+        let position = LogicalPosition::new(position.x + far, position.y + 2.0);
+        l.view.dispatch_event(WindowEvent::PointerReleased { position, button });
+        l.wait(100);
+        l.asked.take().join(", ")
+    };
+    assert_eq!(l.shelf().len(), 5);
+    assert_eq!(pull(0, 60.0), r#"pull Files(["/home/ana/Report.docx"])"#);
+    assert_eq!(pull(1, 60.0), "", "it isn't there anymore");
+    let link = r#"pull Link { address: "https://www.example.com/team", name: "Team page" }"#;
+    assert_eq!(pull(2, 60.0), link);
+    assert_eq!(pull(3, -60.0), r#"pull Text("Good day!\nThe notes")"#);
+    assert_eq!(pull(4, 60.0), r#"pull Files(["/tadock/shelf/Total P1,250.00.png"])"#);
+    // It isn't copied, too, and it stays on the shelf.
+    assert_eq!((l.copied.borrow().as_str(), l.shelf().len(), l.ui.get_mode()), ("", 5, Mode::Shelf));
+    // A hand that shakes a little still clicks.
+    assert_eq!(pull(0, 3.0), "copy /home/ana/Report.docx");
+    l.wait(1500);
+    // Nobody took it, so the shelf is there again.
+    assert!(l.ui.get_small());
+    l.desk.nobody_took_it();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.shelf().len()), (Mode::Shelf, 5));
+}
+
+#[test]
+fn hiding_from_screen_sharing() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Settings>();
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let switch = || l.click(390.0, 96.0 + 138.0 + 24.0 + 90.0);
+    assert!(!s.get_hides(), "it would also hide TaDock from screenshots");
+    switch();
+    assert!(s.get_hides() && s.get_hides_note().is_empty());
+    s.invoke_set_look(2); // it's saved: this reads all of them again
+    assert!(s.get_hides());
+    switch();
+    assert!(!s.get_hides());
+    // An older Windows would show a black box instead, so it stays off and says why.
+    l.new_windows.set(false);
+    switch();
+    assert_eq!((s.get_hides(), s.get_hides_note().as_str()), (false, "Needs a newer Windows"));
+}
+
+#[test]
 fn a_card_waits_behind_a_long_video() {
     let l = Laptop::new();
     let card = l.ui.global::<Card>();
@@ -3089,7 +3188,9 @@ fn own_shortcuts() {
     l.wait(400);
     let s = l.ui.global::<Settings>();
     let press = |keys: &str| l.desk.heard_keys(Keys::read(keys));
-    let shortcuts = 96.0 + 2.0 * 138.0 + 2.0 * 102.0 + 24.0;
+    l.ui.set_screen_h(900.0);
+    l.wait(400);
+    let shortcuts = 96.0 + 3.0 * 138.0 + 102.0 + 24.0;
     let (open, snap) = (shortcuts + 18.0, shortcuts + 54.0);
     assert_eq!(
         (s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()),

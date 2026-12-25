@@ -70,7 +70,7 @@ cargo run --release --example dragging
 - `app/src/saving.rs`: the same for the folder that new files go in.
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The windows to choose a file or a folder, opening one, and the Recycle Bin also run there.
 - `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
-- `app/src/drop.rs`: hears it when files, links or text are dragged over the cat.
+- `app/src/drop.rs`: hears it when files, links or text are dragged over the cat. `app/src/drag.rs`: the other way, from the shelf to another app.
 - `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, staying on top, and what the eyes follow.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so TaDock hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
@@ -125,7 +125,8 @@ cargo run --release --example dragging
 - **Built, waits for Pau's test:** own shortcuts, and a snap that can be taken again or removed (`d13.patch`)
 - **Built, waits for Pau's test:** something that is due shows right away, also while TaDock is in use, and a Notifications page with sounds, volume, heads-up and ringing again (`d14.patch`)
 - **Built, waits for Pau's test:** picking the folder for converted files and saved texts, on the Convert screen and in the settings (`d15.patch`)
-- **Next:** what Pau asked for on Dec 26, in this order: see "After v0.1.0" in `docs/scope.md`
+- **Built, waits for Pau's test:** pulling things off the shelf into other apps, and hiding from screen sharing (`d16.patch`)
+- **Next:** pinned snaps, the last thing Pau asked for on Dec 26 ("After v0.1.0" in `docs/scope.md`). First she picks how a small pin looks, on board G of the design boards
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

@@ -111,7 +111,7 @@ Accounts, sync, cloud AI, mobile, and audio or video conversion.
 6. CSV and JSON conversion
 
 Moved out of v1 (proposed, Dec 24):
-- Dragging a file out of the shelf. Windows needs separate code for it, so v1 copies the file instead.
+- Dragging a file out of the shelf. Windows needs separate code for it, so v1 copies the file instead. (Built after the release, see below.)
 - Snippet starter packs: Excel formulas, Windows shortcuts, common replies, and Git and terminal commands. None on by default.
 - camelCase, snake_case and kebab-case in the letter case converter.
 
@@ -307,6 +307,7 @@ As built in D9 (the shelf):
 - **Time left** shows in days, and in hours on the last day. Keep makes it stay. Taking that back starts its time again.
 - **Clearing** happens when the shelf opens, at midnight, and when the laptop starts or wakes up. Changing the setting never clears anything at that moment.
 - **Screenshots** that are only on the shelf are in `%LOCALAPPDATA%\TaDock\shelf`. When they clear or are removed, they go to the Recycle Bin. If the kept ones take more than 500 MB, the search field says how much.
+- **Pulling something out** (built Dec 26): press on a row, move, and let go in a folder or another app. A file goes as a copy of the file, a snap as its picture, and a link or a text as text. Only "copy" and "link" are offered to the other app, never "move", so the original always stays. TaDock never takes back its own: letting go on the cat only opens the shelf again.
 - **A file that was moved or deleted** says "Not found". It can only be removed. On a drive of another computer, TaDock doesn't check, because that could take half a minute.
 - **Renaming a file** renames the real file. The ending stays, another file is never replaced, and Undo gives the old name back.
 - Tested with 500 things on a stand-in for Windows: about 1 MB more memory while it's open, and about 12 ms per typed letter.
@@ -364,7 +365,7 @@ As built in D7:
 | Notifications: volume | 100%, which is as loud as Windows plays it |
 | Notifications: heads-up before | 10 min; or 5, 30, or Off |
 | Notifications: ring again until it's done | Never; or every 5 or 15 min |
-| Hide when I share my screen | On |
+| Hide from screen sharing | Off, because it also hides TaDock from screenshots |
 | Look | Auto, which follows Windows; or Light, or Dark |
 | Shortcut to open | Ctrl + Alt + Q |
 | Shortcut to snap | Ctrl + Alt + W |
@@ -373,21 +374,20 @@ As built in D7:
 | Picking a case also copies it | Off |
 | Finished reminders | Clear, with Undo |
 
-- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
-- Not built yet: Hide when I share my screen.
+- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
-- "Hide when I share my screen" needs Windows 10 version 2004 or newer. It also leaves TaDock out of screenshots, so keep it off while Pau is testing and sending screenshots.
+- **Hide from screen sharing** (built Dec 26) leaves TaDock and its pins out of everything that shares or records the screen, and only the user sees them. That includes screenshots, so it's off at first. It needs Windows 10 version 2004 or newer. An older one would show a black box instead, so there the switch stays off and says why.
 
 ## After v0.1.0 (asked by Pau, Dec 26)
 In this order, one patch each:
 1. **Own shortcuts, and a snap that can be taken again or removed.** Built (`d13.patch`)
 2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, the heads-up before, and if it rings again. Built (`d14.patch`)
 3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT. Built (`d15.patch`)
-4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again.
-5. **Dragging files out of the shelf.**
-6. **Hide TaDock while the screen is shared.**
+4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again. Pictures: board G on the design boards. They wait for Pau's choice
+5. **Dragging files out of the shelf.** Built (`d16.patch`)
+6. **Hide TaDock while the screen is shared.** Built (`d16.patch`)
 
 ## Before the repo goes public
 - Choose a licence for TaDock.

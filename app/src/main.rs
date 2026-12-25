@@ -13,6 +13,8 @@ mod computer;
 #[cfg(windows)]
 mod convert;
 #[cfg(windows)]
+mod drag;
+#[cfg(windows)]
 mod drawer;
 #[cfg(windows)]
 mod drop;

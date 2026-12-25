@@ -1,5 +1,6 @@
-//! Drags a file onto the cat with the mouse, the way a person does it, and says how it went. Like the
-//! other two, it needs a real Windows, so GitHub runs it after every build:
+//! Drags a file onto the cat with the mouse, the way a person does it, then pulls it off the shelf again, and
+//! says how it went. It also checks if TaDock can be left out when the screen is shared. Like the other two,
+//! it needs a real Windows, so GitHub runs it after every build:
 //! cargo run --release --example dragging
 
 #[cfg(windows)]
@@ -24,29 +25,33 @@ mod drag {
     use std::sync::Mutex;
     use std::time::Duration;
     use tadock_core::convert::Picture;
+    use tadock_core::store::Store;
+    use windows::Win32::Foundation::POINTL;
     use windows::Win32::Foundation::{
         DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK,
     };
-    use windows::Win32::System::Com::IDataObject;
+    use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
     use windows::Win32::System::Ole::{
-        DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DoDragDrop, IDropSource,
-        IDropSource_Impl, OleInitialize,
+        CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DoDragDrop, IDropSource,
+        IDropSource_Impl, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop,
     };
     use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
     use windows::core::{
-        BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, Result, implement, interface,
+        BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, Ref, Result, implement, interface,
     };
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-    use windows_sys::Win32::UI::Shell::SHCreateItemFromParsingName;
+    use windows_sys::Win32::UI::Shell::{DragQueryFileW, SHCreateItemFromParsingName};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     const FILE: &str = "Dragged by the test.txt";
     /// What Windows said when the file was let go, and the windows that held the mouse until then.
     static ENDED: Mutex<Option<String>> = Mutex::new(None);
     static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// What was let go on the test's own window, and what TaDock allowed to do with it.
+    static CAME: Mutex<Option<String>> = Mutex::new(None);
 
     /// Shows up on the page of the build, so it's easy to look at.
     fn report(line: &str) {
@@ -81,6 +86,63 @@ mod drag {
 
         fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT {
             DRAGDROP_S_USEDEFAULTCURSORS
+        }
+    }
+
+    /// The test's own window takes files, like a folder does.
+    #[implement(IDropTarget)]
+    struct Taker;
+
+    fn copy_it(effect: *mut DROPEFFECT) {
+        unsafe { *effect = DROPEFFECT((*effect).0 & DROPEFFECT_COPY.0) };
+    }
+
+    impl IDropTarget_Impl for Taker_Impl {
+        fn DragEnter(
+            &self,
+            _data: Ref<IDataObject>,
+            _keys: MODIFIERKEYS_FLAGS,
+            _at: &POINTL,
+            effect: *mut DROPEFFECT,
+        ) -> Result<()> {
+            copy_it(effect);
+            Ok(())
+        }
+
+        fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, _at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+            copy_it(effect);
+            Ok(())
+        }
+
+        fn DragLeave(&self) -> Result<()> {
+            Ok(())
+        }
+
+        fn Drop(
+            &self,
+            data: Ref<IDataObject>,
+            _keys: MODIFIERKEYS_FLAGS,
+            _at: &POINTL,
+            effect: *mut DROPEFFECT,
+        ) -> Result<()> {
+            let what = FORMATETC {
+                cfFormat: CF_HDROP.0,
+                ptd: null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+            };
+            let list = data.as_ref().and_then(|data| unsafe { data.GetData(&what) }.ok());
+            let name = list.map(|list| unsafe {
+                let mut name = [0u16; 1024];
+                let long = DragQueryFileW(list.u.hGlobal.0, 0, name.as_mut_ptr(), name.len() as u32);
+                String::from_utf16_lossy(&name[..long as usize])
+            });
+            let moves = unsafe { (*effect).0 } & DROPEFFECT_MOVE.0 != 0;
+            let name = name.unwrap_or("something else".into());
+            *CAME.lock().unwrap() = Some(if moves { format!("{name}, and it could be moved") } else { name });
+            copy_it(effect);
+            Ok(())
         }
     }
 
@@ -179,6 +241,52 @@ mod drag {
         }
     }
 
+    /// Presses a few keys together.
+    fn keys(codes: &[VIRTUAL_KEY]) {
+        let press = |code: VIRTUAL_KEY, how: KEYBD_EVENT_FLAGS| unsafe {
+            let mut one: INPUT = std::mem::zeroed();
+            one.r#type = INPUT_KEYBOARD;
+            one.Anonymous.ki.wVk = code;
+            one.Anonymous.ki.dwFlags = how;
+            SendInput(1, &one, size_of::<INPUT>() as i32);
+        };
+        codes.iter().for_each(|code| press(*code, 0));
+        codes.iter().rev().for_each(|code| press(*code, KEYEVENTF_KEYUP));
+    }
+
+    fn click(x: i32, y: i32) {
+        mouse(x, y, 0);
+        rest(150);
+        mouse(x, y, MOUSEEVENTF_LEFTDOWN);
+        rest(60);
+        mouse(x, y, MOUSEEVENTF_LEFTUP);
+    }
+
+    /// Opens the shelf, holds on to its first row, and lets go of it on the test's window. Gives back what
+    /// was on the screen in between.
+    fn pull_out(middle: i32, to: (i32, i32)) -> Picture {
+        keys(&[VK_CONTROL, VK_MENU, b'Q' as VIRTUAL_KEY]);
+        rest(900);
+        // The tools are at the bottom of the panel, with room for the shadow below it.
+        let mut place = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetWindowRect(FindWindowW(wide("TaDock").as_ptr(), null()), &mut place) };
+        click(middle + 162, place.bottom - 90);
+        rest(900);
+        let row = (middle - 60, 130);
+        mouse(row.0, row.1, 0);
+        rest(300);
+        mouse(row.0, row.1, MOUSEEVENTF_LEFTDOWN);
+        rest(200);
+        slide(row, (row.0 + 30, row.1 + 12));
+        rest(300);
+        let picked_up = look(middle - 260, 0, 520, 260);
+        slide((row.0 + 30, row.1 + 12), to);
+        rest(900);
+        mouse(to.0, to.1, MOUSEEVENTF_LEFTUP);
+        rest(1500);
+        picked_up
+    }
+
     /// Slowly from one place to another, like a hand.
     fn slide(from: (i32, i32), to: (i32, i32)) {
         for i in 1..=30 {
@@ -247,9 +355,10 @@ mod drag {
             slide(on_cat, (middle + 128, 118));
             rest(600);
             mouse(middle + 128, 118, MOUSEEVENTF_LEFTUP);
-            rest(2000);
+            rest(6000); // until the card says goodbye
+            let out = pull_out(middle, start);
             unsafe { PostMessageW(FindWindowW(wide("DragTest").as_ptr(), null()), WM_CLOSE, 0, 0) };
-            (asleep, awake, over)
+            (asleep, awake, over, out)
         });
         unsafe {
             let _ = OleInitialize(None);
@@ -260,7 +369,7 @@ mod drag {
             RegisterClassW(&kind);
             let look = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
             let (x, y, none) = (w / 3 - 150, h - 300, null_mut());
-            CreateWindowExW(
+            let window = CreateWindowExW(
                 0,
                 class.as_ptr(),
                 title.as_ptr(),
@@ -274,6 +383,8 @@ mod drag {
                 none,
                 null(),
             );
+            let taker: IDropTarget = Taker.into();
+            let _ = RegisterDragDrop(windows::Win32::Foundation::HWND(window), &taker);
             let (from, to) = (EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTURESTART);
             SetWinEventHook(from, to, none, Some(mouse_held), 0, 0, WINEVENT_OUTOFCONTEXT);
             let mut message: MSG = std::mem::zeroed();
@@ -281,8 +392,10 @@ mod drag {
                 DispatchMessageW(&message);
             }
         }
-        let (asleep, awake, over) = hand.join().unwrap();
-        fs::write("dragging.png", over.to_png()).unwrap();
+        let (asleep, awake, over, out) = hand.join().unwrap();
+        // One above the other: on its way in, and on its way out.
+        let both = Picture { w: over.w, h: over.h + out.h, pixels: [over.pixels, out.pixels].concat() };
+        fs::write("dragging.png", both.to_png()).unwrap();
         let _ = cat.kill().and_then(|()| cat.wait());
 
         let ended = ENDED.lock().unwrap().take().unwrap_or("never started".into());
@@ -298,5 +411,46 @@ mod drag {
         let look = if awake * 5 > asleep * 6 { "the cat opens its eyes" } else { "the cat keeps sleeping" };
         let held = HELD.lock().unwrap().join(", ");
         report(&format!("While it's dragged somewhere else: {look} ({asleep}, {awake}). Held by: {held}."));
+        let came = CAME.lock().unwrap().take();
+        let how = match &came {
+            Some(name) if *name == file().to_string_lossy() => "it works".into(),
+            Some(other) => format!("another thing came: {other}"),
+            None => "nothing came".to_string(),
+        };
+        report(&format!("Pulling it off the shelf, and letting go on a window: {how}."));
+        hide(w / 2, &folder);
+    }
+
+    /// Takes a picture of the cat's place without TaDock, with it, and with it hidden from sharing.
+    fn hide(middle: i32, folder: &std::path::Path) {
+        let app = std::env::current_exe().unwrap().ancestors().nth(2).unwrap().join("TaDock.exe");
+        let set = |how: &str| Store::open(folder).unwrap().0.set("sharing", how).unwrap();
+        let shot = |start: bool| {
+            let mut cat = start.then(|| Command::new(&app).spawn().unwrap());
+            rest(if start { 5000 } else { 500 });
+            let mut name = [0u16; 32];
+            let there = unsafe {
+                let window = WindowFromPoint(POINT { x: middle, y: 22 });
+                let long = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+                String::from_utf16_lossy(&name[..long.max(0) as usize]) == "TaDock"
+            };
+            let picture = look(middle - 60, 0, 120, 48);
+            if let Some(cat) = cat.as_mut() {
+                let _ = cat.kill().and_then(|()| cat.wait());
+            }
+            (there, picture.pixels)
+        };
+        let (_, empty) = shot(false);
+        let (shown_there, shown) = shot(true);
+        set("hidden");
+        let (hidden_there, hidden) = shot(true);
+        set("shown");
+        let other = |one: &[u8]| one.chunks(4).zip(empty.chunks(4)).filter(|(a, b)| a != b).count();
+        let (shown, hidden) = (other(&shown), other(&hidden));
+        let how = if shown > 500 && hidden == 0 && hidden_there { "it works" } else { "it doesn't work" };
+        report(&format!(
+            "Hiding TaDock from screen sharing: {how}. Its pixels in a screenshot: {shown} before, {hidden} \
+             after. On the screen: {shown_there} before, {hidden_there} after."
+        ));
     }
 }

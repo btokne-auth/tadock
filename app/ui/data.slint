@@ -263,6 +263,7 @@ export global Shelf {
     callback scroll(int); // to this many rows above
     callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
     callback copy(int);
+    callback pull(int); // the mouse holds it, and pulls it out of the panel
     callback copy-words(int);
     callback open(int);
     callback remove(int);
@@ -383,6 +384,8 @@ export global Settings {
     in property <int> look; // 0: like Windows, 1: light, 2: dark
     in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <bool> case-copies; // picking a case also copies the text
+    in property <bool> hides; // nobody sees TaDock when the screen is shared
+    in property <string> hides-note; // why that doesn't work
     in property <int> finished; // how many finished reminders are saved
     in property <bool> cleared; // they were just cleared, but they can still come back
     in property <string> shortcut: "Ctrl + Alt + Q"; // empty when it's off
@@ -405,6 +408,7 @@ export global Settings {
     callback name-cat(string);
     callback set-shelf(int);
     callback set-case-copies(bool);
+    callback set-hides(bool);
     callback clear-finished(); // or bring them back
     callback learn(int); // 0 stops it
     callback shortcut-off(int);

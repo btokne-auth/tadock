@@ -8,14 +8,13 @@ use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{TooLong, copy, paste};
 use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, shelf_pictures, wide};
 use crate::convert::News;
-use crate::drop;
 use crate::full_screen::{FullScreen, class};
 use crate::picture::Picture;
 use crate::pin::{self, Pin, UNPIN};
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
-use crate::{Look, Mode, Snap, TaDock};
+use crate::{Look, Mode, Snap, TaDock, drag, drop};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
@@ -25,6 +24,7 @@ use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use tadock_core::store::{Opened, Store};
@@ -52,6 +52,9 @@ const LOOK_AGAIN_TIMER: usize = 1;
 /// Follows what is dragged, but only until the mouse button is let go. How often, in milliseconds.
 const WATCH_TIMER: usize = 2;
 const WATCH_EVERY: u32 = 33;
+/// While something is pulled off the shelf, Windows doesn't come back to the usual loop, so this draws.
+const FRAME_TIMER: usize = 3;
+const FRAME_EVERY: u32 = 15;
 /// Someone clicked Snap.
 const START_SNAP: u32 = WM_APP + 3;
 /// Windows is done reading the text in a snap.
@@ -64,6 +67,8 @@ pub const MESSAGE_CLOSED: u32 = WM_APP + 8;
 /// How a conversion is going, and the files that were picked. Both come from another thread.
 pub const NEWS: u32 = WM_APP + 9;
 pub const CHOSEN: u32 = WM_APP + 10;
+/// Something is pulled off the shelf.
+const PULL: u32 = WM_APP + 11;
 /// Windows sends this when the mouse leaves the window.
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
@@ -76,6 +81,10 @@ pub const EDGE: f32 = 8.0;
 
 thread_local!(static NOTCH: OnceCell<Rc<Notch>> = const { OnceCell::new() });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
+// What the mouse is about to pull off the shelf.
+thread_local!(static PULLED: RefCell<Option<Load>> = const { RefCell::new(None) });
+/// TaDock's windows are left out when the screen is shared or recorded.
+static UNSEEN: AtomicBool = AtomicBool::new(false);
 
 /// What Slint asks from the computer: a window, a clock and the clipboard.
 struct Computer {
@@ -254,6 +263,7 @@ pub fn run() {
         ShowWindow(notch.hwnd, SW_SHOWNOACTIVATE);
     }
     notch.desk.use_shortcuts();
+    notch.desk.use_sharing();
     // Pictures that the list doesn't know, because it was damaged.
     let lost = if opened == Opened::Fine { Vec::new() } else { shelf_pictures() };
     match opened {
@@ -665,6 +675,33 @@ impl Notch {
         self.desk.watch(Some(on_panel(self, at.x, at.y)));
     }
 
+    /// Something is pulled off the shelf. Windows takes over until the mouse button goes up.
+    fn pull(&self) {
+        let Some(load) = PULLED.take() else { return };
+        self.send(WindowEvent::PointerExited); // so letting go doesn't count as a click
+        unsafe {
+            ReleaseCapture();
+            SetTimer(self.hwnd, FRAME_TIMER, FRAME_EVERY, None);
+        }
+        let taken = drag::pull(&load);
+        unsafe { KillTimer(self.hwnd, FRAME_TIMER) };
+        if self.ui.get_small() {
+            self.watch_drag(false);
+            if !taken {
+                self.desk.nobody_took_it();
+            }
+        }
+    }
+
+    /// While the mouse is still on the panel, letting go changes nothing. Outside of it, TaDock makes room
+    /// for whatever is behind it, and the eyes follow.
+    fn pulled_along(&self) {
+        if !self.ui.get_small() && unsafe { WindowFromPoint(mouse()) } != self.hwnd {
+            self.ui.invoke_fold();
+            self.watch_drag(true);
+        }
+    }
+
     /// Freezes the screen, so a box can be dragged on it. Asked for again, it stops.
     fn start_snap(&self) {
         if self.stop_snap() {
@@ -1011,6 +1048,12 @@ impl Notch {
                     self.desk.chosen(wish, &files);
                 }
             }
+            PULL => self.pull(),
+            WM_TIMER if w == FRAME_TIMER => {
+                slint::platform::update_timers_and_animations();
+                self.fit(self.view.has_active_animations());
+                self.draw();
+            }
             PIN_AGAIN => {
                 self.unpinned.take().into_iter().for_each(pin::put_back);
             }
@@ -1136,6 +1179,31 @@ fn on_panel(notch: &Notch, x: i32, y: i32) -> (f32, f32) {
 
 fn with_notch<T: Default>(act: impl FnOnce(&Notch) -> T) -> T {
     NOTCH.with(|n| n.get().cloned()).map(|notch| act(&notch)).unwrap_or_default()
+}
+
+/// The mouse pulls this off the shelf. Windows takes over for that, so it waits until this click is handled.
+pub fn pull(load: Load) {
+    PULLED.replace(Some(load));
+    unsafe { PostMessageW(our_window(), PULL, 0, 0) };
+}
+
+pub fn pulled_along() {
+    with_notch(Notch::pulled_along);
+}
+
+/// Leaves a window out of what is shared, if the user wants that. False if Windows doesn't do it.
+pub fn follow_sharing(hwnd: HWND) -> bool {
+    let how = if UNSEEN.load(Ordering::Relaxed) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    unsafe { SetWindowDisplayAffinity(hwnd, how) != 0 }
+}
+
+/// The same for all of them, from now on.
+pub fn hide_from_sharing(on: bool) -> bool {
+    UNSEEN.store(on, Ordering::Relaxed);
+    let works = follow_sharing(our_window());
+    UNSEEN.store(on && works, Ordering::Relaxed);
+    pin::windows().into_iter().for_each(|pin| _ = follow_sharing(pin));
+    works
 }
 
 /// Something is dragged over TaDock. False if it can't be taken.

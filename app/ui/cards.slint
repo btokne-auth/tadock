@@ -192,7 +192,7 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <[int]> rows: [3, 2, 2, 3, 2]; // how many every group has
+    property <[int]> rows: [3, 3, 2, 3, 2]; // how many every group has
     property <length> space: room - 136px;
     property <length> pulled; // how far down it was scrolled
     property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
@@ -265,6 +265,7 @@ export component SettingsScreen inherits Rectangle {
         }
         Group {
             y: root.between(above, 1); visible: above <= 1 && end > 1;
+            rows: 3;
             name: "General";
             Setting {
                 y: 24px; first: true; name: "Start with Windows";
@@ -280,6 +281,11 @@ export component SettingsScreen inherits Rectangle {
                     picked: Settings.look;
                     pick(i) => { Settings.set-look(i); }
                 }
+            }
+            Setting {
+                y: 96px; name: "Hide from screen sharing";
+                Text { x: parent.width - self.width - 54px; text: Settings.hides-note; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+                Switch { x: parent.width - 46px; y: 7px; on: Settings.hides; clicked => { Settings.set-hides(!Settings.hides); } }
             }
         }
         Group {

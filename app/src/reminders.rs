@@ -95,6 +95,10 @@ pub trait Computer {
     /// Saves a text as a TXT file in this folder, or in Downloads if that isn't there. None if it didn't work.
     /// The user already knows then.
     fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf>;
+    /// The mouse holds this now, to let it go in another app. TaDock steps aside for it.
+    fn pull(&self, load: Load);
+    /// Leaves TaDock out of everything that shares or records the screen. False if this Windows can't.
+    fn hide_from_sharing(&self, on: bool) -> bool;
     /// Moves the pictures in that folder to the Recycle Bin, except these.
     fn clean_up(&self, except: &[PathBuf]);
 }
@@ -446,6 +450,7 @@ impl Desk {
             on_name_cat => |desk, name| desk.name_cat(&name);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
+            on_set_hides => |desk, on| desk.set_hides(on);
             on_clear_finished => |desk| desk.clear_finished();
             on_learn => |desk, which| desk.learn(which);
             on_shortcut_off => |desk, which| desk.new_shortcut(which, None);
@@ -501,6 +506,7 @@ impl Desk {
             _ => 1,
         });
         settings.set_case_copies(self.setting("case", "shows") == "copies");
+        settings.set_hides(self.setting("sharing", "shown") == "hidden");
         settings.set_cat_name(self.setting("cat name", "").into());
         settings.set_version(env!("CARGO_PKG_VERSION").into());
         Look::get(&ui).set_cat(
@@ -582,6 +588,28 @@ impl Desk {
         if ui.get_small() {
             ui.invoke_open_notices();
         }
+    }
+
+    // Sharing the screen
+
+    fn set_hides(&self, on: bool) {
+        let works = self.computer.hide_from_sharing(on);
+        let note = if works { "" } else { "Needs a newer Windows" };
+        Settings::get(&self.ui()).set_hides_note(note.into());
+        self.set("sharing", if on && works { "hidden" } else { "shown" });
+    }
+
+    /// TaDock's window is there now, so it can be left out of what is shared.
+    pub fn use_sharing(&self) {
+        if Settings::get(&self.ui()).get_hides() {
+            self.computer.hide_from_sharing(true);
+        }
+    }
+
+    /// What was pulled off the shelf came back, because nobody took it.
+    pub fn nobody_took_it(&self) {
+        self.shelf.begin();
+        self.ui().invoke_open_shelf();
     }
 
     // Shortcuts

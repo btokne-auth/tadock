@@ -2,6 +2,7 @@
 //! moves when we say so.
 
 use crate::reminders::Wish;
+use crate::shelf::Load;
 use crate::{convert, reminders};
 use slint::PlatformError;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -117,6 +118,10 @@ impl reminders::Computer for Pretend {
     }
     fn save_text(&self, name: &str, _text: &str, folder: &Path) -> Option<PathBuf> {
         Some(folder.join(format!("{name}.txt")))
+    }
+    fn pull(&self, _load: Load) {}
+    fn hide_from_sharing(&self, _on: bool) -> bool {
+        true
     }
     fn clean_up(&self, _except: &[PathBuf]) {}
 }

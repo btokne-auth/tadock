@@ -16,7 +16,19 @@ component ShelfRow inherits Rectangle {
         background: item.fresh ? Look.chip : hot ? Look.button : transparent;
         animate background { duration: item.fresh ? 0ms : Look.quick; }
     }
-    TouchArea { clicked => { if (!item.gone && !item.renaming) { Shelf.copy(item.id); } } }
+    // A click copies it. Pulled out of the panel, it goes to another app.
+    area := TouchArea {
+        property <bool> pulled;
+        property <length> far: max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y));
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.pulled = false; } }
+        moved => {
+            if (self.pressed && !self.pulled && self.far > 6px && !item.gone && !item.renaming) {
+                self.pulled = true;
+                Shelf.pull(item.id);
+            }
+        }
+        clicked => { if (!self.pulled && !item.gone && !item.renaming) { Shelf.copy(item.id); } }
+    }
     if !item.renaming: FileName {
         x: 38px; width: (hot && !busy ? tools-x : line.x) - 46px;
         text: item.name;

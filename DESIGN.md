@@ -73,7 +73,7 @@ Sizes are in px at 100% zoom, width x height.
 | Nap (only the cat and its ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
-| Settings | 424 x 718, less on a small screen | 22 | 48 |
+| Settings | 424 x 754, less on a small screen | 22 | 48 |
 | Notifications, a page of the settings | 424 x 298 | 22 | 48 |
 | Save new files in | 424 wide, 118 high and 48 for every folder | 22 | 48 |
 | Banner, below a panel that is in use | as wide as the panel, 56 high | 18 | 8 below the panel |
@@ -116,6 +116,7 @@ Sizes are in px at 100% zoom, width x height.
 - **When it can't:** what couldn't be made, why, and one button with what works instead.
 - **Tools along the bottom:** the one that is open has a grey background, and its icon and name are green. Pressing it again goes back to the reminders.
 - **A row on the shelf:** a small grey drawing that says what it is (file, folder, picture, link or text), the name, how long it stays, and Keep in green. With the mouse on it, the time makes room for a pencil, Open and Remove, and Copy text for a text file or a snap with text. Kept has a soft green background. If the shelf never clears, there is no time and no Keep. Whatever happens to a row is said right there, where the time was: "Copied", "File renamed", or why it didn't work.
+- **Pulling something off the shelf:** press on a row and move. While the mouse is still on the panel, letting go changes nothing. As soon as it leaves the panel, TaDock folds and makes room for what is behind it, and the eyes follow. If nobody takes it, the shelf opens again. It's always a copy, and it stays on the shelf (asked by Pau, Dec 26).
 - **A text from the shelf:** opens right in the panel, ready to type in. Below it Back, Save as TXT, Add to snippets, and Copy text in green. If it belongs to a picture or a file, its name is above the text, with Open picture or Open file on the right. A real file can't be changed here, so its field has no green line. A change is saved on the way out, without a Save button, and the row says "Text changed" with Undo.
 - **Keep** always does the same, wherever it is: the thing goes on the shelf, and the small card says so, with Undo. Undo goes back to where it was pressed.
 - **Something typed that can't be:** TaDock says what's wrong right in the field, in grey words, never in red: "There’s no Feb 30", "9 AM has passed", "It needs a name". Until it's right, the green button is off and Enter saves nothing.

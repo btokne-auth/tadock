@@ -188,7 +188,9 @@ stay as they are. **Keep** puts the text on your shelf instead.
 
 A place for files, links, text and pictures you'll need later. Pull something
 up to the cat and let go on **Keep**. Click it on the shelf to copy it again,
-then paste it into a folder, an email or a chat.
+then paste it into a folder, an email or a chat. Or pull it out: press on it,
+keep holding the mouse button, and let go in the other app. TaDock steps aside
+while you do that.
 
 | Point at one for more | Open a text, or the text in a snap |
 |---|---|
@@ -323,6 +325,9 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
   Download it first.
 * Windows 11 may show its own bar at the top of the screen while you drag a
   file. To turn it off, go to Settings > System > Nearby sharing > Drag Tray.
+* Sharing your screen in a meeting? Turn on **Hide from screen sharing** in
+  Settings, and only you see TaDock and your pins. It's left out of screenshots
+  and recordings, too. This needs Windows 10 version 2004 or newer.
 * TaDock hides behind full screen videos and games. A reminder still plays its
   sound, and shows when you're back.
 * WEBP and HEIC pictures only work if Windows can open them.

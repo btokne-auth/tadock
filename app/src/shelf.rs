@@ -189,6 +189,7 @@ impl Shelf {
             on_scroll => |shelf, above| shelf.scroll(above as usize);
             on_point => |shelf, row| shelf.point(row);
             on_copy => |shelf, id| shelf.copy(id as i64);
+            on_pull => |shelf, id| shelf.pull(id as i64);
             on_copy_words => |shelf, id| shelf.copy_words(id as i64);
             on_open => |shelf, id| shelf.open(id as i64);
             on_remove => |shelf, id| shelf.remove(id as i64);
@@ -328,7 +329,7 @@ impl Shelf {
 
     // The list
 
-    fn begin(&self) {
+    pub fn begin(&self) {
         self.clear();
         Screen::get(&self.ui()).set_find("".into());
         self.search();
@@ -499,6 +500,19 @@ impl Shelf {
         if copied {
             self.copied(id, false);
         }
+    }
+
+    /// The mouse pulls it out of the panel, to another app. It stays on the shelf, too.
+    fn pull(&self, id: i64) {
+        let Some(on) = self.get(id) else { return };
+        let load = match on.what {
+            // A file that isn't there anymore says so on its row already.
+            What::File | What::Picture if !self.computer.there(Path::new(&on.value)) => return,
+            What::File | What::Picture => Load::Files(vec![on.value.into()]),
+            What::Link => Load::Link { address: on.value, name: on.name },
+            What::Text => Load::Text(on.value),
+        };
+        self.computer.pull(load);
     }
 
     /// Copies the text in it, and not the file or the picture.
