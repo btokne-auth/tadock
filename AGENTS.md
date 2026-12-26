@@ -43,7 +43,7 @@ cargo run --release --example reading
 # only on Windows, after a build: converts a few files with TaDock
 cargo run --release --example converting
 
-# only on Windows, after a build: moves the mouse, and drags a file onto the cat
+# only on Windows, after a build: moves the mouse, drags a file onto the cat, and pins a snap
 cargo run --release --example dragging
 ```
 
@@ -55,14 +55,14 @@ cargo run --release --example dragging
 ## Structure
 - `.cargo/config.toml`: puts Microsoft's own pieces inside `TaDock.exe`, so it also opens on a laptop that doesn't have them.
 - `app/ui/`: the screens, in Slint.
-  - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, and the markings of each kind. `parts.slint`: buttons, icons, switches and fields.
+  - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, the markings of each kind, and its paw. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker. `cards.slint`: due, missed, saved, the snap cards, and settings. `notices.slint`: the banner for something that is due while TaDock is in use, and the Notifications page.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
   - `convert.slint`: converting a file, and the card for a file that is dropped on the cat. `saving.slint`: picking the folder for new files.
   - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
   - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
-  - `pin.slint`: the frame around a pinned picture. It's a window of its own.
+  - `pin.slint`: a pinned picture with its buttons, the box for cropping and the pens, and the small cat or paw at the side of the screen. Also the list for a right-click on it. Each pin and the list are windows of their own.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
@@ -71,10 +71,11 @@ cargo run --release --example dragging
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The windows to choose a file or a folder, opening one, and the Recycle Bin also run there.
 - `app/src/office.rs`: lets Word and Excel do their part. `app/src/pages.rs`: PDF pages as pictures, and reading scanned ones, with the PDF tools of Windows. `app/src/photos.rs`: the same for images, with its picture tools.
 - `app/src/drop.rs`: hears it when files, links or text are dragged over the cat. `app/src/drag.rs`: the other way, from the shelf to another app.
-- `app/src/window.rs`: the see-through window, mouse, keyboard, sliding, staying on top, and what the eyes follow.
+- `app/src/window.rs`: the see-through window, mouse, sliding, staying on top, and what the eyes follow. `app/src/keyboard.rs`: typing, in that window and in pins.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so TaDock hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
-- `app/src/pin.rs`: a snap that stays on top of other windows: moving, resizing and unpinning it.
+- `app/src/pin.rs`: the window of a snap that stays on top of other windows: moving, resizing, cropping, drawing, naming, making it small, and its list.
+- `app/src/pinned.rs`: what is in that window: the picture, the part that shows, and what was drawn. No Windows code. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows.
 - `app/src/sound.rs`: plays the sound of a reminder, and turns a file that the user picked into a short WAV, with the media tools of Windows. That part runs in the second copy.
@@ -90,7 +91,9 @@ cargo run --release --example dragging
 - `core/src/store.rs`: saves reminders, snippets, the shelf, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
-- `core/src/sound.rs`: TaDock's own sounds, made by code, and how loud a sound is.
+- `core/src/sound.rs`: TaDock's own sounds, how loud a sound is, and the part of the user's own that plays. The chime and the bell are made by code. The meow is in `core/sounds/`, with where it's from.
+- `core/src/keys.rs`: which keys can be a shortcut, and what they're called.
+- `core/src/pinned.rs`: the numbers behind a pin: the box, the lines that are drawn, a free place at the side of the screen, and what the shelf keeps of it.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
 - `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
 - `core/src/convert/`: reads and writes documents. Everything becomes the same simple blocks first (`doc.rs`: headings, text, lists, tables, code), and those are written as another kind.
@@ -126,7 +129,8 @@ cargo run --release --example dragging
 - **Built, waits for Pau's test:** something that is due shows right away, also while TaDock is in use, and a Notifications page with sounds, volume, heads-up and ringing again (`d14.patch`)
 - **Built, waits for Pau's test:** picking the folder for converted files and saved texts, on the Convert screen and in the settings (`d15.patch`)
 - **Built, waits for Pau's test:** pulling things off the shelf into other apps, and hiding from screen sharing (`d16.patch`)
-- **Next:** pinned snaps, the last thing Pau asked for on Dec 26 ("After v0.1.0" in `docs/scope.md`). First she picks how a small pin looks, on board G of the design boards
+- **Built, waits for Pau's test:** everything for pins: crop, draw, a name, small as a cat or a paw, the list for a right-click, and onto the cat to keep it on the shelf. Also picking the part of an own sound that plays, a real meow, and the guide and the README for all of it (`d17.patch`, version 0.1.2)
+- **Next:** the release `v0.1.2`. After that Android, see `docs/scope.md`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

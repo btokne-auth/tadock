@@ -13,6 +13,9 @@ mod drawer;
 mod film;
 #[path = "../../src/history.rs"]
 mod history;
+#[path = "../../src/pinned.rs"]
+#[allow(dead_code)]
+mod pinned;
 #[path = "../pretend/mod.rs"]
 mod pretend;
 #[path = "../../src/reminders.rs"]
@@ -25,6 +28,8 @@ mod saving;
 #[path = "../../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
+#[path = "../../src/turned.rs"]
+mod turned;
 
 mod stage {
     slint::slint! {
@@ -184,24 +189,90 @@ fn pin(dark: bool) {
     film.go(film.on_panel(42.0, 144.0), 640);
     film.roll(160);
     film.click();
-    film.pin(&screen, PLACE);
+    film.pin(&screen, PLACE, "Room 301");
     film.ui.invoke_card_over();
     film.roll(720);
     film.go((250.0, 172.0), 400);
     film.press(true);
     film.pulls_pin.set(true);
-    film.go((470.0, 300.0), 720);
+    film.go((470.0, 270.0), 720);
     film.pulls_pin.set(false);
     film.press(false);
     film.roll(320);
     film.behind.set_place(Place::Mail);
     film.behind.set_cursor(true);
-    film.go(WAITING, 480);
+    film.go((250.0, 372.0), 480);
     for (i, letter) in "Kita tayo sa Room 301, Sample Building.".chars().enumerate() {
         film.behind.set_typed(format!("{}{letter}", film.behind.get_typed()).into());
         film.roll(if i % 3 == 0 { 80 } else { 40 });
     }
     film.roll(1400);
+    film.end();
+}
+
+/// A chat about a visit, to cut a pin from.
+fn visit(dark: bool, scale: f32) -> Film {
+    let screen = Film::new((720.0, 432.0), scale, dark, "");
+    screen.behind.set_place(Place::Chat);
+    screen
+        .behind
+        .set_chat(chat(&[("Ana", "Client visit on Monday, 10am"), ("Leo", "Room 204. Bring an ID!")]));
+    screen
+}
+/// Where that is on its screen.
+const VISIT: [f32; 4] = [100.0, 160.0, 262.0, 142.0];
+
+/// A pin gets a circle, waits at the side of the screen, and goes on the shelf.
+fn pins(dark: bool) {
+    let film = desktop(Place::Mail, dark, "");
+    film.pin(&visit(dark, 1.25), VISIT, "Client visit");
+    film.put_pin(376.0, 214.0);
+    film.behind.set_typed("Hi Ana,".into());
+    film.mouse_is_at(230.0, 372.0);
+    film.start("pins", &CLIP);
+    film.roll(600);
+    film.go(film.on_pin(1), 640);
+    film.roll(160);
+    film.click();
+    film.change_pin(PinMode::Draw);
+    film.roll(240);
+    film.circle((187.0, 43.0), (26.0, 17.0), 1000);
+    film.roll(320);
+    film.go(film.on_pin(4), 480);
+    film.click();
+    film.change_pin(PinMode::Open);
+    film.roll(480);
+    // Out of the way, but not gone.
+    film.go(film.on_pin(2), 440);
+    film.roll(160);
+    film.click();
+    film.change_pin(PinMode::Small);
+    film.behind.set_cursor(true);
+    film.go((560.0, 400.0), 560);
+    for (i, letter) in " see you on".chars().enumerate() {
+        film.behind.set_typed(format!("{}{letter}", film.behind.get_typed()).into());
+        film.roll(if i % 3 == 0 { 80 } else { 40 });
+    }
+    film.roll(400);
+    film.go((702.0, 274.0), 640);
+    film.roll(1000);
+    film.click();
+    film.change_pin(PinMode::Open);
+    film.roll(640);
+    film.go((250.0, 372.0), 640);
+    for (i, letter) in " Monday at 10!".chars().enumerate() {
+        film.behind.set_typed(format!("{}{letter}", film.behind.get_typed()).into());
+        film.roll(if i % 3 == 0 { 80 } else { 40 });
+    }
+    film.roll(480);
+    film.go((500.0, 330.0), 560);
+    film.front.set_down(true);
+    film.pulls_pin.set(true);
+    film.roll(160);
+    film.go((376.0, 48.0), 960);
+    film.roll(720);
+    film.feed_pin();
+    film.roll(1800);
     film.end();
 }
 
@@ -460,6 +531,66 @@ fn things(dark: bool) {
     film.still("things");
 }
 
+/// A pin on an empty desktop, without TaDock.
+fn only_a_pin(height: f32, dark: bool) -> Film {
+    let film = Film::new((400.0, height), 2.0, dark, "");
+    film.aside.set(true);
+    film.pin(&visit(dark, 2.0), VISIT, "Client visit");
+    film.put_pin(69.0, 66.0);
+    film
+}
+
+fn crop(dark: bool) {
+    let film = only_a_pin(310.0, dark);
+    film.crop_pin([0.0, 0.0, 236.0, 68.0]);
+    film.change_pin(PinMode::Crop);
+    film.mouse_is_at(69.0 + 236.0, 66.0 + 68.0);
+    film.still("crop");
+}
+
+fn menu(dark: bool) {
+    let film = only_a_pin(310.0, dark);
+    film.put_pin(24.0, 66.0);
+    let names = ["Copy picture", "Copy text", "Crop", "Draw", "Rename"];
+    let more = ["Make it small", "Keep on the shelf", "Unpin"];
+    let names: Vec<&str> = names.into_iter().chain(more).collect();
+    film.list.replace(Some(film.list_at(196.0, 16.0, &names, 5)));
+    film.mouse_is_at(262.0, 36.0);
+    film.still("menu");
+}
+
+/// Small pins at the side, one of them under the mouse.
+fn small(dark: bool, paw: bool, name: &str) {
+    let film = only_a_pin(150.0, dark);
+    film.pin.borrow().as_ref().unwrap().ui.set_paw(paw);
+    film.put_pin(0.0, 15.0);
+    film.change_pin(PinMode::Small);
+    film.settle();
+    film.mouse_is_at(382.0, 75.0);
+    film.still(name);
+}
+
+fn small_cat(dark: bool) {
+    small(dark, false, "small-cat");
+}
+
+fn small_paw(dark: bool) {
+    small(dark, true, "small-paw");
+}
+
+/// The page with the sounds, and the part of an own one that plays.
+fn sounds(dark: bool) {
+    let film = alone(464.0, dark);
+    let settings = film.ui.global::<Settings>();
+    let line = reminders::PLAYS.to_string() + &pretend::ringtone().to_string();
+    film.desk.chosen(Wish::Sound, &["Meow remix.mp3".into(), line.into()]);
+    settings.invoke_set_volume(70);
+    settings.invoke_pull_part(-1, 0.28);
+    settings.invoke_pull_part(1, 0.52);
+    film.ui.invoke_open_notices();
+    film.still("sounds");
+}
+
 /// The text of a snap that was kept.
 fn text(dark: bool) {
     let film = alone(340.0, dark);
@@ -476,13 +607,14 @@ fn text(dark: bool) {
 }
 
 fn guide(dark: bool) {
-    let film = alone(440.0, dark);
+    let film = alone(516.0, dark);
     film.ui.invoke_open_tour();
     film.still("guide");
 }
 
 fn settings(dark: bool) {
-    let film = alone(778.0, dark);
+    let film = alone(888.0, dark);
+    film.ui.set_screen_h(900.0);
     // Something was finished before, so there's something to clear.
     film.tick("submit the form");
     let settings = film.ui.global::<Settings>();
@@ -496,9 +628,10 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     std::fs::create_dir_all("docs/pictures").unwrap();
     let only = std::env::args().nth(1);
-    let all: [(&str, Scene); 19] = [
+    let all: [(&str, Scene); 25] = [
         ("snap", snap),
         ("pin", pin),
+        ("pins", pins),
         ("remind", remind),
         ("convert", convert),
         ("snippets", snippets),
@@ -513,6 +646,11 @@ fn main() {
         ("gif", gif),
         ("things", things),
         ("text", text),
+        ("crop", crop),
+        ("menu", menu),
+        ("small-cat", small_cat),
+        ("small-paw", small_paw),
+        ("sounds", sounds),
         ("guide", guide),
         ("settings", settings),
         ("cats", film::cats),

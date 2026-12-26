@@ -1,7 +1,7 @@
 # Design: TaDock
 
 Look F, locked by Pau on Dec 24, 2026.
-Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
+Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, and for pins G. Pinned snaps)
 
 ## Direction
 A small cat peeks over a panel at the top edge of the screen. It sleeps when nothing is near, and the panel opens under its paws when needed.
@@ -27,6 +27,8 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 
 - The cat is black from the start, and the user can pick another one. See "The six cats" below.
 - Green means "main action", "picked" or "you are typing here". Nothing else gets a colour. Missed and due are said in words.
+- The pens for drawing on a pin are ink, not part of the look, so they don't count as accents: red `#d92d20`, black `#1b1c1e`, white `#ffffff`, and a yellow marker `#ffd65c` that lets the text below it show. The line of a pen is 3.5 wide on the screen, the marker 16.
+- The box for cropping is white with a thin dark edge (`#4c4f55`), so it shows on every picture. What gets cut off is dimmed.
 - There is no glow around a field. It made the outline look heavy, and one field is always in use (changed after Pau's test, Dec 25).
 - In code, colours live in `app/ui/look.slint`. Other files never write a colour of their own.
 
@@ -73,17 +75,20 @@ Sizes are in px at 100% zoom, width x height.
 | Nap (only the cat and its ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
-| Settings | 424 x 754, less on a small screen | 22 | 48 |
-| Notifications, a page of the settings | 424 x 298 | 22 | 48 |
+| Settings | 424 x 790, less on a small screen | 22 | 48 |
+| Notifications, a page of the settings | 424 x 298, or 382 with a sound of the user's own | 22 | 48 |
 | Save new files in | 424 wide, 118 high and 48 for every folder | 22 | 48 |
 | Banner, below a panel that is in use | as wide as the panel, 56 high | 18 | 8 below the panel |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
 | Edit and date picker | 480 x 408 | 22 | 48 |
-| How to use: the topics, and one page | 424 x 344, 424 x 362 | 22 | 48 |
+| How to use: the topics, and one page | 424 x 424, 424 x 362 | 22 | 48 |
 | Cards: due, missed, snap, dropped file, can't convert | 372 to 392 wide | 24 | 52 to 58 |
+| A pin over the cat: one place to let go | 300 x 76 | 24 | 58 |
 | Making a file, and the new file | 324 x 62, 364 x 62 | 22 | 48 |
 | One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
 | Pinned picture | the picture, plus 8 around it and 36 below | 18 | sits where the snap was |
+| Small pin | a head of 60 x 60, a third of it outside of the screen. 68 from the middle of one to the next | | at the side, 22 from the corners at least |
+| The list of a pin | 176 wide, lines of 32 | 12 | at the mouse |
 
 - Things sit 10 px from the panel's edge. Cards use 12, with text at 18.
 - Thin lines are always whole pixels, so they look the same at 125% as at 100%.
@@ -102,12 +107,13 @@ Sizes are in px at 100% zoom, width x height.
 - **A shortcut** in the settings is a button with its keys on it. While it waits for new ones it says "Press new keys" in green, with Turn off beside it. Why some keys can't be used stands left of the button, in grey.
 - **The banner:** something is due while TaDock is in use. It comes up below the open panel, with the name, "Due now, 3:00 PM", Snooze and Done. It never takes the keyboard, so typing goes on, and it has no green button, because the panel above it may have one. Snooze is ten minutes. What was done stays for 5 seconds, with Undo, and then the next one shows. On a small screen it covers the end of a long panel (asked by Pau, Dec 26, after a reminder came up too late).
 - **Notifications** in the settings is a row with the picked sound on it, and it opens a page of its own: Sound (six choices side by side, the volume, and a file of the user's own) and Timing (heads-up before, ring again). A click on a sound plays it, and the volume plays when the mouse lets go. Try it, at the top right, shows the banner.
+- **Part that plays:** under a sound of the user's own, all of it as a row of thin bars. The part that plays is green, with a white handle at each end. Pull a handle to make it longer or shorter, or the green part to move it. Beside the name it says how long it is and where it starts, and it plays when the mouse lets go (asked by Pau, Dec 26).
 - **A slider** is a thin line with a round knob. Green up to the knob, in steps of 5, with the number on the right.
 - **The card of a snap** has two small icons at the top right: take it again, and remove it (asked by Pau, Dec 26).
 - **Settings** are in groups with a small name above each: Your cat, General, Reminders, Files and text, Shortcuts. A setting with more to it is a row that says what is picked and opens a page, with an arrow at its end. How to use TaDock stays on top, by itself (asked by Pau, Dec 25). On a small screen the groups scroll, always by a whole one. Slint's badge is 28 high.
 - **Lists:** five whole rows, then scroll. Actions for a row show when the mouse is on it. Only one row is ever lit: the one under the mouse, or the one that was reached with the arrow keys. Enter uses that one. A row that was just added or changed lights up green for a moment, and the list scrolls to it.
 - **A place for a file:** a thin dashed line with the button inside it. While a file is over it, the line is green and it says "Drop it here".
-- **Your cat**, the first group: all six side by side, as big as they are while they nap. The picked one is awake on a grey background, and the others nap. One opens its eyes when the mouse is on it, and the kind of that one shows on the right, above them. A click changes the cat right away, with a wag, and the settings stay open. Below them is the field for its name, up to 20 letters, saved while it's typed (asked by Pau, Dec 25).
+- **Your cat**, the first group: all six side by side, as big as they are while they nap. The picked one is awake on a grey background, and the others nap. One opens its eyes when the mouse is on it, and the kind of that one shows on the right, above them. A click changes the cat right away, with a wag, and the settings stay open. Below them is the field for its name, up to 20 letters, saved while it's typed (asked by Pau, Dec 25), and then how small pins look: Cat or Paw.
 - **The name of the cat** shows where nothing is left to do: "Nothing left to do, Mochi". Without a name, only the first part.
 - **A file, link or text over the cat:** three big places to let go, side by side: Convert, Remind me and Keep. For text, the first one is Snippet. The one under the mouse is green, and what can't be done with it is greyed out. The whole card counts, so nobody has to aim well. They also come up while Convert is open, if what is dragged isn't for Convert. TaDock never refuses something without showing why (changed after Pau's test, Dec 25).
 - **What a file becomes:** first the place for a file, and below it a short list of what can become what. Then the file, one line that says what the new one is good for, the kinds side by side, and one green button that says exactly what will happen: "Convert to PDF". Picking a kind starts nothing. Only the button does (changed after Pau's test, Dec 25: it wasn't clear when it converts, and to what). Below that, a quiet row says where the new file goes: "Save in" on the left, the folder and an arrow on the right (asked by Pau, Dec 26).
@@ -129,14 +135,19 @@ Sizes are in px at 100% zoom, width x height.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a new name or a changed text on the shelf, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
 - **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
-- **Pinned picture:** a thin frame in the panel's colour, with only Unpin and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. No cat, because it can be on the screen for hours.
-- **How to use** (asked by Pau, Dec 25): a list of topics, then short pages. A page has a scene of 400 x 176, a title, at most two lines of text, and Back and Next. The last page of a topic also has Try it, and its green button names the next topic. A topic has four pages at most, so nobody gets lost in it.
+- **Pinned picture:** a thin frame in the panel's colour, with its name and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. An open pin has no cat, because it can be on the screen for hours.
+- **Its buttons** only show with the mouse on it: crop, draw, make it small, and take it off. A click on the name changes it, right there. Everything else is in the list for a right-click: Copy picture, Copy text, Crop, Draw, Rename, then a line, Make it small, Keep on the shelf, Unpin (asked by Pau, Dec 26).
+- **Crop:** the whole snap comes back, with the box where the part is that shows now. Show all on the left, Done on the right in green. **Draw:** the four pens and an arrow that takes the last line back, and Done. Both close with Done or Enter. Esc leaves a crop the way it was.
+- **A small pin** is a cat that looks out from the side of the screen, asleep and at 60%. With the mouse on it, it wakes up, comes out a little more, and its name shows beside it. A click opens it. The user can have a paw instead, which pulls out a small picture with the name below it (picked by Pau, Dec 26: both, in the settings). It has the colours of the user's cat. The arrow sends it to the side that is closer, and so does pulling a pin against a side. Several never cover each other.
+- **A pin over the cat** shrinks to a card in the hand, and TaDock opens with one place to let go: Keep on the shelf. On the shelf it looks like a snap. A click, Enter or Pin brings it back at the same size, in the same place, and with everything that was drawn. Copy is one of its buttons.
+- **How to use** (asked by Pau, Dec 25): a list of nine topics, then short pages. A page has a scene of 400 x 176, a title, at most two lines of text, and Back and Next. The last page of a topic also has Try it, and its green button names the next topic. A topic has four pages at most, so nobody gets lost in it.
 - **A scene** shows what to do, step by step: the mouse, the keys, and the same cat and panels as in the real app, only smaller. One step takes about half a second. It starts over at the end, and stops after twelve rounds. Without animations it shows its most telling step.
 - **Shadow:** soft and wide when open. Small at rest and on a pinned picture, so it never blocks clicks on the app behind.
 
 ## Motion
 - Opening, closing and resizing: 300 ms, `cubic-bezier(0.23, 1, 0.32, 1)`. Fast at first, then it settles.
 - Hover, fades and rings: 130 ms.
+- A small pin slides in from outside of the screen, and comes out further under the mouse, with the same 300 ms.
 - A small bounce only for "reminder due" and "file ready", because those should catch the eye.
 - Everything follows "Animation effects" in Windows. When that is off, changes are instant.
 - Nothing moves while the cat naps, so TaDock uses no processor.
@@ -144,7 +155,7 @@ Sizes are in px at 100% zoom, width x height.
 
 ## Don'ts
 - No coloured strip on the side of a card, no gradients, no icons in coloured squares, no colour-coding.
-- No frosted glass, and nothing that rotates or stretches. The light way of drawing can't do them. The wag is five drawn steps.
+- No frosted glass, and nothing that rotates or stretches. The light way of drawing can't do them. The wag is five drawn steps, and the cat at the side of the screen is a drawing that lies on its side.
 - No streaks, points or charts.
 - No second accent colour.
 - Nothing borrowed from Sipot: not its fonts, colours, dots or black pill.

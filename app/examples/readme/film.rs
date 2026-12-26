@@ -1,16 +1,18 @@
 //! The camera: the real TaDock in front of a simple desktop, with a mouse and a keyboard.
 
+use crate::pinned::{Fed, Pixels, Sheet};
 use crate::pretend::{Pretend, newest_view, pass};
 use crate::shelf::Load;
-use crate::{Look, Pinned, Reminders, TaDock, reminders, stage};
+use crate::turned::turned;
+use crate::{Look, PinList, PinMode, Pinned, Reminders, TaDock, Turned, reminders, stage};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, Image, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer};
-use slint::{SharedString, VecModel};
+use slint::{ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
+use tadock_core::pinned::{Crop, Pen};
 use tadock_core::store::{Draft, Store};
 use tadock_core::{Moment, read};
 
@@ -43,19 +45,54 @@ impl Layer {
         });
     }
 
-    /// Puts it on a picture that is `w` wide.
-    fn lay_on(&self, under: &mut [[u32; 3]], w: usize, left: isize, top: isize) {
+    /// Puts it on a picture that is `w` wide. `solid` goes from 0 to 1.
+    fn lay_on(&self, under: &mut [[u32; 3]], w: usize, left: isize, top: isize, solid: f32) {
+        let part = |c: u8| (c as f32 * solid) as u32;
         for (i, new) in self.pixels.iter().enumerate().filter(|(_, new)| new.alpha > 0) {
             let (x, y) = ((i % self.w) as isize + left, (i / self.w) as isize + top);
             if x < 0 || x >= w as isize || y < 0 {
                 continue;
             }
             let Some(old) = under.get_mut(y as usize * w + x as usize) else { return };
-            let rest = 255 - new.alpha as u32;
+            let rest = 255 - part(new.alpha);
             for (old, new) in old.iter_mut().zip([new.red, new.green, new.blue]) {
-                *old = new as u32 + (*old * rest + 127) / 255;
+                *old = part(new) + (*old * rest + 127) / 255;
             }
         }
+    }
+}
+
+/// A pinned snap. On a laptop `pin.rs` moves its window. Here the clips do that by hand.
+pub struct Held {
+    pub ui: Pinned,
+    view: Rc<MinimalSoftwareWindow>,
+    page: RefCell<Layer>,
+    sheet: RefCell<Sheet>,
+    /// Where the top left corner of the picture is.
+    at: Cell<(f32, f32)>,
+}
+
+impl Held {
+    /// The top left corner of its window, in pixels.
+    fn place(&self, film: &Film) -> (isize, isize) {
+        let (at, mouse, scale) = (self.at.get(), film.mouse.get(), film.scale);
+        let (x, y) = match self.ui.get_mode() {
+            PinMode::Small => {
+                let x = if self.ui.get_left() { 0.0 } else { film.w * scale - self.ui.get_canvas_w() };
+                (x, (at.1 + 60.0) * scale - self.ui.get_canvas_h() / 2.0)
+            }
+            PinMode::Held => {
+                let rim = self.ui.get_rim();
+                ((mouse.0 - 24.0) * scale - rim, (mouse.1 - 18.0) * scale - rim)
+            }
+            _ => (at.0 * scale - self.ui.get_from_x(), at.1 * scale - self.ui.get_from()),
+        };
+        (x.round() as isize, y.round() as isize)
+    }
+
+    fn lay_on(&self, film: &Film, out: &mut [[u32; 3]], w: usize) {
+        let (x, y) = self.place(film);
+        self.page.borrow().lay_on(out, w, x, y, self.ui.get_solid());
     }
 }
 
@@ -80,8 +117,10 @@ pub struct Film {
     pub frozen: Cell<Option<[f32; 4]>>,
     /// TaDock steps aside while the box is drawn.
     pub aside: Cell<bool>,
-    pin: RefCell<Option<(Layer, f32, f32)>>,
+    pub pin: RefCell<Option<Held>>,
     pub pulls_pin: Cell<bool>,
+    /// The list of the pin, and where it is.
+    pub list: RefCell<Option<(Layer, f32, f32)>>,
     out: RefCell<Option<Child>>,
 }
 
@@ -90,6 +129,7 @@ impl Film {
     pub fn new((w, h): (f32, f32), scale: f32, dark: bool, clipboard: &'static str) -> Film {
         let ui = TaDock::new().unwrap();
         let mine = newest_view();
+        ui.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
         ui.show().unwrap();
         let behind = stage::Behind::new().unwrap();
         let back = newest_view();
@@ -130,6 +170,7 @@ impl Film {
             aside: Cell::new(false),
             pin: RefCell::new(None),
             pulls_pin: Cell::new(false),
+            list: RefCell::new(None),
             out: RefCell::new(None),
         };
         film.mouse_is_at(w + 40.0, h + 40.0);
@@ -153,8 +194,7 @@ impl Film {
         let (old_x, old_y) = self.mouse.replace((x, y));
         self.front.set_mouse_x(x);
         self.front.set_mouse_y(y);
-        if let Some((_, left, top)) = self.pin.borrow_mut().as_mut().filter(|_| self.pulls_pin.get()) {
-            (*left, *top) = (*left + x - old_x, *top + y - old_y);
+        if self.pin.borrow().is_some() && self.move_pin((x - old_x, y - old_y)) {
             return;
         }
         if let Some(load) = &*self.load.borrow() {
@@ -180,6 +220,33 @@ impl Film {
             view.dispatch_event(WindowEvent::PointerExited);
         }
         self.on_cat.set(there);
+    }
+
+    /// The mouse moved. True if it holds the pin.
+    fn move_pin(&self, (by_x, by_y): (f32, f32)) -> bool {
+        let pin = self.pin.borrow();
+        let pin = pin.as_ref().expect("there is a pin");
+        let (x, y) = self.mouse.get();
+        if self.pulls_pin.get() {
+            let at = pin.at.get();
+            pin.at.set((at.0 + by_x, at.1 + by_y));
+            let on_panel = || (x - (self.w - self.ui.get_goal_w()) / 2.0, y - self.ui.get_goal_top());
+            pin.ui.set_mode(if self.desk.carry(on_panel) { PinMode::Held } else { PinMode::Open });
+            return true;
+        }
+        let ((left, top), page) = (pin.place(self), pin.page.borrow());
+        let (px, py) = ((x * self.scale) as isize - left, (y * self.scale) as isize - top);
+        let there = (0..page.w as isize).contains(&px)
+            && (0..page.h as isize).contains(&py)
+            && page.pixels[py as usize * page.w + px as usize].alpha > 0;
+        pin.ui.set_hot(there);
+        pin.view.dispatch_event(if there {
+            let position = LogicalPosition::new(px as f32 / self.scale, py as f32 / self.scale);
+            WindowEvent::PointerMoved { position }
+        } else {
+            WindowEvent::PointerExited
+        });
+        false
     }
 
     /// Something is dragged. The eyes follow it, and close to the cat the three places come up.
@@ -301,25 +368,131 @@ impl Film {
     }
 
     /// Pins a part of another picture right where it was, the way a snap is pinned.
-    pub fn pin(&self, other: &Film, [left, top, w, h]: [f32; 4]) {
+    pub fn pin(&self, other: &Film, [left, top, w, h]: [f32; 4], name: &str) {
         let [x, y, w, h] = [left, top, w, h].map(|n| (n * self.scale) as usize);
         let (all, line) = (other.picture(), (other.w * other.scale) as usize);
-        let pin = Pinned::new().unwrap();
+        let ui = Pinned::new().unwrap();
         let view = newest_view();
-        pin.show().unwrap();
-        pin.global::<Look>().set_dark(self.dark);
-        let mut part = SharedPixelBuffer::<Rgb8Pixel>::new(w as u32, h as u32);
+        ui.show().unwrap();
+        let look = ui.global::<Look>();
+        look.set_dark(self.dark);
+        look.set_cat(self.ui.global::<Look>().get_cat());
+        ui.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
+        ui.set_name(name.into());
+        let mut part = Pixels::new(w as u32, h as u32);
         for (i, pixel) in part.make_mut_slice().iter_mut().enumerate() {
             let from = 4 * ((y + i / w) * line + x + i % w);
             *pixel = Rgb8Pixel { r: all[from], g: all[from + 1], b: all[from + 2] };
         }
-        pin.set_picture(Image::from_rgb8(part));
-        pin.set_w(w as f32);
-        pin.set_h(h as f32);
         view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale });
-        let (w, h) = (pin.get_canvas_w().round() as usize, pin.get_canvas_h().round() as usize);
-        let from = pin.get_from() / self.scale;
-        self.pin.replace(Some((Layer::of(&view, w, h), left - from, top - from)));
+        view.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let (page, sheet) = (RefCell::default(), RefCell::new(Sheet::new(part)));
+        self.pin.replace(Some(Held { ui, view, page, sheet, at: Cell::new((left, top)) }));
+        self.change_pin(PinMode::Open);
+    }
+
+    /// The pin does something else now, or its picture is new.
+    pub fn change_pin(&self, mode: PinMode) {
+        let pin = self.pin.borrow();
+        let Held { ui, sheet, .. } = pin.as_ref().expect("there is a pin");
+        let sheet = sheet.borrow();
+        let (w, h) = if mode == PinMode::Crop { sheet.whole() } else { (sheet.crop().w, sheet.crop().h) };
+        ui.set_picture(sheet.picture(mode == PinMode::Crop, (w, h)));
+        ui.set_w(w as f32);
+        ui.set_h(h as f32);
+        let (glimpse, (w, h)) = sheet.glimpse(self.scale);
+        ui.set_glimpse(glimpse);
+        ui.set_glimpse_w(w as f32);
+        ui.set_glimpse_h(h as f32);
+        ui.set_can_undo(sheet.can_undo());
+        ui.set_gone(mode == PinMode::Small && ui.get_mode() != PinMode::Small);
+        ui.set_mode(mode);
+        ui.set_hot(false);
+    }
+
+    /// Puts it somewhere else. This is the top left corner of its picture.
+    pub fn put_pin(&self, x: f32, y: f32) {
+        self.pin.borrow().as_ref().expect("there is a pin").at.set((x, y));
+    }
+
+    /// Only this part of the snap is in the box now, in pixels of the snap at 100%.
+    pub fn crop_pin(&self, [x, y, w, h]: [f32; 4]) {
+        let pin = self.pin.borrow();
+        let Held { ui, sheet, .. } = pin.as_ref().expect("there is a pin");
+        let [x, y, w, h] = [x, y, w, h].map(|n| (n * self.scale).round());
+        sheet.borrow_mut().set_crop(Crop { x: x as i32, y: y as i32, w: w as i32, h: h as i32 });
+        ui.set_crop_x(x);
+        ui.set_crop_y(y);
+        ui.set_crop_w(w);
+        ui.set_crop_h(h);
+    }
+
+    /// The middle of one of its buttons: crop, draw, make small, unpin. 4 is Done.
+    pub fn on_pin(&self, button: usize) -> (f32, f32) {
+        let pin = self.pin.borrow();
+        let Held { ui, at, .. } = pin.as_ref().expect("there is a pin");
+        let ((x, y), (w, h)) = (at.get(), (ui.get_w() / self.scale, ui.get_h() / self.scale));
+        let end = x + w - if button < 4 { 14.0 + 98.0 - 28.0 * button as f32 } else { 28.0 };
+        (end, y + h + 18.0)
+    }
+
+    /// Draws a circle on the pin with the mouse. All of it counts in the picture's own pixels at 100%.
+    pub fn circle(&self, (x, y): (f32, f32), (wide, high): (f32, f32), ms: u64) {
+        let (left, top) = self.pin.borrow().as_ref().expect("there is a pin").at.get();
+        let steps = (ms / STEP) as i32;
+        let spot = |i: i32| {
+            // A little more than once around, and not perfectly round, like by hand.
+            let turn = -1.9 - i as f32 / steps as f32 * 6.7;
+            let far = 1.0 + 0.07 * i as f32 / steps as f32;
+            (x + turn.cos() * wide * far, y + turn.sin() * high * far)
+        };
+        self.go((left + spot(0).0, top + spot(0).1), 480);
+        self.front.set_down(true);
+        for i in 0..=steps {
+            let (x, y) = spot(i);
+            {
+                let pin = self.pin.borrow();
+                let sheet = &mut pin.as_ref().expect("there is a pin").sheet.borrow_mut();
+                let at = (x * self.scale, y * self.scale);
+                if i == 0 {
+                    sheet.pen_down(Pen::Red, Pen::Red.wide() * self.scale, at);
+                } else {
+                    sheet.pen_to(at);
+                }
+            }
+            self.change_pin(PinMode::Draw);
+            self.mouse_is_at(left + x, top + y);
+            self.roll(STEP);
+        }
+        self.pin.borrow().as_ref().expect("there is a pin").sheet.borrow_mut().pen_up();
+        self.front.set_down(false);
+        self.change_pin(PinMode::Draw);
+    }
+
+    /// Lets go of the pin over the cat, so it goes on the shelf.
+    pub fn feed_pin(&self) {
+        self.pulls_pin.set(false);
+        self.front.set_down(false);
+        let pin = self.pin.take().expect("there is a pin");
+        assert!(self.desk.carried(true));
+        let (name, details) = (pin.ui.get_name().into(), "pin 1 1 0 0 1 1 0 0 1\nwhole ".into());
+        let fed = Fed { id: None, name, words: String::new(), path: "Pin.png".into(), details };
+        assert_eq!(self.desk.feed(Some(&fed)), Some(true));
+    }
+
+    /// The list for a right-click on the pin, with the mouse on the first line. It's drawn on top of it.
+    pub fn list_at(&self, x: f32, y: f32, names: &[&str], line: i32) -> (Layer, f32, f32) {
+        let list = PinList::new().unwrap();
+        let view = newest_view();
+        list.show().unwrap();
+        list.global::<Look>().set_dark(self.dark);
+        list.set_names(ModelRc::new(VecModel::from_iter(names.iter().map(|name| (*name).into()))));
+        list.set_line(line);
+        view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale });
+        let size = [list.get_canvas_w(), list.get_canvas_h()].map(|side| (side * self.scale) as usize);
+        view.set_size(PhysicalSize::new(size[0] as u32, size[1] as u32));
+        view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(70.0, 34.0) });
+        (Layer::of(&view, size[0], size[1]), x - list.get_rim(), y - list.get_rim())
     }
 
     // The camera
@@ -349,8 +522,16 @@ impl Film {
             let back = self.layers[0].1.borrow();
             back.pixels.iter().map(|p| [p.red as u32, p.green as u32, p.blue as u32]).collect()
         };
-        if let Some((page, x, y)) = &*self.pin.borrow() {
-            page.lay_on(&mut out, w, (x * self.scale) as isize, (y * self.scale) as isize);
+        if let Some(pin) = &*self.pin.borrow() {
+            let size = [pin.ui.get_canvas_w(), pin.ui.get_canvas_h()].map(|side| side.round() as usize);
+            pin.page.borrow_mut().draw(&pin.view, size);
+            pin.ui.set_gone(false);
+            if pin.ui.get_mode() != PinMode::Held {
+                pin.lay_on(self, &mut out, w);
+            }
+        }
+        if let Some((page, x, y)) = &*self.list.borrow() {
+            page.lay_on(&mut out, w, (x * self.scale) as isize, (y * self.scale) as isize, 1.0);
         }
         if let Some([x0, y0, x1, y1]) = self.frozen.get() {
             let [x0, x1] = [x0.min(x1), x0.max(x1)].map(|x| (x * self.scale) as usize);
@@ -367,9 +548,13 @@ impl Film {
         }
         if !self.aside.get() {
             let mine = self.layers[1].1.borrow();
-            mine.lay_on(&mut out, w, (w as isize - mine.w as isize) / 2, 0);
+            mine.lay_on(&mut out, w, (w as isize - mine.w as isize) / 2, 0, 1.0);
         }
-        self.layers[2].1.borrow().lay_on(&mut out, w, 0, 0);
+        // In the hand it's above TaDock.
+        if let Some(pin) = self.pin.borrow().as_ref().filter(|pin| pin.ui.get_mode() == PinMode::Held) {
+            pin.lay_on(self, &mut out, w);
+        }
+        self.layers[2].1.borrow().lay_on(&mut out, w, 0, 0, 1.0);
         let round = 14.0 * self.scale;
         let mut bytes = Vec::with_capacity(w * h * 4);
         for (i, [r, g, b]) in out.into_iter().enumerate() {
@@ -406,7 +591,16 @@ impl Film {
         finish(self.out.take().unwrap());
     }
 
+    /// A small pin slides in, and comes out under the mouse. This waits until it's there.
+    pub fn settle(&self) {
+        for _ in 0..if self.pin.borrow().is_some() { 3 } else { 0 } {
+            self.picture();
+            pass(700);
+        }
+    }
+
     pub fn still(&self, name: &str) {
+        self.settle();
         pass(700);
         let (w, h) = ((self.w * self.scale) as usize, (self.h * self.scale) as usize);
         let mut out = ffmpeg(name, "png", self.dark, (w, h), &["-frames:v", "1"]);

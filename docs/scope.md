@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 26, 2026
-Status: `v0.1.0` is out since Dec 25, with all 9 features (D4 to D9). Now: what Pau asked for after that, see "After v0.1.0". Only the pinned snaps are left.
+Status: `v0.1.0` is out since Dec 25, with all 9 features (D4 to D9). Everything Pau asked for after that is built, see "After v0.1.0". Next is the release `v0.1.2`.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -248,7 +248,8 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Due while someone is busy in TaDock:** the sound plays, and a small banner comes up below the open panel, with Snooze (ten minutes) and Done. Typing goes on. If nobody answers, the large card comes up when the panel is closed (changed on Dec 26: before, nothing showed until then, so a user saw it too late). It's the same for what was missed while a panel was left open.
 - **Heads-up:** the pill comes out for a few seconds before something is due. 10 minutes at first, or 5, 30, or never.
 - **Ringing again:** off at first. A reminder that nobody ticked, snoozed or changed can ring again every 5 or 15 minutes, for an hour at most.
-- **Sound:** the one Windows uses for reminders, or TaDock's own chime, bell and meow, or a file of the user's own, or none. All with their own volume. TaDock's own are made by its code (`core/src/sound.rs`), so nobody else has rights to them. A user's file (WAV, MP3, M4A, WMA, FLAC and what else Windows can play) is turned into a WAV once, 15 seconds at most, so it still plays when the first file is gone.
+- **Sound:** the one Windows uses for reminders, or TaDock's own chime, bell and meow, or a file of the user's own, or none. All with their own volume. The chime and the bell are made by its code (`core/src/sound.rs`). The meow is a stock sound that Pau picked on Dec 26, and `core/sounds/README.md` says where it's from and what its licence allows.
+- **A sound of the user's own** (WAV, MP3, M4A, WMA, FLAC and what else Windows can play): the user picks the part that plays, from 0.3 to 15 seconds (asked by Pau, Dec 26). It starts with the first 5. Only that part is saved as a WAV, so it still plays when the first file is gone. To pick another part, the file has to be where it was. If it isn't, TaDock says so, and the part from before stays.
 - **Nobody touches the card for a minute:** the card closes, but the cat keeps its eyes open until the reminder is ticked, snoozed or changed. Pointing at the cat says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
@@ -283,8 +284,18 @@ As built in D6:
 - A very large snap starts smaller, at three quarters of the screen at most.
 - **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
 - It stays on top until Unpin, also over full screen videos and games, and while TaDock is hidden for an hour. (Proposed)
-- Pins aren't saved. They're gone when TaDock quits or the laptop restarts. The shelf (D9) is for keeping a picture. (Proposed)
+- A pin on the screen isn't saved. It's gone when TaDock quits or the laptop restarts. The shelf is for keeping it. (Proposed)
 - "Hide from screen sharing" covers pins too (built Dec 26).
+
+As built for pins on Dec 26 (asked by Pau):
+- **A name:** at first the one on the card of the snap. A click on it changes it, up to 80 letters. Without anything in it, the old name stays.
+- **Crop:** the whole snap comes back with a box on it. Its sides, its corners and all of it can be pulled, and it never gets outside of the picture or too small to hold. What's cut off isn't lost, so it can be changed again.
+- **Draw:** red, black, white, and a yellow marker. The arrow or Ctrl + Z takes back one line at a time. A line that goes over the edge of the picture just ends there.
+- **Small:** with the arrow, or by pulling the pin against the left or the right side of the screen. It keeps clear of the other small ones. A click opens it where it was, and pulling it off the side opens it under the mouse. If a monitor is unplugged, it goes to the one that is left.
+- **Right-click:** Copy picture (as it looks, with the drawing), Copy text, Crop, Draw, Rename, Make it small, Keep on the shelf, Unpin.
+- **On the shelf:** drop a pin on the cat, or pick Keep on the shelf. Its row says Pin, and a click brings it back the way it was. Undo puts it back on the screen. A pin that is on the screen and on the shelf at the same time is only updated, never listed twice.
+- **What is saved for that:** the picture as it looks, and next to it the whole snap, if it was cropped or drawn on. Copying, or pulling it off the shelf, only ever gives the first one, so nobody gets to see what was cut off by accident. Removing it from the shelf puts both files in the Recycle Bin.
+- **The keyboard:** a pin only takes it for a name, a crop, a drawing or its list, and gives it back to the app from before.
 
 ## How many snippets and shelf items (as designed in look F)
 - **No limit on either.** Both lists show about five rows, then scroll, and both can be searched.
@@ -360,9 +371,11 @@ As built in D7:
 |---|---|
 | Your cat | Black |
 | Name of the cat | Empty |
+| Small pins | Cat; or Paw |
 | Start with Windows | On |
 | Notifications: sound | The one Windows uses; or Chime, Bell, Meow, a file, or Off |
 | Notifications: volume | 100%, which is as loud as Windows plays it |
+| Notifications: part of an own sound | The first 5 seconds |
 | Notifications: heads-up before | 10 min; or 5, 30, or Off |
 | Notifications: ring again until it's done | Never; or every 5 or 15 min |
 | Hide from screen sharing | Off, because it also hides TaDock from screenshots |
@@ -374,8 +387,8 @@ As built in D7:
 | Picking a case also copies it | Off |
 | Finished reminders | Clear, with Undo |
 
-- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
-- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in seven topics: the basics, Reminders, Snap, Convert, Snippets, Case and Shelf. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
+- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name, Small pins), General (Start with Windows, Look, Hide from screen sharing), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
+- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in nine topics: the basics, Reminders, Snap, Pins, Convert, Snippets, Case, Shelf, and Make it yours. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
 - **Hide from screen sharing** (built Dec 26) leaves TaDock and its pins out of everything that shares or records the screen, and only the user sees them. That includes screenshots, so it's off at first. It needs Windows 10 version 2004 or newer. An older one would show a black box instead, so there the switch stays off and says why.
@@ -385,9 +398,10 @@ In this order, one patch each:
 1. **Own shortcuts, and a snap that can be taken again or removed.** Built (`d13.patch`)
 2. **Notifications:** a reminder that comes due while someone is busy in TaDock shows right there instead of waiting unseen. Choose the sound (TaDock's own, Windows' own, or a file), how loud it is, the heads-up before, and if it rings again. Built (`d14.patch`)
 3. **Where files are saved:** the user picks the folder for converted files and for Save as TXT. Built (`d15.patch`)
-4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat icon at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again. Pictures: board G on the design boards. They wait for Pau's choice
+4. **Pinned snaps:** crop, draw on it, give it a name, and make it small: a cat or a paw at the side of the screen that is half see-through, peeks out under the mouse and opens with a click. Or drop it on the cat, which keeps it on the shelf and can pin it again. Pau picked both looks from board G on the design boards, so it's a setting. Built (`d17.patch`)
 5. **Dragging files out of the shelf.** Built (`d16.patch`)
 6. **Hide TaDock while the screen is shared.** Built (`d16.patch`)
+7. **The part of an own sound that plays, and a real meow.** Built (`d17.patch`)
 
 ## Before the repo goes public
 - Choose a licence for TaDock.

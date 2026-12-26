@@ -59,6 +59,10 @@ reminder is ready, like in the picture at the top of this page.
 | **Copy text** | Copies all the text in the box |
 | **Pin** | Leaves the picture on top of your other windows |
 | **Keep** | Puts the picture on your shelf, together with its text |
+| The arrow | Starts over, if the box was wrong |
+| The x | Drops the snap |
+
+### Pins
 
 <p align="center">
   <picture>
@@ -67,8 +71,40 @@ reminder is ready, like in the picture at the top of this page.
   </picture>
 </p>
 
-A pinned picture goes wherever you drag it. Pull a side or a corner to resize
-it, and press **Unpin** to take it off.
+Press **Pin** after a snap, and the picture stays above your other windows. Drag
+it anywhere. Pull a side or a corner to resize it, and click its name to change
+it.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pins-dark.webp">
+    <img src="docs/pictures/pins-light.webp" width="720" alt="The time in a pinned chat gets a red circle. An arrow makes the pin small: a cat at the side of the screen. A click opens it again, and then it is dragged onto the cat at the top and goes on the shelf.">
+  </picture>
+</p>
+
+Point at a pin for its four buttons:
+
+| Button | What it does |
+|---|---|
+| Crop | Shows the whole snap, with a box. Pull its sides to choose what stays. The rest isn't lost, so you can change it later |
+| Pencil | Draws in red, black or white, or marks words in yellow |
+| Arrow | Makes the pin small, at the side of your screen |
+| x | Takes it off. **Undo** brings it back |
+
+| Crop it | Right-click it for more |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/crop-dark.png"><img src="docs/pictures/crop-light.png" width="400" alt="A pin with a box around the first message. The rest of the snap is dimmed, with Show all and Done below"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/menu-dark.png"><img src="docs/pictures/menu-light.png" width="400" alt="The list of a pin: Copy picture, Copy text, Crop, Draw, Rename, Make it small, Keep on the shelf and Unpin"></picture> |
+
+A small pin is half see-through, so it isn't in your way. Point at it to see
+what it is, and click it to open it. It's a cat, or a paw that holds the
+picture: you choose that at **Small pins** in the settings.
+
+| Small, as a cat | Small, as a paw |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/small-cat-dark.png"><img src="docs/pictures/small-cat-light.png" width="400" alt="A cat looks out from the right side of the screen, next to the name of the pin"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/small-paw-dark.png"><img src="docs/pictures/small-paw-light.png" width="400" alt="A paw holds a small picture of the pin at the right side of the screen, with its name below"></picture> |
+
+Done with it for now? Drag it onto the cat, and it goes on your shelf. Click it
+there, and it's back the way it was, with everything you drew on it.
 
 ### Reminders
 
@@ -105,13 +141,13 @@ A reminder never disappears by itself. If you miss one, it waits for you. If
 you're busy in TaDock when one is due, it shows right below, so you can go on
 typing.
 
-Under **Settings** > **Notifications** you pick the sound, or a sound file of
-your own, and how loud it is. You can also get a heads-up 5, 10 or 30 minutes
-before, and let a reminder ring again until it's done.
+| How it tells you | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/sounds-dark.png"><img src="docs/pictures/sounds-light.png" width="400" alt="The Notifications page: six sounds, the volume, a sound file with the part of it that plays, a heads-up before, and ringing again until it is done"></picture> | Pick a sound and how loud it is, under **Settings** > **Notifications**.<br><br>It can be a sound file of your own.<br>Pull the green part to choose what plays, up to 15 seconds.<br><br>You can get a heads-up before, too,<br>and let a reminder ring again until it's done. |
 
 | What you finished | |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each and a button to copy the week"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text, ready for a report.<br><br>Point at one to put it back, do it again, or remove it. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each and a button to copy the week"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text,<br>ready for a report.<br><br>Point at one to put it back, do it again, or remove it. |
 
 ### Convert
 
@@ -190,7 +226,7 @@ A place for files, links, text and pictures you'll need later. Pull something
 up to the cat and let go on **Keep**. Click it on the shelf to copy it again,
 then paste it into a folder, an email or a chat. Or pull it out: press on it,
 keep holding the mouse button, and let go in the other app. TaDock steps aside
-while you do that.
+while you do that. A click on a [pin](#pins) puts it back on your screen.
 
 | Point at one for more | Open a text, or the text in a snap |
 |---|---|
@@ -256,6 +292,7 @@ everything is done, TaDock says "Nothing left to do, Mochi".
 | `↑` `↓` | Move through a list |
 | `Enter` | Add a reminder, or copy the row that is lit |
 | `Ctrl + Enter` | Save a snippet, or copy in Case |
+| `Ctrl + Z` | Take back the last line you drew on a pin |
 | `Esc` | Go back, or close |
 
 Does another app already use one of the first two? Click it under **Settings** >
@@ -268,7 +305,10 @@ for an hour, open the settings, or quit.
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name, General, Reminders, Files and text, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with seven topics"></picture><br><br>The guide is the first row in the settings. It has short pages with moving pictures, and **Try it** opens the real thing. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name and small pins, General, Reminders, Files and text, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with nine topics"></picture> |
+
+The guide is the first row in the settings. It has short pages with moving
+pictures, and **Try it** opens the real thing.
 
 ## Install
 
@@ -297,7 +337,7 @@ folder, too, if you don't need it anymore.
 |---|---|
 | Memory while the cat sleeps | about 4 MB |
 | Processor while the cat sleeps | 0% |
-| The app | one file, about 11 MB |
+| The app | one file, about 12 MB |
 
 The memory and the processor were measured on a Windows 11 laptop in December
 2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
@@ -314,8 +354,8 @@ Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 |---|---|
 | `tadock.db` | Reminders, what you finished, snippets, the shelf, and your settings and cat |
 | `tadock-backup.db` | A copy of it, made once a day |
-| `shelf` | Snaps and web pictures you put on the shelf |
-| `sound.wav` | The sound file you picked for reminders, if you did |
+| `shelf` | Snaps, pins and web pictures you put on the shelf. For a cropped pin, the whole snap is there, too, in a second file |
+| `sound.wav` | The part of your own sound that plays, if you picked one |
 | `hidden.txt` | When TaDock hid behind a full screen app, to find mistakes |
 | `converting.txt` | Why a file couldn't be converted, without its name |
 
@@ -361,6 +401,9 @@ in [docs/scope.md](docs/scope.md).
   Microsoft's [windows-rs](https://github.com/microsoft/windows-rs).
 * Everyone else whose work is inside, with their licences, is in
   [docs/libraries.md](docs/libraries.md).
+* The meow is
+  ["Cat Meow"](https://pixabay.com/sound-effects/search/meow/) by DRAGON-STUDIO,
+  from Pixabay.
 * The font is [Geist](https://vercel.com/font), under the SIL Open Font License
   in [app/fonts](app/fonts).
 * [Isola](https://github.com/Scriptily/isola-notch) and
