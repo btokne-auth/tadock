@@ -693,6 +693,7 @@ impl Converter {
             return true;
         }
         let zones = Dropped::get(&ui);
+        zones.set_pin(*load == Load::Pin);
         zones.set_text(matches!(load, Load::Text(_)));
         zones.set_can_convert(can_convert(load));
         zones.set_zone(-1);
@@ -708,6 +709,13 @@ impl Converter {
             return Convert::get(&ui).get_over().then_some(Zone::Convert);
         }
         let zones = Dropped::get(&ui);
+        if zones.get_pin() {
+            // There's only one place for it. This card is small, and on a wide panel the cat was further to the
+            // left, so the space around it counts too.
+            let inside = (-64.0..364.0).contains(&x) && (-60.0..92.0).contains(&y);
+            zones.set_zone(if inside { 0 } else { -1 });
+            return inside.then_some(Zone::Keep);
+        }
         // The whole card counts, so nobody has to aim well. Outside of it, nothing happens.
         let inside = (0.0..384.0).contains(&x) && (-60.0..140.0).contains(&y);
         let at = if inside { (x / 128.0) as i32 } else { -1 };
@@ -720,6 +728,25 @@ impl Converter {
         };
         zones.set_zone(if zone.is_some() { at } else { -1 });
         zone
+    }
+
+    /// A pin is dragged, and `at` says where the mouse is, counted the same way. True if the cat takes it.
+    pub fn carry(&self, at: impl Fn() -> (f32, f32)) -> bool {
+        let ui = self.ui();
+        let on_card = || self.move_over(at().0, at().1).is_some();
+        if self.before.get().is_some() {
+            let on = on_card();
+            if !on {
+                self.left();
+            }
+            return on;
+        }
+        // The card comes when it's close to the cat. That isn't always in the same place.
+        let ((x, y), small) = (at(), ui.get_small());
+        let (from, to) = if small { (ui.get_goal_w() / 2.0 - 72.0, 144.0) } else { (4.0, 100.0) };
+        let near = (from..from + to).contains(&x) && (-60.0..if small { 32.0 } else { 8.0 }).contains(&y);
+        // The panel has another size now, so this asks where the mouse is again.
+        near && self.over(&Load::Pin) && on_card()
     }
 
     /// It went away again.

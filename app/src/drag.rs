@@ -138,7 +138,7 @@ pub fn pull(load: &Load) -> bool {
             vec![(number("UniformResourceLocatorW") as u16, letters(address)), text(address)]
         }
         Load::Text(words) => vec![text(words)],
-        Load::Picture { .. } => return false,
+        Load::Picture { .. } | Load::Pin => return false,
     };
     let (parcel, hand): (IDataObject, IDropSource) = (Parcel(parcel).into(), Hand.into());
     let mut effect = DROPEFFECT_NONE;

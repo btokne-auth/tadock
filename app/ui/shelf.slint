@@ -1,6 +1,6 @@
 // The shelf: files, links, text and screenshots to copy again later.
 import { Look } from "look.slint";
-import { Box, Button, Drawings, FileName, Finder, Icon, IconButton, Line, Note, Small, Typing } from "parts.slint";
+import { Box, Button, Drawings, FileName, Finder, Grip, Icon, IconButton, Line, Note, Small, Typing } from "parts.slint";
 import { Kept, Shelf, Shelved, Snippets } from "data.slint";
 
 component ShelfRow inherits Rectangle {
@@ -8,26 +8,25 @@ component ShelfRow inherits Rectangle {
     property <bool> hot: item.picked && !item.gone;
     property <bool> busy: item.quiet || item.renaming;
     property <length> right: self.width - (item.button == "" ? 4px : 62px); // where the green button starts
-    property <length> tools-x: right - 139px - (item.words ? 71px : 0px);
+    property <bool> pin: item.what == Kept.pin;
+    property <length> tools-x: right - (pin ? 168px : item.words ? 210px : 139px);
     callback done(); // the new name was typed
+    // Out of the panel, to another app. It doesn't matter which part of the row the mouse holds.
+    function pull() { if (!item.gone && !item.renaming) { Shelf.pull(item.id); } }
     height: 40px;
     Rectangle {
         border-radius: 10px;
         background: item.fresh ? Look.chip : hot ? Look.button : transparent;
         animate background { duration: item.fresh ? 0ms : Look.quick; }
     }
-    // A click copies it. Pulled out of the panel, it goes to another app.
-    area := TouchArea {
-        property <bool> pulled;
-        property <length> far: max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y));
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { self.pulled = false; } }
-        moved => {
-            if (self.pressed && !self.pulled && self.far > 6px && !item.gone && !item.renaming) {
-                self.pulled = true;
-                Shelf.pull(item.id);
+    // A click copies it, or puts a pin back on the screen.
+    Grip {
+        pulled => { root.pull(); }
+        clicked => {
+            if (!self.taken && !item.gone && !item.renaming) {
+                if (pin) { Shelf.pin(item.id); } else { Shelf.copy(item.id); }
             }
         }
-        clicked => { if (!self.pulled && !item.gone && !item.renaming) { Shelf.copy(item.id); } }
     }
     if !item.renaming: FileName {
         x: 38px; width: (hot && !busy ? tools-x : line.x) - 46px;
@@ -39,7 +38,7 @@ component ShelfRow inherits Rectangle {
         x: 12px; y: 11px; size: 18px;
         tint: Look.muted;
         commands: item.what == Kept.file ? Drawings.file : item.what == Kept.folder ? Drawings.folder
-            : item.what == Kept.picture ? Drawings.picture : item.what == Kept.link ? Drawings.link : Drawings.note;
+            : item.what == Kept.picture ? Drawings.picture : pin ? Drawings.pin : item.what == Kept.link ? Drawings.link : Drawings.note;
     }
     if item.renaming: Box {
         x: 12px; y: 3px; width: parent.width - 170px; height: 34px;
@@ -70,10 +69,17 @@ component ShelfRow inherits Rectangle {
         vertical-alignment: center;
     }
     if hot && !busy: Rectangle {
-        IconButton { x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; clicked => { Shelf.start-rename(item.id); } }
-        if item.words: Small { x: open.x - self.width; text: "Copy text"; clicked => { Shelf.copy-words(item.id); } }
-        open := Small { x: remove.x - self.width; visible: item.opens; text: "Open"; clicked => { Shelf.open(item.id); } }
-        remove := Small { x: right - self.width; text: "Remove"; clicked => { Shelf.remove(item.id); } }
+        IconButton { x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.start-rename(item.id); } }
+        if item.words: Small { x: open.x - self.width; text: "Copy text"; pulled => { root.pull(); } clicked => { Shelf.copy-words(item.id); } }
+        if pin && item.opens: Small { x: open.x - self.width; text: "Pin"; pulled => { root.pull(); } clicked => { Shelf.pin(item.id); } }
+        open := Small {
+            x: remove.x - self.width;
+            visible: item.opens;
+            text: pin ? "Copy" : "Open";
+            pulled => { root.pull(); }
+            clicked => { if (pin) { Shelf.copy(item.id); } else { Shelf.open(item.id); } }
+        }
+        remove := Small { x: right - self.width; text: "Remove"; pulled => { root.pull(); } clicked => { Shelf.remove(item.id); } }
     }
     Rectangle { x: parent.width - 62px; y: 5px; width: 58px; height: 30px; border-radius: 8px; background: item.kept ? Look.chip : transparent; }
     if item.button != "": Button {
@@ -82,6 +88,7 @@ component ShelfRow inherits Rectangle {
         pad: 6px;
         link: true;
         text: item.button;
+        pulled => { root.pull(); }
         clicked => { Shelf.keep(item.id); }
     }
 }

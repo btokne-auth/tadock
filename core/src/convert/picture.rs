@@ -1,7 +1,7 @@
 //! Pictures: writing a PNG, putting a picture in a PDF, and turning a photo the right way up.
 
 use super::colours::Few;
-use super::pack::{pack, sum};
+use super::pack::{pack, sum, unpack};
 use super::pdf_out::{File, wide};
 use super::{Paper, gif};
 use crate::resize::resize;
@@ -46,6 +46,71 @@ impl Picture {
         }
         part(b"IEND", &[]);
         out
+    }
+
+    /// Reads a PNG that TaDock wrote, or that a simple app saved again: 8 bits for every number, and all rows
+    /// in order. None for anything else, or if a part of it is missing.
+    pub fn from_png(png: &[u8]) -> Option<Picture> {
+        let mut rest = png.strip_prefix(b"\x89PNG\r\n\x1A\n")?;
+        let (mut head, mut colours, mut solid, mut packed) = (&[][..], &[][..], &[][..], Vec::new());
+        while let Some((long, after)) = rest.split_first_chunk::<4>() {
+            let long = u32::from_be_bytes(*long) as usize;
+            let (name, bytes) = after.get(..long.checked_add(4)?)?.split_at(4);
+            match name {
+                b"IHDR" => head = bytes,
+                b"PLTE" => colours = bytes,
+                b"tRNS" => solid = bytes,
+                b"IDAT" => packed.extend_from_slice(bytes),
+                b"IEND" => break,
+                _ => {}
+            }
+            rest = after.get(long + 8..)?;
+        }
+        let number = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?) as usize);
+        let (w, h) = (number(0)?, number(4)?);
+        let each = match head.get(8..13)? {
+            [8, 2, 0, 0, 0] => 3,
+            [8, 3, 0, 0, 0] => 1,
+            [8, 6, 0, 0, 0] => 4,
+            _ => return None,
+        };
+        // Larger than any screen can be.
+        if w == 0 || h == 0 || w > 1 << 15 || h > 1 << 15 {
+            return None;
+        }
+        let wide = w * each;
+        let rows = unpack(packed.get(2..)?);
+        if rows.len() < (wide + 1) * h {
+            return None;
+        }
+        let (mut above, mut pixels) = (vec![0u8; wide], Vec::with_capacity(w * h * 4));
+        for row in rows.chunks_exact(wide + 1).take(h) {
+            let mut new = row[1..].to_vec();
+            for i in 0..wide {
+                let (left, corner) = if i >= each { (new[i - each], above[i - each]) } else { (0, 0) };
+                new[i] = new[i].wrapping_add(match row[0] {
+                    0 => 0,
+                    1 => left,
+                    2 => above[i],
+                    3 => ((left as u16 + above[i] as u16) / 2) as u8,
+                    4 => nearest(left, above[i], corner),
+                    _ => return None,
+                });
+            }
+            for pixel in new.chunks_exact(each) {
+                pixels.extend(match *pixel {
+                    [r, g, b] => [r, g, b, 255],
+                    [r, g, b, a] => [r, g, b, a],
+                    _ => {
+                        let at = pixel[0] as usize;
+                        let colour = colours.get(at * 3..at * 3 + 3)?;
+                        [colour[0], colour[1], colour[2], solid.get(at).copied().unwrap_or(255)]
+                    }
+                });
+            }
+            above = new;
+        }
+        Some(Picture { w, h, pixels })
     }
 
     /// Every colour once, and the number of its colour for every pixel. None if there are more than 256.
@@ -409,7 +474,6 @@ impl File {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pack::unpack;
     use super::*;
 
     /// Red and a half see-through blue, and more than 256 colours if `many`.
@@ -422,51 +486,6 @@ mod tests {
             _ => [9, 9, 9, 0],
         };
         Picture { w, h, pixels: (0..w * h).flat_map(pixel).collect() }
-    }
-
-    /// Reads a PNG back, but only the kinds that `to_png` writes.
-    fn open(png: &[u8]) -> Picture {
-        let (mut parts, mut at) = (HashMap::new(), 8);
-        while at < png.len() {
-            let long = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
-            let whole = &png[at + 4..at + 8 + long];
-            assert_eq!(png[at + 8 + long..at + 12 + long], sum(whole).to_be_bytes());
-            parts.insert(&whole[..4], &whole[4..]);
-            at += 12 + long;
-        }
-        let head = parts[&b"IHDR"[..]];
-        let number = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap()) as usize;
-        let (w, h, each) = (number(0), number(4), [0, 0, 3, 1, 0, 0, 4][head[9] as usize]);
-        let rows = unpack(&parts[&b"IDAT"[..]][2..]);
-        let (mut above, mut pixels) = (vec![0u8; w * each], Vec::new());
-        for row in rows.chunks_exact(w * each + 1) {
-            let mut new = row[1..].to_vec();
-            for i in 0..new.len() {
-                let (left, corner) = if i >= each { (new[i - each], above[i - each]) } else { (0, 0) };
-                let guess = match row[0] {
-                    0 => 0,
-                    1 => left,
-                    2 => above[i],
-                    3 => ((left as u16 + above[i] as u16) / 2) as u8,
-                    _ => nearest(left, above[i], corner),
-                };
-                new[i] = new[i].wrapping_add(guess);
-            }
-            for pixel in new.chunks_exact(each) {
-                pixels.extend(match each {
-                    1 => {
-                        let at = pixel[0] as usize;
-                        let colour = &parts[&b"PLTE"[..]][at * 3..at * 3 + 3];
-                        let solid = parts.get(&b"tRNS"[..]).map_or(255, |list| list[at]);
-                        [colour[0], colour[1], colour[2], solid]
-                    }
-                    3 => [pixel[0], pixel[1], pixel[2], 255],
-                    _ => pixel.try_into().unwrap(),
-                });
-            }
-            above = new;
-        }
-        Picture { w, h, pixels }
     }
 
     #[test]
@@ -500,10 +519,28 @@ mod tests {
     #[test]
     fn nothing_gets_lost_in_a_png() {
         for picture in [sample(false), sample(true), sample(true).solid(), sample(false).solid()] {
-            let back = open(&picture.to_png());
+            let png = picture.to_png();
+            let back = Picture::from_png(&png).unwrap();
             assert_eq!((back.w, back.h), (picture.w, picture.h));
             let first = back.pixels.iter().zip(&picture.pixels).position(|(a, b)| a != b);
             assert_eq!((first, back.pixels.len()), (None, picture.pixels.len()));
+            // Every part of it is there, and nothing is damaged.
+            let mut at = 8;
+            while at < png.len() {
+                let end = at + 8 + u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+                assert_eq!(png[end..end + 4], sum(&png[at + 4..end]).to_be_bytes());
+                at = end + 4;
+            }
+            assert_eq!(at, png.len());
+            // One that was cut off, or isn't a PNG at all.
+            for end in (0..png.len() - 16).step_by(7) {
+                assert_eq!(Picture::from_png(&png[..end]), None);
+            }
+            for at in 8..png.len().min(400) {
+                let mut other = png.clone();
+                other[at] ^= 0x55;
+                Picture::from_png(&other);
+            }
         }
         // See-through becomes white.
         assert_eq!(sample(false).solid().pixels[4..12], [127, 127, 255, 255, 255, 255, 255, 255]);

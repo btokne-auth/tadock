@@ -111,20 +111,27 @@ fn main() {
     // replaces the one that a user picked.
     let copy = work.join(r"TaDock\sound.wav");
     for file in SOUNDS {
-        let _ = fs::remove_file(&copy);
+        // All of it, or the part from here to there. In thousandths of a second, like TaDock says it.
+        let hear = |part: &[&str]| {
+            let _ = fs::remove_file(&copy);
+            let mut command = Command::new(&app);
+            let out =
+                command.args(["--choose", "sound", file]).args(part).env("LOCALAPPDATA", &work).output();
+            let plays = out.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().count() == 2);
+            let wav = fs::read(&copy).ok().filter(|wav| plays && wav.len() > 44)?;
+            let four = |at: usize| u32::from_le_bytes(wav[at..at + 4].try_into().unwrap()) as f32;
+            let data = wav[44..].as_chunks::<2>().0;
+            let loudest = data.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap_or(0);
+            Some(((wav.len() - 44) as f32 / four(28), four(24), loudest))
+        };
         let start = Instant::now();
-        let mut command = Command::new(&app);
-        let out = command.args(["--choose", "sound", file]).env("LOCALAPPDATA", &work).output();
+        let all = hear(&[]);
         let took = start.elapsed().as_millis();
-        let plays = out.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).lines().count() == 2);
-        let more = match fs::read(&copy) {
-            Ok(wav) if plays && wav.len() > 44 => {
-                let four = |at: usize| u32::from_le_bytes(wav[at..at + 4].try_into().unwrap()) as f32;
-                let data = wav[44..].as_chunks::<2>().0;
-                let loudest = data.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap_or(0);
-                let long = (wav.len() - 44) as f32 / four(28);
-                format!("{long:.2} s, {} Hz, {} at its loudest", four(24), loudest)
+        let more = match (all, hear(&["200", "700"])) {
+            (Some((long, rate, loudest)), Some((part, ..))) => {
+                format!("{long:.2} s, {rate} Hz, {loudest} at its loudest. Half a second of it: {part:.2} s")
             }
+            (Some(_), None) => "it plays, but no part of it can be picked".into(),
             _ => "can't be played".into(),
         };
         report(&format!("{file} as a sound ({took} ms): {more}"));

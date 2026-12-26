@@ -4,6 +4,7 @@
 
 use crate::convert::{name, parts};
 use crate::drawer::{COPIED, FRESH, close};
+use crate::pinned::Fed;
 use crate::reminders::{Computer, Wish, on};
 use crate::rows::{Part, ROWS, show};
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::Kind;
+use tadock_core::pinned::Details;
 use tadock_core::store::{Shelved, Store, What};
 use tadock_core::{files, say};
 
@@ -46,6 +48,8 @@ pub enum Load {
         name: String,
         bytes: Vec<u8>,
     },
+    /// A pinned snap. It can only go on the shelf.
+    Pin,
 }
 
 /// What was put on the shelf, and how it was there before. For Undo.
@@ -109,6 +113,7 @@ impl Load {
             Load::Link { address, name } if name.trim().is_empty() => spoken(address),
             Load::Link { name, .. } | Load::Picture { name, .. } => in_short(name),
             Load::Text(text) => in_short(text),
+            Load::Pin => String::new(),
         }
     }
 
@@ -118,6 +123,7 @@ impl Load {
             Load::Link { address, .. } => address.trim().is_empty(),
             Load::Picture { name, .. } => name.is_empty(),
             Load::Text(text) => text.trim().is_empty(),
+            Load::Pin => false,
         }
     }
 }
@@ -189,6 +195,7 @@ impl Shelf {
             on_scroll => |shelf, above| shelf.scroll(above as usize);
             on_point => |shelf, row| shelf.point(row);
             on_copy => |shelf, id| shelf.copy(id as i64);
+            on_pin => |shelf, id| shelf.pin(id as i64);
             on_pull => |shelf, id| shelf.pull(id as i64);
             on_copy_words => |shelf, id| shelf.copy_words(id as i64);
             on_open => |shelf, id| shelf.open(id as i64);
@@ -239,6 +246,7 @@ impl Shelf {
             }
             Load::Link { address, .. } => put(What::Link, &load.name(), address.trim()).into_iter().collect(),
             Load::Text(text) => put(What::Text, &load.name(), text).into_iter().collect(),
+            Load::Pin => Vec::new(), // see `put_pin`
             Load::Picture { address, name, bytes } => {
                 let (stem, ending) = parts(Path::new(name));
                 let name = files::tidy(&stem).unwrap_or("Picture".into()) + &ending;
@@ -267,7 +275,24 @@ impl Shelf {
         Some(vec![put])
     }
 
-    /// Undo for both.
+    /// A pin, together with what is needed to pin it again. If it came from here, it takes the place of the old
+    /// one.
+    pub fn put_pin(&self, fed: &Fed) -> Option<Put> {
+        let new = Shelved {
+            id: 0,
+            what: What::Picture,
+            name: fed.name.clone(),
+            value: place(&fed.path),
+            words: fed.words.clone(),
+            pin: fed.details.clone(),
+            since: self.computer.now(),
+            kept: false,
+            gone: false,
+        };
+        Some(vec![self.saved(self.store.shelve_pin(fed.id, new))?])
+    }
+
+    /// Undo for all of them.
     pub fn take_back(&self, put: &Put) {
         for (id, before) in put.iter().rev() {
             self.saved(self.store.unshelve(*id, before.as_ref()));
@@ -314,7 +339,10 @@ impl Shelf {
     /// Screenshots that aren't on the shelf anymore go to the Recycle Bin.
     pub fn clean_up(&self) {
         if let Some(pictures) = self.saved(self.store.pictures()) {
-            let still: Vec<PathBuf> = pictures.into_iter().map(|on| on.value.into()).collect();
+            // A pin that was cropped or drawn on also has the whole snap in a file.
+            let whole = |on: &Shelved| on.pin.parse::<Details>().map(|details| details.whole).ok();
+            let still = pictures.into_iter().flat_map(|on| [whole(&on), Some(on.value)]).flatten();
+            let still: Vec<PathBuf> = still.filter(|path| !path.is_empty()).map(PathBuf::from).collect();
             self.computer.clean_up(&still);
         }
     }
@@ -413,7 +441,7 @@ impl Shelf {
             kept: button == "Kept",
             gone: on.gone,
             quiet: on.gone || copied || note.is_some(),
-            words: !lost && (has_words(&on) || !on.words.is_empty()),
+            words: !lost && on.pin.is_empty() && (has_words(&on) || !on.words.is_empty()),
             opens: !lost,
             renaming: self.renaming.get() == on.id && !on.gone,
             picked: self.part.is_lit(i),
@@ -426,6 +454,7 @@ impl Shelf {
         match on.what {
             What::Link => Kept::Link,
             What::Text => Kept::Text,
+            What::Picture if !on.pin.is_empty() => Kept::Pin,
             What::Picture => Kept::Picture,
             What::File if Kind::of(&on.value).is_some_and(Kind::is_picture) => Kept::Picture,
             What::File if self.computer.is_folder(Path::new(&on.value)) => Kept::Folder,
@@ -460,8 +489,10 @@ impl Shelf {
 
     fn enter(&self) {
         let picked = self.rows.iter().find(|row| row.picked && !row.gone);
-        if let Some(row) = picked {
-            self.copy(row.id as i64);
+        match picked {
+            Some(row) if row.what == Kept::Pin => self.pin(row.id as i64),
+            Some(row) => self.copy(row.id as i64),
+            None => {}
         }
     }
 
@@ -500,6 +531,14 @@ impl Shelf {
         if copied {
             self.copied(id, false);
         }
+    }
+
+    /// Back on the screen, the way it was. It stays on the shelf, too.
+    fn pin(&self, id: i64) {
+        let Some(on) = self.get(id) else { return };
+        let (path, details) = (on.value.into(), on.pin);
+        self.computer.pin(Fed { id: Some(id), name: on.name, words: on.words, path, details });
+        self.ui().invoke_fold();
     }
 
     /// The mouse pulls it out of the panel, to another app. It stays on the shelf, too.

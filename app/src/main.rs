@@ -23,6 +23,8 @@ mod full_screen;
 #[cfg(windows)]
 mod history;
 #[cfg(windows)]
+mod keyboard;
+#[cfg(windows)]
 mod office;
 #[cfg(windows)]
 mod pages;
@@ -32,6 +34,8 @@ mod photos;
 mod picture;
 #[cfg(windows)]
 mod pin;
+#[cfg(windows)]
+mod pinned;
 #[cfg(windows)]
 mod reader;
 #[cfg(windows)]
@@ -44,6 +48,8 @@ mod saving;
 mod shelf;
 #[cfg(windows)]
 mod sound;
+#[cfg(windows)]
+mod turned;
 #[cfg(windows)]
 mod window;
 #[cfg(windows)]

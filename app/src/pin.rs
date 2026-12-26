@@ -1,88 +1,363 @@
-//! A snap that stays on top of other windows until someone unpins it. Drag it to move it, and drag
-//! a side or a corner to resize it. It never takes the keyboard from the app in use.
+//! A snap that stays on top of other windows until someone unpins it.
+//!
+//! Drag it to move it, and drag a side or a corner to resize it. It can be cropped and drawn on, it has a
+//! name, and it can be small at the side of the screen. Dropped on the cat, it goes on the shelf. It only
+//! takes the keyboard while someone crops it, draws on it or types its name.
 
-use crate::computer::wide;
+use crate::clipboard::{copy, copy_picture};
+use crate::computer::{or_sorry, read_pixels, save_pixels, say_sorry, shelf_folder, wide};
+use crate::keyboard::{Keyboard, held};
 use crate::picture::Picture;
+use crate::pinned::{Fed, Pixels, Sheet, tidy_name};
 use crate::reader::Shot;
-use crate::window::{EDGE, WM_MOUSELEAVE, follow_sharing, mouse, newest_view, no_fading, say_when_it_leaves};
-use crate::{Look, Pinned};
+use crate::turned::turned;
+use crate::window::{
+    WM_MOUSELEAVE, carried, carry, follow_sharing, mouse, newest_view, no_fading, say_when_it_leaves,
+};
+use crate::{Cat, Look, PinList, PinMode, Pinned, Turned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{
-    ComponentHandle, Image, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
+    ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, Timer, VecModel,
 };
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
-use tadock_core::resize::{Side, resize};
+use std::time::Duration;
+use tadock_core::files;
+use tadock_core::pinned::{Crop, Details, Pen, free_spot};
+use tadock_core::resize::Side;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// Sent to TaDock's own window when someone clicks Unpin, with the window of the pin in it.
 pub const UNPIN: u32 = WM_APP + 5;
+/// The same when a pin goes on the shelf.
+pub const FEED: u32 = WM_APP + 12;
+/// Sent to the pin when something in the list was picked. This waits until that click is over.
+const PICKED: u32 = WM_APP + 1;
 
 const NAME: &str = "TaDockPin";
+const LIST_NAME: &str = "TaDockPinList";
 /// A new one takes this much of the screen at most. The rest is for the work next to it.
 const MOST_AT_FIRST: f32 = 0.75;
 /// It can grow to this many times its own size.
 const BIGGEST: f32 = 4.0;
-/// How far the mouse has to move before a click on the button becomes a drag.
+/// Space kept between it and the sides of the screen, after it was moved there by TaDock.
+const EDGE: f32 = 8.0;
+/// How far the mouse has to move before a click on a button, or on a small pin, becomes a drag.
 const DRAG_AFTER: f32 = 6.0;
 /// This close to a side or a corner resizes it, and everywhere else moves it.
 const NEAR_SIDE: f32 = 8.0;
 const NEAR_CORNER: f32 = 24.0;
-/// The frame is never narrower than this, so the button always fits. The same as in `pin.slint`.
-const NARROWEST: f32 = 80.0;
+/// The same for the box while cropping, and the smallest that it can get on the screen.
+const NEAR_BOX: f32 = 10.0;
+const SMALLEST_BOX: f32 = 24.0;
+/// How much room every small pin has at the side of the screen, from top to bottom. The picture that a paw
+/// pulls out needs a little more, so the first and the last one stay away from the corners.
+const SLOT: f32 = 68.0;
+const CORNER: f32 = 22.0;
+/// A pin that is let go with the mouse this close to the side of the screen gets small.
+const AT_SIDE: f32 = 26.0;
+/// Or when this much of it is outside.
+const OUTSIDE: f32 = 0.34;
+/// How far the mouse is inside of the card that it holds.
+const IN_HAND: (f32, f32) = (24.0, 18.0);
+/// How long it says what was copied.
+const SAY: Duration = Duration::from_millis(1600);
 
-thread_local!(static PINS: RefCell<Vec<Rc<Pin>>> = const { RefCell::new(Vec::new()) });
+thread_local! {
+    static PINS: RefCell<Vec<Rc<Pin>>> = const { RefCell::new(Vec::new()) };
+    static LIST: RefCell<Option<Rc<List>>> = const { RefCell::new(None) };
+    /// The app that had the keyboard before a pin took it.
+    static BEFORE: Cell<HWND> = const { Cell::new(null_mut()) };
+}
 
-/// The mouse button is held down on it.
+/// How all pins look.
+#[derive(Clone, Copy)]
+pub struct Style {
+    pub dark: bool,
+    pub calm: bool,
+    pub cat: Cat,
+    /// Small ones are a paw, and not a cat.
+    pub paw: bool,
+}
+
+// A see-through window that Slint draws into
+
+struct Pane {
+    hwnd: HWND,
+    view: Rc<MinimalSoftwareWindow>,
+    scale: Cell<f32>,
+    mouse_inside: Cell<bool>,
+}
+
+type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+impl Pane {
+    /// The screen in it has to be the last one that was made. `at` is on the screen where it will be, so
+    /// Windows gives it the zoom level of that one.
+    fn new(name: &str, proc: Proc, kind: WINDOW_EX_STYLE, at: POINT) -> Option<Pane> {
+        let view = newest_view();
+        let hwnd = unsafe {
+            let (app, name) = (GetModuleHandleW(null()), wide(name));
+            let mut class: WNDCLASSEXW = zeroed();
+            class.cbSize = size_of::<WNDCLASSEXW>() as u32;
+            class.lpfnWndProc = Some(proc);
+            class.hInstance = app;
+            class.lpszClassName = name.as_ptr();
+            RegisterClassExW(&class); // the second time this does nothing
+            let kind = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | kind;
+            let (x, y, none) = (at.x, at.y, null_mut());
+            CreateWindowExW(kind, name.as_ptr(), name.as_ptr(), WS_POPUP, x, y, 1, 1, none, none, app, null())
+        };
+        if hwnd.is_null() {
+            return None;
+        }
+        no_fading(hwnd);
+        follow_sharing(hwnd);
+        let pane = Pane { hwnd, view, scale: Cell::new(1.0), mouse_inside: Cell::new(false) };
+        pane.follow_zoom(unsafe { GetDpiForWindow(hwnd) });
+        Some(pane)
+    }
+
+    fn follow_zoom(&self, dpi: u32) {
+        self.scale.set(dpi.max(96) as f32 / 96.0);
+        self.send(WindowEvent::ScaleFactorChanged { scale_factor: self.scale.get() });
+        self.view.request_redraw();
+    }
+
+    fn px(&self, size: f32) -> i32 {
+        (size * self.scale.get()).round() as i32
+    }
+
+    fn send(&self, event: WindowEvent) {
+        self.view.dispatch_event(event);
+    }
+
+    fn spot(&self, l: LPARAM) -> LogicalPosition {
+        let (x, y) = (l as i16 as f32, (l >> 16) as i16 as f32);
+        LogicalPosition::new(x / self.scale.get(), y / self.scale.get())
+    }
+
+    /// The mouse is on it. True if it just came.
+    fn mouse_came(&self) -> bool {
+        let new = !self.mouse_inside.replace(true);
+        if new {
+            say_when_it_leaves(self.hwnd);
+        }
+        new
+    }
+
+    /// Draws what changed. It hardly ever changes, so the picture isn't kept. Windows has its own copy.
+    fn draw(&self, area: RECT, solid: f32) {
+        let (w, h) = (area.right - area.left, area.bottom - area.top);
+        let canvas = PhysicalSize::new(w.max(1) as u32, h.max(1) as u32);
+        if canvas != self.view.size() {
+            self.view.set_size(canvas);
+        }
+        self.view.draw_if_needed(|renderer| {
+            renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
+            let mut paper = Picture::new(w, h);
+            renderer.render(paper.pixels(), w as usize);
+            let at = POINT { x: area.left, y: area.top };
+            paper.show_faded(self.hwnd, at, paper.whole(), (solid.clamp(0.0, 1.0) * 255.0) as u8);
+        });
+    }
+}
+
+/// The screen that is closest to here, without the taskbar.
+fn room_at(at: POINT) -> RECT {
+    unsafe {
+        let mut screen: MONITORINFO = zeroed();
+        screen.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut screen);
+        screen.rcWork
+    }
+}
+
+// The keyboard
+
+fn is_ours(window: HWND) -> bool {
+    let mut process = 0;
+    unsafe {
+        GetWindowThreadProcessId(window, &mut process);
+        process == GetCurrentProcessId()
+    }
+}
+
+fn take_keyboard(window: HWND) {
+    unsafe {
+        let front = GetForegroundWindow();
+        if !is_ours(front) {
+            BEFORE.set(front);
+        }
+        SetForegroundWindow(window);
+        SetFocus(window);
+    }
+}
+
+/// The app from before gets it back from this window, unless the user picked another one meanwhile.
+fn give_back_keyboard(from: HWND) {
+    unsafe {
+        if GetForegroundWindow() == from {
+            let before = BEFORE.replace(null_mut());
+            if !before.is_null() {
+                SetForegroundWindow(before);
+            }
+        }
+    }
+}
+
+/// This window has the keyboard now, and not ours. If the user picked it, nothing has to be given back.
+fn keyboard_went(to: LPARAM) {
+    if !is_ours(to as HWND) {
+        BEFORE.set(null_mut());
+    }
+}
+
+// The pin
+
+/// What the mouse does while its button is held down.
+#[derive(Clone, Copy, PartialEq)]
+enum Grab {
+    Move,
+    Resize(Side),
+    /// A side of the box, a corner, or all of it.
+    Box(Side),
+    Pen,
+}
+
 #[derive(Clone, Copy)]
 struct Hold {
     mouse: POINT,
+    grab: Grab,
     /// How it was when that started.
     at: POINT,
     size: (i32, i32),
-    side: Side,
+    crop: Crop,
+    small: bool,
     moving: bool,
 }
 
+/// Where a small pin is.
+#[derive(Clone, Copy)]
+struct Place {
+    left: bool,
+    /// The top of its room at the side.
+    top: i32,
+    room: RECT,
+}
+
 pub struct Pin {
-    hwnd: HWND,
+    pane: Pane,
     /// TaDock's window. It stays above every pin.
     owner: HWND,
     ui: Pinned,
-    view: Rc<MinimalSoftwareWindow>,
-    /// The snap in its own size.
-    shot: SharedPixelBuffer<Rgb8Pixel>,
-    name: SharedString,
-    /// Where the top left corner of the picture is on the screen, and how big it is now.
+    sheet: RefCell<Sheet>,
+    /// The text in it.
+    words: String,
+    /// What it is on the shelf, if it came from there.
+    fed: Option<Fed>,
+    /// It was cropped or drawn on since it's on the screen.
+    changed: Cell<bool>,
+    /// Which time something shows in the place of its name.
+    said: Cell<u32>,
+    mode: Cell<PinMode>,
+    /// Where the top left corner of the part that shows is on the screen, and how big it is now.
     at: Cell<POINT>,
     size: Cell<(i32, i32)>,
-    drawn: Cell<(i32, i32)>,
-    scale: Cell<f32>,
+    /// While cropping: the box, and where all of the snap is and how many times its size.
+    crop: Cell<Crop>,
+    all: Cell<(POINT, f32)>,
+    pen: Cell<usize>,
+    place: Cell<Place>,
+    /// Its picture has to be made again.
+    stale: Cell<bool>,
+    /// It gets small if it's let go here.
+    fades: Cell<bool>,
     hold: Cell<Option<Hold>>,
-    mouse_inside: Cell<bool>,
     /// The window that was in use when the mouse button went down.
     in_front: Cell<HWND>,
+    keyboard: Keyboard,
 }
 
 /// Pins a snap right where it was taken. `at` is where its top left corner was.
-pub fn add(owner: HWND, shot: &Shot, at: POINT, name: SharedString, dark: bool) {
-    if let Some(pin) = Pin::new(owner, shot, at, name) {
-        pin.draw(dark);
+pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: Style) {
+    let mut picture = Pixels::new(shot.w as u32, shot.h as u32);
+    for (new, old) in picture.make_mut_slice().iter_mut().zip(shot.pixels.chunks_exact(4)) {
+        *new = Rgb8Pixel { r: old[2], g: old[1], b: old[0] };
+    }
+    if let Some(pin) = Pin::new(owner, Sheet::new(picture), at, name, words, None) {
+        let (room, (w, h)) = (pin.room(), pin.size.get());
+        let most = |side: i32| side as f32 * MOST_AT_FIRST;
+        let most = most(room.right - room.left).min(most(room.bottom - room.top) * w as f32 / h as f32);
+        pin.set_width(most.min(w as f32));
+        pin.move_inside();
+        pin.draw(style);
         put_back(pin);
     }
 }
 
+/// Pins something from the shelf again, the way it was. If it's still on the screen, that one opens.
+pub fn add_fed(owner: HWND, fed: Fed, style: Style) {
+    let id = |pin: &Rc<Pin>| pin.fed.as_ref().and_then(|fed| fed.id);
+    let there = PINS.with_borrow(|pins| pins.iter().find(|pin| id(pin) == fed.id).cloned());
+    if let Some(pin) = there {
+        return pin.open();
+    }
+    let details = fed.details.parse::<Details>().ok();
+    // The whole snap, or the picture on the shelf if that one is gone.
+    let whole = details.as_ref().filter(|details| !details.whole.is_empty());
+    let whole = whole.and_then(|details| read_pixels(&shelf_folder()?.join(&details.whole)));
+    let sheet = match (whole, &details) {
+        (Some(whole), Some(details)) => Some(Sheet::from(whole, details)),
+        _ => read_pixels(&fed.path).map(Sheet::new),
+    };
+    let Some(sheet) = sheet else {
+        return say_sorry("TaDock can't read that picture. The file may be damaged.");
+    };
+    let at = details.as_ref().map_or(mouse(), |details| POINT { x: details.at.0, y: details.at.1 });
+    let (name, words) = (fed.name.clone(), fed.words.clone());
+    if let Some(pin) = Pin::new(owner, sheet, at, &name, &words, Some(fed)) {
+        if let Some(details) = details {
+            pin.set_width(details.wide as f32);
+        }
+        pin.move_inside();
+        pin.draw(style);
+        put_back(pin);
+    }
+}
+
+/// Saves the pictures of a pin for the shelf. None if that didn't work. The user already knows then.
+pub fn keep(window: HWND) -> Option<Fed> {
+    let pin = find(window)?;
+    pin.finish();
+    pin.keep()
+}
+
+/// It couldn't be saved, so it's still there.
+pub fn stays(window: HWND) {
+    if let Some(pin) = find(window) {
+        pin.raise();
+    }
+}
+
+/// One of them is still on its way to how it should look.
+pub fn any_moves() -> bool {
+    PINS.with_borrow(|pins| pins.iter().any(|pin| pin.pane.view.has_active_animations()))
+}
+
 /// Shows one that was taken off.
 pub fn put_back(pin: Rc<Pin>) {
-    follow_sharing(pin.hwnd);
+    follow_sharing(pin.pane.hwnd);
     pin.raise();
     PINS.with_borrow_mut(|pins| pins.push(pin));
 }
@@ -90,7 +365,9 @@ pub fn put_back(pin: Rc<Pin>) {
 /// Takes one off the screen. It's gone for good when nobody keeps what this returns.
 pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
     let pin = find(window)?;
-    PINS.with_borrow_mut(|pins| pins.retain(|other| other.hwnd != window));
+    pin.finish();
+    pin.ui.set_note(SharedString::new());
+    PINS.with_borrow_mut(|pins| pins.retain(|other| other.pane.hwnd != window));
     unsafe {
         let how = SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
         SetWindowPos(window, null_mut(), 0, 0, 0, 0, how);
@@ -103,120 +380,155 @@ pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
     Some(pin)
 }
 
-/// The windows of all pins that are on the screen.
+/// The windows of all pins that are on the screen, and of the list.
 pub fn windows() -> Vec<HWND> {
-    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.hwnd).collect())
+    let list = LIST.with_borrow(|list| list.as_ref().map(|list| list.pane.hwnd));
+    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.pane.hwnd).chain(list).collect())
 }
 
 pub fn take_all_off() {
+    LIST.take();
     PINS.take();
 }
 
 /// Draws the ones that changed.
-pub fn draw_all(dark: bool) {
-    PINS.with_borrow(Clone::clone).iter().for_each(|pin| pin.draw(dark));
+pub fn draw_all(style: Style) {
+    let pins: Vec<Rc<Pin>> = PINS.with_borrow(Clone::clone);
+    pins.iter().for_each(|pin| pin.draw(style));
+    if let Some(list) = LIST.with_borrow(Clone::clone) {
+        list.draw(style);
+    }
 }
 
 fn find(window: HWND) -> Option<Rc<Pin>> {
-    PINS.with_borrow(|pins| pins.iter().find(|pin| pin.hwnd == window).cloned())
+    PINS.with_borrow(|pins| pins.iter().find(|pin| pin.pane.hwnd == window).cloned())
 }
 
 impl Pin {
-    fn new(owner: HWND, shot: &Shot, at: POINT, name: SharedString) -> Option<Rc<Pin>> {
+    fn new(
+        owner: HWND,
+        sheet: Sheet,
+        at: POINT,
+        name: &str,
+        words: &str,
+        fed: Option<Fed>,
+    ) -> Option<Rc<Pin>> {
         let ui = Pinned::new().ok()?;
-        let view = newest_view();
-        let (w, h) = (shot.w as i32, shot.h as i32);
-        let hwnd = unsafe {
-            let (app, class_name) = (GetModuleHandleW(null()), wide(NAME));
-            let mut class: WNDCLASSEXW = zeroed();
-            class.cbSize = size_of::<WNDCLASSEXW>() as u32;
-            class.lpfnWndProc = Some(on_message);
-            class.hInstance = app;
-            class.lpszClassName = class_name.as_ptr();
-            RegisterClassExW(&class); // the second time this does nothing
-            // Made in its own place, so Windows gives it the zoom level of that screen.
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                class_name.as_ptr(),
-                class_name.as_ptr(),
-                WS_POPUP,
-                at.x,
-                at.y,
-                w,
-                h,
-                null_mut(),
-                null_mut(),
-                app,
-                null(),
-            )
-        };
-        if hwnd.is_null() {
-            return None;
-        }
-        no_fading(hwnd);
-        let mut picture = SharedPixelBuffer::<Rgb8Pixel>::new(shot.w as u32, shot.h as u32);
-        for (new, old) in picture.make_mut_slice().iter_mut().zip(shot.pixels.chunks_exact(4)) {
-            *new = Rgb8Pixel { r: old[2], g: old[1], b: old[0] };
-        }
+        let pane = Pane::new(NAME, on_message, WS_EX_NOACTIVATE, at)?;
+        let (hwnd, crop) = (pane.hwnd, sheet.crop());
+        let name = tidy_name(name).unwrap_or("Screenshot".into());
+        ui.set_name(name.into());
         let pin = Rc::new(Pin {
-            hwnd,
+            pane,
             owner,
             ui,
-            view,
-            shot: picture,
-            name,
+            sheet: RefCell::new(sheet),
+            words: words.into(),
+            fed,
+            changed: Cell::new(false),
+            said: Cell::new(0),
+            mode: Cell::new(PinMode::Open),
             at: Cell::new(at),
             size: Cell::new((0, 0)),
-            drawn: Cell::new((0, 0)),
-            scale: Cell::new(1.0),
+            crop: Cell::new(crop),
+            all: Cell::new((at, 1.0)),
+            pen: Cell::new(0),
+            place: Cell::new(Place { left: false, top: 0, room: room_at(at) }),
+            stale: Cell::new(true),
+            fades: Cell::new(false),
             hold: Cell::new(None),
-            mouse_inside: Cell::new(false),
             in_front: Cell::new(null_mut()),
+            keyboard: Keyboard::default(),
         });
-        // This changes windows, so it waits until the click is over.
-        pin.ui.on_unpin(move || unsafe {
-            PostMessageW(owner, UNPIN, hwnd as WPARAM, 0);
-        });
-        pin.ui.on_check_mouse(move || {
-            if unsafe { WindowFromPoint(mouse()) } != hwnd
-                && let Some(pin) = find(hwnd)
-            {
-                pin.mouse_inside.set(false);
-                pin.send(WindowEvent::PointerExited);
+        let on = |act: fn(&Pin)| {
+            move || {
+                if let Some(pin) = find(hwnd) {
+                    act(&pin);
+                }
+            }
+        };
+        let ui = &pin.ui;
+        Turned::get(ui).on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
+        ui.on_start_crop(on(Pin::start_crop));
+        ui.on_start_draw(on(Pin::start_draw));
+        ui.on_make_small(on(|pin| pin.make_small(pin.is_left(), pin.middle().y)));
+        ui.on_start_name(on(Pin::start_name));
+        ui.on_name_it(on(Pin::name_it));
+        ui.on_show_all(on(|pin| pin.set_box(Crop::whole(pin.sheet.borrow().whole()))));
+        ui.on_pick_pen(move |pen| {
+            if let Some(pin) = find(hwnd) {
+                pin.pen.set(pen as usize);
+                pin.ui.set_pen(pen);
             }
         });
-        pin.follow_zoom(unsafe { GetDpiForWindow(hwnd) });
-        pin.set_size((w, h));
-        let room = pin.room();
-        let most = |side: i32| side as f32 * MOST_AT_FIRST;
-        let most = most(room.right - room.left).min(most(room.bottom - room.top) * w as f32 / h as f32);
-        pin.set_width(most.min(w as f32));
-        pin.move_inside();
+        ui.on_undo(on(Pin::undo));
+        ui.on_done(on(Pin::done));
+        // This takes the window away, so it waits until the click is over.
+        ui.on_unpin(move || unsafe {
+            PostMessageW(owner, UNPIN, hwnd as WPARAM, 0);
+        });
+        ui.on_check_mouse(on(Pin::check_mouse));
+        pin.set_size((crop.w, crop.h));
         pin.ui.show().ok()?;
         Some(pin)
     }
 
-    pub fn name(&self) -> &str {
-        &self.name
+    pub fn name(&self) -> SharedString {
+        self.ui.get_name()
     }
 
-    fn follow_zoom(&self, dpi: u32) {
-        self.scale.set(dpi.max(96) as f32 / 96.0);
-        self.send(WindowEvent::ScaleFactorChanged { scale_factor: self.scale.get() });
-        self.view.request_redraw();
-    }
-
-    /// What the window covers: the picture, the frame with the button, and the shadow.
-    fn area(&self) -> RECT {
-        let (at, from) = (self.at.get(), self.ui.get_from().round() as i32);
-        let (left, top) = (at.x - from, at.y - from);
-        let whole = |size: f32| size.round() as i32;
-        RECT {
-            left,
-            top,
-            right: left + whole(self.ui.get_canvas_w()),
-            bottom: top + whole(self.ui.get_canvas_h()),
+    fn set_mode(&self, mode: PinMode) {
+        let before = self.mode.replace(mode);
+        if mode != before {
+            self.ui.set_mode(mode);
+            self.stale.set(true);
         }
+        // What the mouse holds is above TaDock, too.
+        if mode == PinMode::Held && before != mode {
+            self.put_after(HWND_TOPMOST);
+        } else if before == PinMode::Held && before != mode {
+            self.put_after(self.owner);
+        }
+    }
+
+    // Where it is
+
+    /// How many times its own size it shows.
+    fn zoom(&self) -> f32 {
+        self.size.get().0 as f32 / self.sheet.borrow().crop().w as f32
+    }
+
+    /// Where the picture in the frame is, and how large. While cropping, that's all of the snap.
+    fn shown(&self) -> (POINT, (i32, i32)) {
+        if self.mode.get() != PinMode::Crop {
+            return (self.at.get(), self.size.get());
+        }
+        let ((at, zoom), (w, h)) = (self.all.get(), self.sheet.borrow().whole());
+        let new = |side: i32| (side as f32 * zoom).round().max(1.0) as i32;
+        (at, (new(w), new(h)))
+    }
+
+    /// What the window covers: the picture, the frame with the buttons, and the shadow. Or the room of a
+    /// small one at the side.
+    fn area(&self) -> RECT {
+        let whole = |size: f32| size.round() as i32;
+        let (w, h) = (whole(self.ui.get_canvas_w()), whole(self.ui.get_canvas_h()));
+        let (left, top) = match self.mode.get() {
+            PinMode::Small => {
+                let Place { left, top, room } = self.place.get();
+                let top = top + self.pane.px(SLOT / 2.0) - h / 2;
+                (if left { room.left } else { room.right - w }, top)
+            }
+            PinMode::Held => {
+                let (at, rim) = (mouse(), whole(self.ui.get_rim()));
+                (at.x - rim - self.pane.px(IN_HAND.0), at.y - rim - self.pane.px(IN_HAND.1))
+            }
+            _ => {
+                let at = self.shown().0;
+                (at.x - whole(self.ui.get_from_x()), at.y - whole(self.ui.get_from()))
+            }
+        };
+        RECT { left, top, right: left + w, bottom: top + h }
     }
 
     /// The same without the shadow.
@@ -225,20 +537,26 @@ impl Pin {
         RECT { left: r.left + rim, top: r.top + rim, right: r.right - rim, bottom: r.bottom - rim }
     }
 
+    fn middle(&self) -> POINT {
+        let r = self.frame();
+        POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
+    }
+
     /// The screen it is on, without the taskbar.
     fn room(&self) -> RECT {
-        unsafe {
-            let mut screen: MONITORINFO = zeroed();
-            screen.cbSize = size_of::<MONITORINFO>() as u32;
-            GetMonitorInfoW(MonitorFromRect(&self.frame(), MONITOR_DEFAULTTONEAREST), &mut screen);
-            screen.rcWork
-        }
+        room_at(self.middle())
+    }
+
+    /// The left side of the screen is closer.
+    fn is_left(&self) -> bool {
+        let (room, at) = (self.room(), self.middle());
+        at.x < (room.left + room.right) / 2
     }
 
     /// Moves it so that all of it is on the screen, and not against the side.
     fn move_inside(&self) {
         let (room, frame, at) = (self.room(), self.frame(), self.at.get());
-        let edge = self.px(EDGE);
+        let edge = self.pane.px(EDGE);
         let x = (room.right - edge - frame.right).min(0).max(room.left + edge - frame.left);
         let y = (room.bottom - edge - frame.bottom).min(0).max(room.top + edge - frame.top);
         self.move_to(POINT { x: at.x + x, y: at.y + y });
@@ -246,85 +564,353 @@ impl Pin {
 
     fn move_to(&self, at: POINT) {
         self.at.set(at);
+        self.follow();
+    }
+
+    /// The window goes where it should be now.
+    fn follow(&self) {
         let area = self.area();
         let how = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-        unsafe { SetWindowPos(self.hwnd, null_mut(), area.left, area.top, 0, 0, how) };
+        unsafe { SetWindowPos(self.pane.hwnd, null_mut(), area.left, area.top, 0, 0, how) };
+        self.ui.set_to_left(self.is_left());
+    }
+
+    /// The most that a picture can be so that it fits on the screen with its frame.
+    fn most(&self) -> (f32, f32) {
+        let (room, frame) = (self.room(), 2.0 * (self.ui.get_from() - self.ui.get_rim()));
+        let bar = self.ui.get_canvas_h() - self.ui.get_h() - self.ui.get_from() - self.ui.get_rim();
+        let (w, h) = ((room.right - room.left) as f32, (room.bottom - room.top) as f32);
+        (w - frame, h - frame / 2.0 - bar)
     }
 
     /// The height follows, so nothing looks stretched.
     fn set_width(&self, wide: f32) {
-        let (w, h) = (self.shot.width() as f32, self.shot.height() as f32);
-        let (room, frame, now) = (self.room(), self.frame(), self.size.get());
+        let Crop { w, h, .. } = self.sheet.borrow().crop();
+        let (w, h) = (w as f32, h as f32);
         // It never gets larger than the screen, or too small to see what it is.
-        let around = |screen: i32, frame: i32, picture: i32| (screen - (frame - picture)) as f32;
-        let most_w = around(room.right - room.left, frame.right - frame.left, self.wide(now.0));
-        let most_h = around(room.bottom - room.top, frame.bottom - frame.top, now.1);
+        let (most_w, most_h) = self.most();
         let most = (w * BIGGEST).min(most_w).min(most_h * w / h);
-        let least = w.min(self.px(60.0) as f32).max(h.min(self.px(20.0) as f32) * w / h);
+        let least = w.min(self.pane.px(60.0) as f32).max(h.min(self.pane.px(20.0) as f32) * w / h);
         let wide = wide.max(least).min(most);
         // Close to its own size is its own size, so it's perfectly sharp again.
         let wide = if w <= most && (wide - w).abs() < w * 0.03 { w } else { wide };
         self.set_size((wide.round() as i32, (wide * h / w).round().max(1.0) as i32));
     }
 
-    /// How wide the frame is inside, around a picture this wide.
-    fn wide(&self, picture: i32) -> i32 {
-        picture.max(self.px(NARROWEST))
+    fn set_size(&self, size: (i32, i32)) {
+        if size != self.size.replace(size) {
+            self.stale.set(true);
+        }
+        self.show_size();
     }
 
-    fn set_size(&self, size: (i32, i32)) {
-        self.size.set(size);
-        self.ui.set_w(size.0 as f32);
-        self.ui.set_h(size.1 as f32);
+    fn show_size(&self) {
+        let (_, (w, h)) = self.shown();
+        self.ui.set_w(w as f32);
+        self.ui.set_h(h as f32);
     }
 
     /// Above the other pins, and right under TaDock.
     fn raise(&self) {
-        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-        unsafe { SetWindowPos(self.hwnd, self.owner, 0, 0, 0, 0, how) };
+        self.put_after(self.owner);
+        unsafe { ShowWindow(self.pane.hwnd, SW_SHOWNOACTIVATE) };
     }
 
-    fn draw(&self, dark: bool) {
-        self.ui.global::<Look>().set_dark(dark);
+    /// Right under this window.
+    fn put_after(&self, window: HWND) {
+        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(self.pane.hwnd, window, 0, 0, 0, 0, how) };
+    }
+
+    fn draw(&self, style: Style) {
+        let look = Look::get(&self.ui);
+        look.set_dark(style.dark);
+        look.set_calm(style.calm);
+        look.set_cat(style.cat);
+        self.ui.set_paw(style.paw);
+        if self.stale.replace(false) {
+            let sheet = self.sheet.borrow();
+            match self.mode.get() {
+                PinMode::Small | PinMode::Held => {
+                    let (glimpse, (w, h)) = sheet.glimpse(self.pane.scale.get());
+                    self.ui.set_glimpse(glimpse);
+                    self.ui.set_glimpse_w(w as f32);
+                    self.ui.set_glimpse_h(h as f32);
+                }
+                mode => self.ui.set_picture(sheet.picture(mode == PinMode::Crop, self.shown().1)),
+            }
+            self.pane.view.request_redraw();
+        }
+        let solid = if self.fades.get() { 0.6 } else { self.ui.get_solid() };
+        self.pane.draw(self.area(), solid);
+        // It starts outside of the screen, and from here it slides in.
+        if self.ui.get_gone() {
+            self.ui.set_gone(false);
+            self.pane.draw(self.area(), solid);
+        }
+    }
+
+    // Cropping
+
+    fn start_crop(&self) {
+        self.finish();
+        let (crop, (w, h), zoom, at) = {
+            let sheet = self.sheet.borrow();
+            (sheet.crop(), sheet.whole(), self.zoom(), self.at.get())
+        };
+        self.set_mode(PinMode::Crop);
+        // All of the snap shows, and the part that is there already stays where it is. If there's no room
+        // for that, everything gets smaller.
+        let (most_w, most_h) = self.most();
+        let fits = zoom.min(most_w / w as f32).min(most_h / h as f32);
+        let from = |at: i32, size: i32, start: i32, len: i32| {
+            let middle = at as f32 + size as f32 / 2.0;
+            (middle - (start as f32 + len as f32 / 2.0) * fits).round() as i32
+        };
         let size = self.size.get();
-        if size != self.drawn.replace(size) {
-            self.ui.set_picture(self.picture(size));
+        let at = POINT { x: from(at.x, size.0, crop.x, crop.w), y: from(at.y, size.1, crop.y, crop.h) };
+        self.all.set((at, fits));
+        self.show_size();
+        // All of it has to be on the screen.
+        let (room, frame) = (self.room(), self.frame());
+        let x = (room.right - frame.right).min(0).max(room.left - frame.left);
+        let y = (room.bottom - frame.bottom).min(0).max(room.top - frame.top);
+        self.all.set((POINT { x: at.x + x, y: at.y + y }, fits));
+        self.set_box(crop);
+        self.follow();
+        take_keyboard(self.pane.hwnd);
+    }
+
+    fn set_box(&self, crop: Crop) {
+        self.crop.set(crop);
+        let zoom = self.all.get().1;
+        // Whole pixels, so its line is sharp.
+        let ends = |from: i32, len: i32| {
+            let start = (from as f32 * zoom).round();
+            (start, ((from + len) as f32 * zoom).round() - start)
+        };
+        let ((x, w), (y, h)) = (ends(crop.x, crop.w), ends(crop.y, crop.h));
+        self.ui.set_crop_x(x);
+        self.ui.set_crop_y(y);
+        self.ui.set_crop_w(w);
+        self.ui.set_crop_h(h);
+    }
+
+    /// The side of the box that is under the mouse. None if the mouse is somewhere else.
+    fn on_box(&self) -> Option<Side> {
+        let near = self.pane.px(NEAR_BOX);
+        let ((at, _), at_mouse) = (self.shown(), mouse());
+        let [x, y, w, h] =
+            [self.ui.get_crop_x(), self.ui.get_crop_y(), self.ui.get_crop_w(), self.ui.get_crop_h()]
+                .map(|n| n as i32);
+        // Counted from a little outside of the box, so its line is in the middle of what counts.
+        let spot = (at_mouse.x - at.x - x + near / 2, at_mouse.y - at.y - y + near / 2);
+        let size = (w + near, h + near);
+        let inside = (0..size.0).contains(&spot.0) && (0..size.1).contains(&spot.1);
+        // In a small box there has to be a place to move it, too.
+        let near = near.min(size.0.min(size.1) / 3);
+        inside.then(|| Side::at(spot, size, near, (near * 2).min(size.0.min(size.1) / 3)))
+    }
+
+    // Drawing
+
+    fn start_draw(&self) {
+        self.finish();
+        self.set_mode(PinMode::Draw);
+        self.show_size();
+        self.follow();
+        self.ui.set_can_undo(self.sheet.borrow().can_undo());
+        take_keyboard(self.pane.hwnd);
+    }
+
+    /// Where the mouse is, counted in the pixels of the snap. And if that is on the picture.
+    fn on_snap(&self) -> ((f32, f32), bool) {
+        let (at, now, zoom) = (self.at.get(), mouse(), self.zoom());
+        let ((x, y), (w, h)) = ((now.x - at.x, now.y - at.y), self.size.get());
+        let crop = self.sheet.borrow().crop();
+        let spot = |at: i32, start: i32| (at as f32 + 0.5) / zoom + start as f32;
+        ((spot(x, crop.x), spot(y, crop.y)), (0..w).contains(&x) && (0..h).contains(&y))
+    }
+
+    fn undo(&self) {
+        self.sheet.borrow_mut().undo();
+        self.ui.set_can_undo(self.sheet.borrow().can_undo());
+        self.stale.set(true);
+        self.changed.set(true);
+    }
+
+    /// The Done button, for both.
+    fn done(&self) {
+        if self.mode.get() == PinMode::Crop {
+            let (crop, zoom, (all, now)) = (self.crop.get(), self.zoom(), self.all.get());
+            let place = |at: i32, start: i32| at + (start as f32 * now).round() as i32;
+            if crop != self.sheet.borrow().crop() {
+                self.changed.set(true);
+            }
+            self.sheet.borrow_mut().set_crop(crop);
+            self.set_mode(PinMode::Open);
+            self.at.set(POINT { x: place(all.x, crop.x), y: place(all.y, crop.y) });
+            self.set_width(crop.w as f32 * zoom);
+            self.stale.set(true);
+            give_back_keyboard(self.pane.hwnd);
         }
-        let area = self.area();
-        let (w, h) = (area.right - area.left, area.bottom - area.top);
-        let canvas = PhysicalSize::new(w as u32, h as u32);
-        if canvas != self.view.size() {
-            self.view.set_size(canvas);
+        self.finish();
+        self.move_inside();
+    }
+
+    /// Whatever is going on is over: a name, a crop that isn't done, or a drawing.
+    fn finish(&self) {
+        if self.ui.get_naming() {
+            self.name_it();
         }
-        // It hardly ever changes, so the picture with the frame isn't kept. Windows has its own copy.
-        self.view.draw_if_needed(|renderer| {
-            renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
-            let mut paper = Picture::new(w, h);
-            renderer.render(paper.pixels(), w as usize);
-            paper.show(self.hwnd, POINT { x: area.left, y: area.top }, paper.whole());
+        if matches!(self.mode.get(), PinMode::Crop | PinMode::Draw) {
+            self.sheet.borrow_mut().pen_up();
+            self.set_mode(PinMode::Open);
+            self.show_size();
+            self.follow();
+            give_back_keyboard(self.pane.hwnd);
+        }
+    }
+
+    // Its name
+
+    fn start_name(&self) {
+        self.finish();
+        take_keyboard(self.pane.hwnd);
+        self.ui.invoke_type_name();
+    }
+
+    /// Without a new name, it keeps the old one.
+    fn name_it(&self) {
+        if self.ui.get_naming() {
+            self.ui.set_naming(false);
+            if let Some(name) = tidy_name(&self.ui.get_new_name()) {
+                self.ui.set_name(name.into());
+            }
+            give_back_keyboard(self.pane.hwnd);
+        }
+    }
+
+    // Small
+
+    /// Goes to the side of the screen, as close as possible to this height.
+    fn make_small(&self, left: bool, y: i32) {
+        self.finish();
+        let room = room_at(POINT { y, ..self.middle() });
+        self.go_small(Place { left, top: y - self.pane.px(SLOT / 2.0), room });
+    }
+
+    fn go_small(&self, Place { left, top, room }: Place) {
+        let same = |other: &RECT| (other.left, other.right, other.top) == (room.left, room.right, room.top);
+        let taken: Vec<i32> = PINS.with_borrow(|pins| {
+            let others = pins.iter().filter(|pin| {
+                let there = pin.mode.get() == PinMode::Small && pin.pane.hwnd != self.pane.hwnd;
+                there && pin.place.get().left == left && same(&pin.place.get().room)
+            });
+            others.map(|pin| pin.place.get().top).collect()
+        });
+        let edge = self.pane.px(CORNER);
+        let top = free_spot(&taken, top, self.pane.px(SLOT), (room.top + edge, room.bottom - edge));
+        self.place.set(Place { left, top, room });
+        self.ui.set_left(left);
+        self.ui.set_gone(true);
+        self.ui.set_hot(false);
+        self.pane.mouse_inside.set(false);
+        self.set_mode(PinMode::Small);
+        self.follow();
+    }
+
+    /// A small one opens where it was before.
+    fn open(&self) {
+        if self.mode.get() != PinMode::Open {
+            self.finish();
+            self.set_mode(PinMode::Open);
+            self.show_size();
+            self.move_inside();
+        }
+        self.raise();
+    }
+
+    // The list
+
+    fn show_list(&self) {
+        let text = (!self.words.is_empty()).then_some(Act::CopyText);
+        let (small, copies) = (self.mode.get() == PinMode::Small, [Some(Act::CopyPicture), text]);
+        let first: Vec<Act> = match small {
+            true => [Act::Open].into_iter().chain(copies.into_iter().flatten()).collect(),
+            false => copies.into_iter().flatten().chain([Act::Crop, Act::Draw, Act::Rename]).collect(),
+        };
+        let last: &[Act] =
+            if small { &[Act::Keep, Act::Unpin] } else { &[Act::Small, Act::Keep, Act::Unpin] };
+        List::open(self.pane.hwnd, self.owner, &first, last);
+    }
+
+    fn act(&self, act: Act) {
+        match act {
+            Act::Open => self.open(),
+            Act::CopyPicture => {
+                if or_sorry(copy_picture(self.pane.hwnd, &self.sheet.borrow().looks())) {
+                    self.say("Picture copied");
+                }
+            }
+            Act::CopyText => {
+                if or_sorry(copy(self.pane.hwnd, &self.words)) {
+                    self.say("Text copied");
+                }
+            }
+            Act::Crop => self.start_crop(),
+            Act::Draw => self.start_draw(),
+            Act::Rename => self.start_name(),
+            Act::Small => self.make_small(self.is_left(), self.middle().y),
+            Act::Keep => unsafe {
+                PostMessageW(self.owner, FEED, self.pane.hwnd as WPARAM, 0);
+            },
+            Act::Unpin => unsafe {
+                PostMessageW(self.owner, UNPIN, self.pane.hwnd as WPARAM, 0);
+            },
+        }
+    }
+
+    /// Shows this in the place of its name for a moment.
+    fn say(&self, text: &str) {
+        let (hwnd, number) = (self.pane.hwnd, self.said.get() + 1);
+        self.said.set(number);
+        self.ui.set_note(text.into());
+        Timer::single_shot(SAY, move || {
+            if let Some(pin) = find(hwnd).filter(|pin| pin.said.get() == number) {
+                pin.ui.set_note(SharedString::new());
+            }
         });
     }
 
-    fn picture(&self, (w, h): (i32, i32)) -> Image {
-        let own = (self.shot.width(), self.shot.height());
-        let (w, h) = (w as u32, h as u32);
-        if (w, h) == own {
-            return Image::from_rgb8(self.shot.clone());
+    // The shelf
+
+    /// Saves its picture as it looks, and what is needed to pin it again. The part that was cropped away is
+    /// only in a second file. That one is never copied or pulled off the shelf.
+    fn keep(&self) -> Option<Fed> {
+        let (name, sheet) = (self.name().to_string(), self.sheet.borrow());
+        let (id, at, wide) = (self.fed.as_ref().and_then(|fed| fed.id), self.at.get(), self.size.get().0);
+        let done = |path: PathBuf, whole: String| {
+            let details = sheet.details((at.x, at.y), wide, whole).to_string();
+            Some(Fed { id, name: name.clone(), words: self.words.clone(), path, details })
+        };
+        // Nothing about the pictures is new, so the files stay.
+        let old = self.fed.as_ref().filter(|old| old.name == name && !self.changed.get());
+        let whole = old.and_then(|old| Some(old.details.parse::<Details>().ok()?.whole));
+        if let (Some(old), Some(whole)) = (old.filter(|old| old.path.exists()), whole) {
+            return done(old.path.clone(), whole);
         }
-        let size = |(w, h): (u32, u32)| (w as usize, h as usize);
-        let new = resize(self.shot.as_bytes(), size(own), size((w, h)));
-        let mut picture = SharedPixelBuffer::new(w, h);
-        picture.make_mut_bytes().copy_from_slice(&new);
-        Image::from_rgb8(picture)
+        let file = files::tidy(&name).unwrap_or("Screenshot".into());
+        let path = save_pixels(&file, &sheet.looks())?;
+        let mut whole = String::new();
+        if sheet.is_changed() {
+            let file = save_pixels(&format!("{file}, whole"), sheet.shot())?;
+            whole = file.file_name()?.to_string_lossy().into_owned();
+        }
+        done(path, whole)
     }
 
-    fn px(&self, size: f32) -> i32 {
-        (size * self.scale.get()).round() as i32
-    }
-
-    fn send(&self, event: WindowEvent) {
-        self.view.dispatch_event(event);
-    }
+    // The mouse
 
     /// The side or the corner under the mouse.
     fn side(&self) -> Side {
@@ -334,109 +920,321 @@ impl Pin {
         let (frame, at) = (self.frame(), mouse());
         let size = (frame.right - frame.left, frame.bottom - frame.top);
         let at = (at.x - frame.left, at.y - frame.top);
-        Side::at(at, size, self.px(NEAR_SIDE), self.px(NEAR_CORNER))
+        Side::at(at, size, self.pane.px(NEAR_SIDE), self.pane.px(NEAR_CORNER))
     }
 
-    /// Follows the mouse while the button is held. True while it is being moved or resized.
+    /// What the mouse would do here. None: nothing, or only click.
+    fn grab(&self) -> Option<Grab> {
+        match self.mode.get() {
+            PinMode::Open if self.ui.get_naming() => None,
+            PinMode::Open => Some(match self.side() {
+                Side(0, 0) => Grab::Move,
+                side => Grab::Resize(side),
+            }),
+            PinMode::Crop if !self.ui.get_on_link() => self.on_box().map(Grab::Box),
+            PinMode::Draw if !self.ui.get_on_link() && self.on_snap().1 => Some(Grab::Pen),
+            PinMode::Small => Some(Grab::Move),
+            _ => None,
+        }
+    }
+
+    fn press(&self) {
+        let Some(grab) = self.grab() else { return };
+        if grab == Grab::Pen {
+            let (pen, at) = (Pen::ALL[self.pen.get() % 4], self.on_snap().0);
+            let wide = pen.wide() * self.pane.scale.get() / self.zoom();
+            self.sheet.borrow_mut().pen_down(pen, wide, at);
+            self.stale.set(true);
+        }
+        self.hold.set(Some(Hold {
+            mouse: mouse(),
+            grab,
+            at: self.at.get(),
+            size: self.size.get(),
+            crop: self.crop.get(),
+            small: self.mode.get() == PinMode::Small,
+            moving: matches!(grab, Grab::Pen | Grab::Box(_)),
+        }));
+    }
+
+    /// Follows the mouse while the button is held. True while it is being moved or changed.
     fn drag(&self) -> bool {
         let Some(mut hold) = self.hold.get() else { return false };
         let now = mouse();
         let (x, y) = (now.x - hold.mouse.x, now.y - hold.mouse.y);
         if !hold.moving {
-            let still = if self.ui.get_on_link() { self.px(DRAG_AFTER) } else { 0 };
+            let still = if self.ui.get_on_link() || hold.small { self.pane.px(DRAG_AFTER) } else { 0 };
             if x.abs().max(y.abs()) <= still {
                 return false;
             }
             hold.moving = true;
             self.hold.set(Some(hold));
-            self.send(WindowEvent::PointerExited); // so letting go doesn't count as a click
+            self.pane.send(WindowEvent::PointerExited); // so letting go doesn't count as a click
         }
-        if hold.side == Side::default() {
-            self.move_to(POINT { x: hold.at.x + x, y: hold.at.y + y });
-            return true;
+        match hold.grab {
+            Grab::Pen => {
+                let at = self.on_snap().0;
+                if self.sheet.borrow_mut().pen_to(at) {
+                    self.stale.set(true);
+                }
+            }
+            Grab::Box(side) => {
+                let zoom = self.all.get().1;
+                let by = ((x as f32 / zoom).round() as i32, (y as f32 / zoom).round() as i32);
+                let least = (self.pane.px(SMALLEST_BOX) as f32 / zoom).ceil() as i32;
+                self.set_box(hold.crop.pulled(side, by, self.sheet.borrow().whole(), least));
+            }
+            Grab::Resize(side) => {
+                let pulled = side.pull((hold.size.0 as f32, hold.size.1 as f32), (x as f32, y as f32));
+                self.set_width(pulled);
+                // The opposite side stays where it is. The window moves while it's drawn, so its new place
+                // and its new size show at the same moment.
+                let (old, new) = (hold.size, self.size.get());
+                let left = if side.0 < 0 { old.0 - new.0 } else { 0 };
+                let top = if side.1 < 0 { old.1 - new.1 } else { 0 };
+                self.at.set(POINT { x: hold.at.x + left, y: hold.at.y + top });
+            }
+            Grab::Move => {
+                // Over the cat, and when it was small, it's a card in the hand.
+                let fed = carry(now);
+                self.set_mode(if fed || hold.small { PinMode::Held } else { PinMode::Open });
+                self.at.set(match hold.small {
+                    true => hold.at,
+                    false => POINT { x: hold.at.x + x, y: hold.at.y + y },
+                });
+                self.show_size();
+                self.follow();
+                let fades = !fed && self.beside().is_some();
+                if fades != self.fades.replace(fades) {
+                    self.pane.view.request_redraw();
+                }
+            }
         }
-        self.set_width(hold.side.pull((hold.size.0 as f32, hold.size.1 as f32), (x as f32, y as f32)));
-        // The opposite side stays where it is. The window moves while it's drawn, so its new place and
-        // its new size show at the same moment.
-        let size = self.size.get();
-        let left = if hold.side.0 < 0 { self.wide(hold.size.0) - self.wide(size.0) } else { 0 };
-        let top = if hold.side.1 < 0 { hold.size.1 - size.1 } else { 0 };
-        self.at.set(POINT { x: hold.at.x + left, y: hold.at.y + top });
         true
+    }
+
+    /// The side of the screen that it would go to if it was let go now.
+    fn beside(&self) -> Option<bool> {
+        let (at, near) = (mouse(), self.pane.px(AT_SIDE));
+        let room = room_at(at);
+        // Another screen may go on there. Then the mouse has to be really close to the side.
+        let ends =
+            |x: i32| unsafe { MonitorFromPoint(POINT { x, y: at.y }, MONITOR_DEFAULTTONULL).is_null() };
+        let reach = |ends: bool| if ends { near } else { near / 3 };
+        let (ends_left, ends_right) = (ends(room.left - near), ends(room.right + near));
+        if at.x < room.left + reach(ends_left) {
+            return Some(true);
+        }
+        if at.x >= room.right - reach(ends_right) {
+            return Some(false);
+        }
+        if self.mode.get() != PinMode::Open {
+            return None;
+        }
+        let frame = self.frame();
+        let much = ((frame.right - frame.left) as f32 * OUTSIDE) as i32;
+        if ends_left && room.left - frame.left > much {
+            return Some(true);
+        }
+        (ends_right && frame.right - room.right > much).then_some(false)
+    }
+
+    /// The mouse button went up. True if that was the end of a drag, and not a click.
+    fn let_go(&self, cancelled: bool) -> bool {
+        let Some(hold) = self.hold.take() else { return false };
+        self.sheet.borrow_mut().pen_up();
+        if hold.grab == Grab::Pen {
+            self.ui.set_can_undo(true);
+            self.stale.set(true);
+            self.changed.set(true);
+        }
+        if !hold.moving || hold.grab != Grab::Move {
+            return hold.moving;
+        }
+        let (beside, at) = (self.beside().filter(|_| !cancelled), mouse());
+        let fed = carried(!cancelled);
+        self.fades.set(false);
+        self.pane.view.request_redraw();
+        if fed || cancelled {
+            // Undo puts it back where it was before.
+            self.at.set(hold.at);
+            if hold.small {
+                self.set_mode(PinMode::Small);
+            } else {
+                self.set_mode(PinMode::Open);
+                self.show_size();
+            }
+            self.follow();
+            if fed {
+                // Saving takes a moment. It doesn't show up in the old place meanwhile.
+                unsafe {
+                    ShowWindow(self.pane.hwnd, SW_HIDE);
+                    PostMessageW(self.owner, FEED, self.pane.hwnd as WPARAM, 0);
+                }
+            }
+        } else if let Some(left) = beside {
+            self.at.set(hold.at);
+            self.go_small(Place { left, top: at.y - self.pane.px(SLOT / 2.0), room: room_at(at) });
+        } else if hold.small {
+            // It was pulled off the side, so it opens right there.
+            let (w, h) = self.size.get();
+            self.set_mode(PinMode::Open);
+            self.show_size();
+            self.at.set(POINT { x: at.x - w / 2, y: at.y - h / 2 });
+            self.move_inside();
+        }
+        true
+    }
+
+    fn mouse_left(&self) {
+        self.pane.mouse_inside.set(false);
+        // While its list is open, it stays the way it is.
+        let listed = LIST.with_borrow(|list| list.as_ref().is_some_and(|list| list.pin == self.pane.hwnd));
+        self.ui.set_hot(listed);
+        self.pane.send(WindowEvent::PointerExited);
+    }
+
+    /// Windows doesn't always say when the mouse left.
+    fn check_mouse(&self) {
+        if unsafe { WindowFromPoint(mouse()) } != self.pane.hwnd && self.hold.get().is_none() {
+            self.mouse_left();
+        }
     }
 
     /// Handles one message from Windows. None means Windows should do its usual thing.
     fn handle(&self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
-        let spot = || {
-            let (x, y) = (l as i16 as f32, (l >> 16) as i16 as f32);
-            LogicalPosition::new(x / self.scale.get(), y / self.scale.get())
-        };
         let button = PointerEventButton::Left;
+        let busy = matches!(self.mode.get(), PinMode::Crop | PinMode::Draw) || self.ui.get_naming();
         match message {
             WM_MOUSEMOVE => {
-                if !self.mouse_inside.replace(true) {
-                    say_when_it_leaves(self.hwnd);
+                if self.pane.mouse_came() {
+                    self.ui.set_hot(true);
+                    if self.mode.get() == PinMode::Small {
+                        self.raise(); // its name may be on top of the next one
+                    }
                 }
                 if !self.drag() {
-                    self.send(WindowEvent::PointerMoved { position: spot() });
+                    self.pane.send(WindowEvent::PointerMoved { position: self.pane.spot(l) });
                 }
             }
             WM_MOUSELEAVE => {
-                self.mouse_inside.set(false);
                 if self.hold.get().is_none() {
-                    self.send(WindowEvent::PointerExited);
+                    self.mouse_left();
+                } else {
+                    self.pane.mouse_inside.set(false);
                 }
             }
+            WM_RBUTTONDOWN => close_list(),
             WM_LBUTTONDOWN => {
-                let position = spot();
-                self.send(WindowEvent::PointerMoved { position });
-                self.hold.set(Some(Hold {
-                    mouse: mouse(),
-                    at: self.at.get(),
-                    size: self.size.get(),
-                    side: self.side(),
-                    moving: false,
-                }));
+                close_list();
+                let position = self.pane.spot(l);
+                self.pane.send(WindowEvent::PointerMoved { position });
+                if !self.ui.get_on_text() {
+                    self.name_it(); // a click next to the field is the end of typing
+                }
+                self.press();
                 self.raise();
-                unsafe { SetCapture(self.hwnd) };
-                self.send(WindowEvent::PointerPressed { position, button });
+                unsafe { SetCapture(self.pane.hwnd) };
+                self.pane.send(WindowEvent::PointerPressed { position, button });
             }
             WM_LBUTTONUP => {
-                let moved = self.hold.take().is_some_and(|hold| hold.moving);
+                let small = self.mode.get() == PinMode::Small;
+                let moved = self.let_go(false);
                 unsafe { ReleaseCapture() };
-                let position = spot();
-                self.send(match moved {
+                let position = self.pane.spot(l);
+                self.pane.send(match moved {
                     true => WindowEvent::PointerMoved { position },
                     false => WindowEvent::PointerReleased { position, button },
                 });
+                if small && !moved {
+                    self.open();
+                }
             }
+            WM_RBUTTONUP if !busy && self.hold.get().is_none() => self.show_list(),
             WM_CAPTURECHANGED => {
-                if self.hold.take().is_some() {
-                    self.send(WindowEvent::PointerExited);
+                if self.hold.get().is_some() {
+                    self.let_go(true);
+                    self.pane.send(WindowEvent::PointerExited);
                 }
             }
             WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
-                let shape = match self.side() {
-                    Side(0, 0) if self.ui.get_on_link() => IDC_ARROW,
-                    Side(0, 0) => IDC_SIZEALL,
-                    Side(_, 0) => IDC_SIZEWE,
-                    Side(0, _) => IDC_SIZENS,
-                    Side(x, y) if x == y => IDC_SIZENWSE,
-                    _ => IDC_SIZENESW,
+                let grab = self.hold.get().map(|hold| hold.grab).or_else(|| self.grab());
+                let shape = match grab {
+                    _ if self.ui.get_on_text() => IDC_IBEAM,
+                    _ if self.ui.get_on_link() || self.mode.get() == PinMode::Small => IDC_ARROW,
+                    None => IDC_ARROW,
+                    Some(Grab::Pen) => IDC_CROSS,
+                    Some(Grab::Move) => IDC_SIZEALL,
+                    Some(Grab::Resize(side) | Grab::Box(side)) => match side {
+                        Side(0, 0) => IDC_SIZEALL,
+                        Side(_, 0) => IDC_SIZEWE,
+                        Side(0, _) => IDC_SIZENS,
+                        Side(x, y) if x == y => IDC_SIZENWSE,
+                        _ => IDC_SIZENESW,
+                    },
                 };
                 unsafe { SetCursor(LoadCursorW(null_mut(), shape)) };
                 return Some(1);
             }
             WM_MOUSEACTIVATE => {
-                self.in_front.set(unsafe { GetForegroundWindow() });
-                return Some(MA_NOACTIVATE as LRESULT);
+                let front = unsafe { GetForegroundWindow() };
+                self.in_front.set(front);
+                // Back to it from another app, which gets the keyboard after this.
+                if busy && !is_ours(front) {
+                    BEFORE.set(front);
+                }
+                return Some(if busy { MA_ACTIVATE } else { MA_NOACTIVATE } as LRESULT);
+            }
+            WM_ACTIVATE => {
+                let active = w as u16 as u32 != WA_INACTIVE;
+                self.pane.send(WindowEvent::WindowActiveChanged(active));
+                if active {
+                    unsafe { SetFocus(self.pane.hwnd) };
+                } else {
+                    keyboard_went(l);
+                    self.name_it();
+                }
+            }
+            WM_KEYDOWN if w as u16 == VK_ESCAPE => {
+                if self.ui.get_naming() {
+                    self.ui.set_new_name(self.name());
+                }
+                self.finish();
+            }
+            WM_KEYDOWN if w as u16 == VK_RETURN && busy && !self.ui.get_naming() => self.done(),
+            WM_KEYDOWN if w as u16 == b'Z' as u16 && held(VK_CONTROL) && self.mode.get() == PinMode::Draw => {
+                if self.sheet.borrow().can_undo() {
+                    self.undo();
+                }
+            }
+            WM_KEYDOWN | WM_KEYUP | WM_CHAR | WM_SYSKEYDOWN | WM_SYSKEYUP => {
+                if !self.ui.get_naming() || !self.keyboard.hear(&self.pane.view, message, w, l) {
+                    return None;
+                }
+            }
+            PICKED => {
+                if let Some(act) = Act::ALL.get(w) {
+                    self.act(*act);
+                }
             }
             // It was dragged to a screen with another zoom level.
-            WM_DPICHANGED => self.follow_zoom(w as u16 as u32),
+            WM_DPICHANGED => {
+                self.pane.follow_zoom(w as u16 as u32);
+                self.stale.set(true);
+            }
             // A monitor was unplugged, or its size changed.
-            WM_DISPLAYCHANGE => self.move_inside(),
+            WM_DISPLAYCHANGE => {
+                self.finish();
+                if self.mode.get() == PinMode::Small {
+                    let Place { left, top, room } = self.place.get();
+                    let x = if left { room.left } else { room.right - 1 };
+                    self.go_small(Place { left, top, room: room_at(POINT { x, y: top }) });
+                } else {
+                    self.move_inside();
+                }
+            }
             WM_CLOSE => unsafe {
-                PostMessageW(self.owner, UNPIN, self.hwnd as WPARAM, 0);
+                PostMessageW(self.owner, UNPIN, self.pane.hwnd as WPARAM, 0);
             },
             _ => return None,
         }
@@ -447,12 +1245,177 @@ impl Pin {
 impl Drop for Pin {
     fn drop(&mut self) {
         let _ = self.ui.hide();
-        unsafe { DestroyWindow(self.hwnd) };
+        unsafe { DestroyWindow(self.pane.hwnd) };
     }
 }
 
 unsafe extern "system" fn on_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match find(hwnd).and_then(|pin| pin.handle(message, w, l)) {
+        Some(answer) => answer,
+        None => unsafe { DefWindowProcW(hwnd, message, w, l) },
+    }
+}
+
+// The list for a right-click
+
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    Open,
+    CopyPicture,
+    CopyText,
+    Crop,
+    Draw,
+    Rename,
+    Small,
+    Keep,
+    Unpin,
+}
+
+impl Act {
+    const ALL: [Act; 9] = [
+        Act::Open,
+        Act::CopyPicture,
+        Act::CopyText,
+        Act::Crop,
+        Act::Draw,
+        Act::Rename,
+        Act::Small,
+        Act::Keep,
+        Act::Unpin,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Act::Open => "Open",
+            Act::CopyPicture => "Copy picture",
+            Act::CopyText => "Copy text",
+            Act::Crop => "Crop",
+            Act::Draw => "Draw",
+            Act::Rename => "Rename",
+            Act::Small => "Make it small",
+            Act::Keep => "Keep on the shelf",
+            Act::Unpin => "Unpin",
+        }
+    }
+}
+
+struct List {
+    pane: Pane,
+    ui: PinList,
+    owner: HWND,
+    pin: HWND,
+    at: POINT,
+}
+
+impl List {
+    /// Shows it at the mouse. It closes as soon as something else is clicked.
+    fn open(pin: HWND, owner: HWND, first: &[Act], last: &[Act]) {
+        LIST.take();
+        let Ok(ui) = PinList::new() else { return };
+        let Some(pane) = Pane::new(LIST_NAME, on_list_message, 0, mouse()) else { return };
+        let hwnd = pane.hwnd;
+        let acts: Vec<Act> = first.iter().chain(last).copied().collect();
+        ui.set_names(ModelRc::new(VecModel::from_iter(
+            acts.iter().map(|act| SharedString::from(act.name())),
+        )));
+        ui.set_line(first.len() as i32);
+        ui.on_pick(move |i| {
+            let act = acts.get(i as usize).and_then(|act| Act::ALL.iter().position(|other| other == act));
+            // The pin goes first. If it needs the keyboard, it takes that from here.
+            unsafe {
+                PostMessageW(pin, PICKED, act.unwrap_or(usize::MAX), 0);
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+        });
+        ui.on_check_mouse(move || {
+            if unsafe { WindowFromPoint(mouse()) } != hwnd
+                && let Some(list) = LIST.with_borrow(Clone::clone)
+            {
+                list.pane.mouse_inside.set(false);
+                list.ui.set_hot(false);
+                list.pane.send(WindowEvent::PointerExited);
+            }
+        });
+        // Inside of the screen, and right beside the mouse if there's room.
+        let (at, room) = (mouse(), room_at(mouse()));
+        let (w, h, rim) = (pane.px(ui.get_canvas_w()), pane.px(ui.get_canvas_h()), pane.px(ui.get_rim()));
+        let x = (at.x - rim).min(room.right - w).max(room.left);
+        let y = if at.y - rim + h > room.bottom { at.y + rim - h } else { at.y - rim };
+        if ui.show().is_err() {
+            return;
+        }
+        LIST.set(Some(Rc::new(List { pane, ui, owner, pin, at: POINT { x, y: y.max(room.top) } })));
+    }
+
+    fn draw(&self, style: Style) {
+        Look::get(&self.ui).set_dark(style.dark);
+        let (at, size) = (self.at, [self.ui.get_canvas_w(), self.ui.get_canvas_h()]);
+        let [w, h] = size.map(|side| self.pane.px(side));
+        self.pane.draw(RECT { left: at.x, top: at.y, right: at.x + w, bottom: at.y + h }, 1.0);
+        if unsafe { IsWindowVisible(self.pane.hwnd) } == 0 {
+            let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            unsafe { SetWindowPos(self.pane.hwnd, self.owner, 0, 0, 0, 0, how) };
+            take_keyboard(self.pane.hwnd);
+        }
+    }
+
+    fn handle(&self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        let button = PointerEventButton::Left;
+        match message {
+            WM_MOUSEMOVE => {
+                if self.pane.mouse_came() {
+                    self.ui.set_hot(true);
+                }
+                self.pane.send(WindowEvent::PointerMoved { position: self.pane.spot(l) });
+            }
+            WM_MOUSELEAVE => {
+                self.pane.mouse_inside.set(false);
+                self.ui.set_hot(false);
+                self.pane.send(WindowEvent::PointerExited);
+            }
+            WM_LBUTTONDOWN => {
+                let position = self.pane.spot(l);
+                self.pane.send(WindowEvent::PointerMoved { position });
+                self.pane.send(WindowEvent::PointerPressed { position, button });
+            }
+            WM_LBUTTONUP => {
+                self.pane.send(WindowEvent::PointerReleased { position: self.pane.spot(l), button });
+            }
+            WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
+                unsafe { SetCursor(LoadCursorW(null_mut(), IDC_ARROW)) };
+                return Some(1);
+            }
+            WM_KEYDOWN if w as u16 == VK_ESCAPE => close_list(),
+            WM_ACTIVATE if w as u16 as u32 == WA_INACTIVE => {
+                keyboard_went(l);
+                unsafe { PostMessageW(self.pane.hwnd, WM_CLOSE, 0, 0) };
+            }
+            WM_CLOSE | WM_DISPLAYCHANGE => close_list(),
+            _ => return None,
+        }
+        Some(0)
+    }
+}
+
+impl Drop for List {
+    fn drop(&mut self) {
+        let _ = self.ui.hide();
+        unsafe { DestroyWindow(self.pane.hwnd) };
+    }
+}
+
+pub fn close_list() {
+    if let Some(list) = LIST.take() {
+        give_back_keyboard(list.pane.hwnd);
+        if let Some(pin) = find(list.pin) {
+            pin.check_mouse();
+        }
+    }
+}
+
+unsafe extern "system" fn on_list_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let list = LIST.with_borrow(|list| list.clone().filter(|list| list.pane.hwnd == hwnd));
+    match list.and_then(|list| list.handle(message, w, l)) {
         Some(answer) => answer,
         None => unsafe { DefWindowProcW(hwnd, message, w, l) },
     }

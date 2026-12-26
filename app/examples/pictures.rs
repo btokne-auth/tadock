@@ -11,6 +11,9 @@ mod convert;
 mod drawer;
 #[path = "../src/history.rs"]
 mod history;
+#[path = "../src/pinned.rs"]
+#[allow(dead_code)]
+mod pinned;
 mod pretend;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
@@ -22,22 +25,29 @@ mod saving;
 #[path = "../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
+#[path = "../src/turned.rs"]
+mod turned;
 
+use pinned::{Fed, Pixels, Sheet};
 use pretend::{Paper, Pretend, made, newest_view, pass, words};
 use reminders::Wish;
 use shelf::Load;
-use slint::platform::software_renderer::PremultipliedRgbaColor;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{Image, LogicalPosition, PhysicalSize, Rgb8Pixel, SharedPixelBuffer};
+use slint::{
+    Image, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel,
+};
 use std::path::PathBuf;
 use std::{cell::Cell, rc::Rc};
-use tadock_core::resize::resize;
+use tadock_core::pinned::{Crop, Pen};
 use tadock_core::store::{Draft, Store};
 use tadock_core::{Moment, read};
+use turned::turned;
 
 fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     let ui = TaDock::new().unwrap();
+    ui.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
     let view = newest_view();
     ui.show().unwrap();
     let _ = std::fs::remove_dir_all("pictures");
@@ -326,7 +336,7 @@ fn main() {
     ui.invoke_open_tour();
     snap("how to use");
     ui.global::<Look>().set_calm(true);
-    for (topic, pages) in [4, 4, 3, 4, 2, 2, 4].into_iter().enumerate() {
+    for (topic, pages) in [3, 4, 3, 4, 4, 2, 2, 4, 4].into_iter().enumerate() {
         for page in 0..pages {
             ui.global::<Tour>().set_topic(topic as i32);
             ui.global::<Tour>().set_page(page);
@@ -753,32 +763,213 @@ fn main() {
     snap("shelf, a long list");
     ui.invoke_fold();
 
+    pass(1000);
+
+    // A pin that is dragged onto the cat, and then it's on the shelf.
+    let middle = || (ui.get_goal_w() / 2.0, 20.0);
+    desk.carry(|| (ui.get_goal_w() / 2.0 + 160.0, 140.0));
+    pass(700);
+    snap("a pin is dragged");
+    desk.carry(middle);
+    snap("a pin over the cat");
+    ui.global::<Look>().set_dark(true);
+    snap("a pin over the cat, dark");
+    ui.global::<Look>().set_dark(false);
+    assert!(desk.carried(true));
+    let details = "pin 640 360 0 0 640 360 10 10 640\nwhole ".into();
+    let (name, words, path) =
+        ("Lunch place".into(), "Team lunch bukas 12nn".into(), "Lunch place.png".into());
+    assert_eq!(desk.feed(Some(&Fed { id: None, name, words, path, details })), Some(true));
+    snap("a pin on the shelf");
+    pass(6000);
+    ui.invoke_open();
+    pass(400);
+    tool(4.0);
+    snap("shelf with a pin");
+    point(200.0, row(0.0));
+    snap("shelf, mouse on a pin");
+    ui.invoke_fold();
+    pass(1000);
+
     // Pinned snaps. The picture in them is the card above, because that's at hand.
-    for (name, size, dark) in
-        [("pinned", 1.0, false), ("pinned, dark", 1.0, true), ("pinned, made smaller", 0.6, false)]
-    {
+    pins(scale, card, |name, page, w, h, dark| {
+        let name = format!("{:02} {name}", count.replace(count.get() + 1));
+        save(&name, &on_wallpaper(page, w, h, dark));
+    });
+}
+
+/// Every way a pin can look, and its list.
+fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgbaColor], u32, u32, bool)) {
+    let mut sheet = Sheet::new(card);
+    let (w, h) = sheet.whole();
+    let whole = Crop::whole((w, h));
+    // What someone could do with it: a circle, a line under some words, and a crop.
+    let ring = |i: i32| {
+        let turn = i as f32 / 30.0 * std::f32::consts::TAU - 0.4;
+        (w as f32 * 0.21 + turn.cos() * w as f32 * 0.17, h as f32 * 0.42 + turn.sin() * h as f32 * 0.12)
+    };
+    let mark = |i: i32| (w as f32 * (0.1 + 0.02 * i as f32), h as f32 * 0.62 + (i % 3) as f32);
+    let line = |sheet: &mut Sheet, pen: Pen, at: &dyn Fn(i32) -> (f32, f32), points: i32| {
+        sheet.pen_down(pen, pen.wide() * scale, at(0));
+        (1..points).for_each(|i| _ = sheet.pen_to(at(i)));
+        sheet.pen_up();
+    };
+    let part = Crop { x: w / 14, y: h / 5, w: w * 3 / 5, h: h / 2 };
+    type Set = fn(&Pinned);
+    // All of a white picture is still in the box.
+    let white: Set = |pin| {
+        let mut picture = Pixels::new(pin.get_w() as u32, pin.get_h() as u32);
+        picture.make_mut_bytes().fill(255);
+        pin.set_picture(Image::from_rgb8(picture));
+        pin.set_crop_x(0.0);
+        pin.set_crop_y(0.0);
+        pin.set_crop_w(pin.get_w());
+        pin.set_crop_h(pin.get_h());
+    };
+    let looks: [(&str, PinMode, f32, bool, Set); 28] = [
+        ("pinned", PinMode::Open, 1.0, false, |_| {}),
+        ("pinned, dark", PinMode::Open, 1.0, true, |_| {}),
+        ("pinned, mouse on it", PinMode::Open, 1.0, false, |pin| pin.set_hot(true)),
+        ("pinned, mouse on it, dark", PinMode::Open, 1.0, true, |pin| pin.set_hot(true)),
+        ("pinned, made smaller", PinMode::Open, 0.5, false, |pin| {
+            pin.set_name("The one from the group chat about lunch".into());
+        }),
+        ("pinned, made smaller, mouse on it", PinMode::Open, 0.5, false, |pin| {
+            pin.set_name("The one from the group chat about lunch".into());
+            pin.set_hot(true);
+            pin.set_to_left(true);
+        }),
+        ("pinned, very small", PinMode::Open, 0.15, false, |pin| pin.set_hot(true)),
+        ("pinned, a new name", PinMode::Open, 0.5, false, |pin| {
+            pin.set_hot(true);
+            pin.invoke_type_name();
+        }),
+        ("pinned, a new name, dark", PinMode::Open, 0.5, true, |pin| pin.invoke_type_name()),
+        ("pinned, copied", PinMode::Open, 0.5, false, |pin| {
+            pin.set_hot(true);
+            pin.set_note("Picture copied".into());
+        }),
+        ("pinned, crop", PinMode::Crop, 1.0, false, |_| {}),
+        ("pinned, crop, dark", PinMode::Crop, 1.0, true, |_| {}),
+        ("pinned, very small, crop", PinMode::Crop, 0.15, false, |_| {}),
+        ("a white one, crop", PinMode::Crop, 0.5, false, white),
+        ("a white one, crop, dark", PinMode::Crop, 0.5, true, white),
+        ("pinned, draw", PinMode::Draw, 1.0, false, |pin| pin.set_can_undo(true)),
+        ("pinned, draw, dark", PinMode::Draw, 1.0, true, |pin| pin.set_pen(3)),
+        ("pinned, very small, draw", PinMode::Draw, 0.15, false, |pin| pin.set_pen(2)),
+        ("small cat", PinMode::Small, 1.0, false, |_| {}),
+        ("small cat, mouse on it", PinMode::Small, 1.0, false, |pin| pin.set_hot(true)),
+        ("small cat, on the left", PinMode::Small, 1.0, true, |pin| pin.set_left(true)),
+        ("small cat, on the left, mouse on it", PinMode::Small, 1.0, true, |pin| {
+            pin.set_left(true);
+            pin.set_hot(true);
+            pin.set_name("The one from the group chat about lunch".into());
+        }),
+        ("small paw", PinMode::Small, 1.0, false, |pin| pin.set_paw(true)),
+        ("small paw, mouse on it", PinMode::Small, 1.0, false, |pin| {
+            pin.set_paw(true);
+            pin.set_hot(true);
+        }),
+        ("small paw, on the left", PinMode::Small, 1.0, true, |pin| {
+            pin.set_paw(true);
+            pin.set_left(true);
+        }),
+        ("small paw, on the left, mouse on it", PinMode::Small, 1.0, true, |pin| {
+            pin.set_paw(true);
+            pin.set_left(true);
+            pin.set_hot(true);
+        }),
+        ("pin in the hand", PinMode::Held, 1.0, false, |_| {}),
+        ("pin in the hand, dark", PinMode::Held, 1.0, true, |_| {}),
+    ];
+    for (name, mode, size, dark, set) in looks {
+        if mode == PinMode::Draw && !sheet.can_undo() {
+            line(&mut sheet, Pen::Red, &ring, 31);
+            line(&mut sheet, Pen::Marker, &mark, 20);
+        }
         let pin = Pinned::new().unwrap();
         let view = newest_view();
         pin.show().unwrap();
-        pin.global::<Look>().set_dark(dark);
-        let new = |side: u32| (side as f32 * size) as u32;
-        let (w, h) = (new(card.width()), new(card.height()));
-        let from = (card.width() as usize, card.height() as usize);
-        let mut picture = SharedPixelBuffer::new(w, h);
-        picture.make_mut_bytes().copy_from_slice(&resize(card.as_bytes(), from, (w as usize, h as usize)));
-        pin.set_picture(Image::from_rgb8(picture));
-        pin.set_w(w as f32);
-        pin.set_h(h as f32);
+        let look = pin.global::<Look>();
+        look.set_dark(dark);
+        look.set_cat(if dark { Cat::Calico } else { Cat::Tilapia });
+        pin.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
+        pin.set_name("Team lunch".into());
         view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
-        let (w, h) = (pin.get_canvas_w().round() as u32, pin.get_canvas_h().round() as u32);
-        view.set_size(PhysicalSize::new(w, h));
-        let mut page = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
-        view.draw_if_needed(|r| {
-            r.render(&mut page, w as usize);
-        });
-        let name = format!("{:02} {name}", count.replace(count.get() + 1));
-        save(&name, &on_wallpaper(&page, w, h, dark));
+        view.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let new = |side: i32| ((side as f32 * size) as i32).max(1);
+        sheet.set_crop(whole);
+        pin.set_picture(sheet.picture(true, (new(w), new(h))));
+        pin.set_w(new(w) as f32);
+        pin.set_h(new(h) as f32);
+        pin.set_crop_x(new(part.x) as f32);
+        pin.set_crop_y(new(part.y) as f32);
+        pin.set_crop_w(new(part.w) as f32);
+        pin.set_crop_h(new(part.h) as f32);
+        sheet.set_crop(part);
+        let (glimpse, (gw, gh)) = sheet.glimpse(scale);
+        pin.set_glimpse(glimpse);
+        pin.set_glimpse_w(gw as f32);
+        pin.set_glimpse_h(gh as f32);
+        pin.set_mode(mode);
+        pass(300);
+        set(&pin);
+        pass(700);
+        let size = (pin.get_canvas_w().round() as u32, pin.get_canvas_h().round() as u32);
+        let mut page = draw(&view, size);
+        let solid = pin.get_solid();
+        for p in &mut page {
+            let less = |c: u8| (c as f32 * solid) as u8;
+            *p = PremultipliedRgbaColor {
+                red: less(p.red),
+                green: less(p.green),
+                blue: less(p.blue),
+                alpha: less(p.alpha),
+            };
+        }
+        done(name, &page, size.0, size.1, dark);
     }
+    for (name, names, thin, dark) in [
+        (
+            "pin list",
+            [
+                "Copy picture",
+                "Copy text",
+                "Crop",
+                "Draw",
+                "Rename",
+                "Make it small",
+                "Keep on the shelf",
+                "Unpin",
+            ]
+            .as_slice(),
+            5,
+            false,
+        ),
+        ("small pin list, dark", ["Open", "Copy picture", "Keep on the shelf", "Unpin"].as_slice(), 2, true),
+    ] {
+        let list = PinList::new().unwrap();
+        let view = newest_view();
+        list.show().unwrap();
+        list.global::<Look>().set_dark(dark);
+        list.set_names(ModelRc::new(VecModel::from_iter(names.iter().map(|name| SharedString::from(*name)))));
+        list.set_line(thin);
+        view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        let size = ((list.get_canvas_w() * scale) as u32, (list.get_canvas_h() * scale) as u32);
+        view.set_size(PhysicalSize::new(size.0, size.1));
+        view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(60.0, 66.0) });
+        done(name, &draw(&view, size), size.0, size.1, dark);
+    }
+}
+
+fn draw(view: &MinimalSoftwareWindow, (w, h): (u32, u32)) -> Vec<PremultipliedRgbaColor> {
+    view.set_size(PhysicalSize::new(w, h));
+    view.request_redraw();
+    let mut page = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+    view.draw_if_needed(|r| {
+        r.render(&mut page, w as usize);
+    });
+    page
 }
 
 /// A spot counted from the top left of the panel's column.

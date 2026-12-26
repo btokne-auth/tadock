@@ -192,7 +192,7 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <[int]> rows: [3, 3, 2, 3, 2]; // how many every group has
+    property <[int]> rows: [4, 3, 2, 3, 2]; // how many every group has
     property <length> space: room - 136px;
     property <length> pulled; // how far down it was scrolled
     property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
@@ -241,7 +241,7 @@ export component SettingsScreen inherits Rectangle {
         }
         Group {
             y: 0px; visible: above == 0;
-            rows: 3;
+            rows: 4;
             name: "Your cat";
             Text { x: parent.width - self.width - 14px; y: 0px; height: 22px; text: cats.kind; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
             cats := Cats { y: 24px; height: 72px; pick(cat) => { Settings.set-cat(cat); root.wag(); } }
@@ -260,6 +260,17 @@ export component SettingsScreen inherits Rectangle {
                         edited(text) => { Settings.name-cat(text); }
                         accepted => { if (Settings.cat-name != "") { root.wag(); } }
                     }
+                }
+            }
+            Setting {
+                y: 132px; name: "Small pins";
+                Choices {
+                    x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                    names: ["Cat", "Paw"];
+                    each: 52px;
+                    size: 13px;
+                    picked: Settings.paw ? 1 : 0;
+                    pick(i) => { Settings.set-paw(i == 1); }
                 }
             }
         }

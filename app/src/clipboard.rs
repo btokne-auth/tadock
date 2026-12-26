@@ -1,6 +1,7 @@
-//! Copy and paste: text, and files the way Explorer copies them.
+//! Copy and paste: text, pictures, and files the way Explorer copies them.
 
 use crate::computer::wide;
+use crate::pinned::Pixels;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::null;
@@ -9,8 +10,9 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 
-/// Windows' number for plain text on the clipboard, and for files.
+/// Windows' number for plain text on the clipboard, for a picture, and for files.
 pub const TEXT: u32 = 13;
+const PICTURE: u32 = 8;
 pub const FILES: u32 = 15;
 /// More letters than this in one go would make typing slow. It's about 40 pages.
 pub const MOST_LETTERS: usize = 100_000;
@@ -39,6 +41,22 @@ pub fn copy_file(owner: HWND, path: &Path) -> bool {
     // Pasting makes a copy, and never moves the original.
     let how = number("Preferred DropEffect");
     put(owner, &[(FILES, file_list(&[path.into()])), (how, 1u32.to_le_bytes().to_vec())])
+}
+
+/// Copies a picture, so it can be pasted in a chat or a document.
+pub fn copy_picture(owner: HWND, picture: &Pixels) -> bool {
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let row = (w * 3).next_multiple_of(4);
+    // How long this part is, the size, one layer with 24 bits per pixel, and nothing special.
+    let head = [40, w as u32, h as u32, 1 | 24 << 16, 0, (row * h) as u32, 0, 0, 0, 0];
+    let mut bytes: Vec<u8> = head.iter().flat_map(|n: &u32| n.to_le_bytes()).collect();
+    bytes.reserve(row * h);
+    // The last row comes first, and blue before red.
+    for line in picture.as_bytes().chunks_exact(w * 3).rev() {
+        bytes.extend(line.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]));
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+    }
+    put(owner, &[(PICTURE, bytes)])
 }
 
 /// The way Windows hands files from one app to another.

@@ -1,6 +1,7 @@
 //! What the examples that draw pictures need: a computer that is only pretended, and a clock that only
 //! moves when we say so.
 
+use crate::pinned::Fed;
 use crate::reminders::Wish;
 use crate::shelf::Load;
 use crate::{convert, reminders};
@@ -82,6 +83,7 @@ impl reminders::Computer for Pretend {
         Duration::ZERO
     }
     fn pin_again(&self) {}
+    fn pin(&self, _fed: Fed) {}
     fn choose(&self, _wish: Wish) {}
     fn cut_sound(&self, _file: &Path, _part: Part) {}
     fn has(&self, _way: Way) -> bool {

@@ -3,7 +3,7 @@ import "../fonts/Geist-Regular.ttf";
 import "../fonts/Geist-Medium.ttf";
 import "../fonts/Geist-SemiBold.ttf";
 import { Cat, Look } from "look.slint";
-import { CatHead, CatPaws, CatTail, Mood } from "cat.slint";
+import { CatHead, CatPaws, CatTail, Mood, Turned } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
 import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Folder, Picker, Reminders, Saving, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour } from "data.slint";
 import { ListScreen } from "list.slint";
@@ -14,11 +14,11 @@ import { ShelfScreen, TextScreen } from "shelf.slint";
 import { ConvertScreen, DropCard, MadeCard, MakingCard, ProblemCard } from "convert.slint";
 import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
 import { Banner, NoticesScreen } from "notices.slint";
-import { Pinned } from "pin.slint";
+import { PinList, PinMode, Pinned } from "pin.slint";
 import { SavingScreen } from "saving.slint";
 import { TourScreen } from "tour.slint";
 
-export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Folder, Picker, Pinned, Reminders, Saving, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour }
+export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, Past, Folder, Picker, PinList, PinMode, Pinned, Reminders, Saving, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour, Turned }
 
 // nap: only the cat. rest: the pill. open (the list), history, edit, settings, notices (a page of the settings), saving
 // (where new files go), tour ("How to use"), snippets, snippet (adding or changing one), case, convert, shelf and text
@@ -206,11 +206,12 @@ export component TaDock inherits Window {
         : mode == Mode.convert ? { w: 424px, h: convert.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.shelf ? { w: 424px, h: shelf.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.text ? { w: 424px, h: text.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.dropped && Dropped.pin ? { w: 300px, h: 76px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
         : mode == Mode.dropped ? { w: 384px, h: 124px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
         : mode == Mode.making ? { w: 324px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.made ? { w: 364px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.problem ? { w: 372px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.05 }
-        : mode == Mode.tour ? { w: 424px, h: Tour.topic < 0 ? 344px : 362px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.tour ? { w: 424px, h: Tour.topic < 0 ? 424px : 362px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.notices ? { w: 424px, h: notices.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.saving ? { w: 424px, h: saving.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -408,10 +409,11 @@ export component TaDock inherits Window {
             }
             // Only there while it's open, because its scenes keep moving.
             if mode == Mode.tour: TourScreen {
-                x: 0px; y: 0px; width: 424px; height: 362px;
+                x: 0px; y: 0px; width: 424px; height: Tour.topic < 0 ? 424px : 362px;
                 back => { root.leave-page(); }
                 finish => { root.open-list(); }
-                try(topic) => { if (topic == 0) { mode = Mode.settings; } else if (topic == 1) { root.open-list(); } else { root.use(topic == 2 ? 0 : topic - 2); } }
+                // A pin starts with a snap, too.
+                try(topic) => { if (topic == 8) { mode = Mode.settings; } else if (topic < 2) { root.open-list(); } else { root.use(topic < 4 ? 0 : topic - 3); } }
             }
             Screen {
                 on: mode == Mode.snippets;
@@ -479,7 +481,7 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.dropped;
-                x: 0px; y: 0px; width: 384px; height: 124px;
+                x: 0px; y: 0px; width: Dropped.pin ? 300px : 384px; height: Dropped.pin ? 76px : 124px;
                 DropCard { }
             }
             Screen {

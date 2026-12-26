@@ -1,9 +1,12 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
+use crate::pinned::{Fed, Pixels};
 use crate::reminders::{Computer, Wish};
 use crate::shelf::Load;
-use crate::window::{MESSAGE_CLOSED, PIN_AGAIN, hide_from_sharing, last_shot, listen, our_window, pull};
+use crate::window::{
+    MESSAGE_CLOSED, PIN_AGAIN, hide_from_sharing, last_shot, listen, our_window, pin_fed, pull,
+};
 use crate::{office, sound, workshop};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -115,6 +118,10 @@ impl Computer for Laptop {
 
     fn pin_again(&self) {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
+    }
+
+    fn pin(&self, fed: Fed) {
+        pin_fed(fed);
     }
 
     fn choose(&self, wish: Wish) {
@@ -264,15 +271,37 @@ fn far_away(path: &Path) -> bool {
     root.starts_with(r"\\") || unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == REMOTE
 }
 
-fn or_sorry(copied: bool) -> bool {
+pub fn or_sorry(copied: bool) -> bool {
     if !copied {
         say_sorry("Another app is using the clipboard, so nothing was copied. Please try again.");
     }
     copied
 }
 
+/// Saves a picture of a pin next to the other screenshots. This waits until it's done, because the pin goes
+/// away after it. None if it didn't work. The user already knows then.
+pub fn save_pixels(name: &str, picture: &Pixels) -> Option<PathBuf> {
+    let pixels = picture.as_bytes().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+    let bytes = Picture { w: picture.width() as usize, h: picture.height() as usize, pixels }.to_png();
+    let folder = shelf_folder()?;
+    std::fs::create_dir_all(&folder)
+        .and_then(|()| files::save(&folder, name, "png", &bytes))
+        .inspect_err(|why| Laptop.trouble(&why.to_string()))
+        .ok()
+}
+
+/// None if it's gone, or not a picture that TaDock saved.
+pub fn read_pixels(path: &Path) -> Option<Pixels> {
+    let picture = Picture::from_png(&std::fs::read(path).ok()?)?;
+    let mut pixels = Pixels::new(picture.w as u32, picture.h as u32);
+    for (new, old) in pixels.make_mut_bytes().chunks_exact_mut(3).zip(picture.pixels.chunks_exact(4)) {
+        new.copy_from_slice(&old[..3]);
+    }
+    Some(pixels)
+}
+
 /// Where screenshots are that only exist on the shelf.
-fn shelf_folder() -> Option<PathBuf> {
+pub fn shelf_folder() -> Option<PathBuf> {
     folder().map(|folder| folder.join("shelf"))
 }
 

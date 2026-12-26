@@ -9,15 +9,18 @@ use crate::clipboard::{TooLong, copy, paste};
 use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, shelf_pictures, wide};
 use crate::convert::News;
 use crate::full_screen::{FullScreen, class};
+use crate::keyboard::{Keyboard, held, is_held_key};
 use crate::picture::Picture;
-use crate::pin::{self, Pin, UNPIN};
+use crate::pin::{self, FEED, Pin, Style, UNPIN};
+use crate::pinned::Fed;
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
-use crate::{Look, Mode, Snap, TaDock, drag, drop};
+use crate::turned::turned;
+use crate::{Look, Mode, Settings, Snap, TaDock, Turned, drag, drop};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, SharedString};
+use slint::platform::{Clipboard, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
@@ -69,6 +72,8 @@ pub const NEWS: u32 = WM_APP + 9;
 pub const CHOSEN: u32 = WM_APP + 10;
 /// Something is pulled off the shelf.
 const PULL: u32 = WM_APP + 11;
+/// Someone clicked a pin on the shelf. (WM_APP + 12 puts one there.)
+const PIN_FED: u32 = WM_APP + 13;
 /// Windows sends this when the mouse leaves the window.
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
@@ -81,8 +86,9 @@ pub const EDGE: f32 = 8.0;
 
 thread_local!(static NOTCH: OnceCell<Rc<Notch>> = const { OnceCell::new() });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
-// What the mouse is about to pull off the shelf.
+// What the mouse is about to pull off the shelf, and what is about to be pinned again.
 thread_local!(static PULLED: RefCell<Option<Load>> = const { RefCell::new(None) });
+thread_local!(static PINNED: RefCell<Option<Fed>> = const { RefCell::new(None) });
 /// TaDock's windows are left out when the screen is shared or recorded.
 static UNSEEN: AtomicBool = AtomicBool::new(false);
 
@@ -179,7 +185,7 @@ struct Notch {
     away: Cell<Option<Moment>>,
     /// The app that was in use before TaDock opened, to go back to it after.
     app_before: Cell<HWND>,
-    first_half: Cell<Option<u16>>,
+    keyboard: Keyboard,
     /// Messages that Windows gives a number to while running.
     wake: u32,
     taskbar_back: u32,
@@ -189,9 +195,12 @@ pub fn run() {
     std::panic::set_hook(Box::new(|problem| {
         let text =
             format!("TaDock had a problem and has to close.\n\nPlease send a picture of this:\n{problem}");
-        unsafe {
-            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(NAME).as_ptr(), MB_ICONWARNING | MB_TOPMOST)
-        };
+        // On its own thread, so nothing else in TaDock goes on while this is open.
+        let message = std::thread::spawn(move || unsafe {
+            let (text, name) = (wide(&text), wide(NAME));
+            MessageBoxW(null_mut(), text.as_ptr(), name.as_ptr(), MB_ICONWARNING | MB_TOPMOST)
+        });
+        let _ = message.join();
     }));
 
     unsafe {
@@ -242,7 +251,7 @@ pub fn run() {
         full_screen: FullScreen::default(),
         away: Cell::new(None),
         app_before: Cell::new(null_mut()),
-        first_half: Cell::new(None),
+        keyboard: Keyboard::default(),
         wake: message_named("TaDockOpen"),
         taskbar_back: message_named("TaskbarCreated"),
     });
@@ -359,6 +368,7 @@ impl Notch {
                 }
             }
         };
+        self.ui.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
         self.ui.on_check_mouse(with(|n| {
             if unsafe { WindowFromPoint(mouse()) } != n.hwnd {
                 n.mouse_inside.set(false);
@@ -405,8 +415,8 @@ impl Notch {
             self.follow_mode();
             self.fit(true);
             self.draw();
-            pin::draw_all(self.ui.global::<Look>().get_dark());
-            if self.view.has_active_animations() {
+            pin::draw_all(self.style());
+            if self.view.has_active_animations() || pin::any_moves() {
                 // Wait for the screen's next frame. The short sleep is for computers that don't wait.
                 let asked = Instant::now();
                 unsafe { DwmFlush() };
@@ -428,6 +438,13 @@ impl Notch {
                 self.time_to_look();
             }
         }
+    }
+
+    /// How pins look.
+    fn style(&self) -> Style {
+        let look = self.ui.global::<Look>();
+        let paw = self.ui.global::<Settings>().get_paw();
+        Style { dark: look.get_dark(), calm: look.get_calm(), cat: look.get_cat(), paw }
     }
 
     /// The alarm rang, the laptop woke up, or its clock was changed.
@@ -790,13 +807,28 @@ impl Notch {
     fn pin_snap(&self) {
         let Some((shot, at)) = self.shot.take() else { return };
         let name = self.ui.global::<Snap>().get_name();
-        pin::add(self.hwnd, &shot, at, name, self.ui.global::<Look>().get_dark());
+        pin::add(self.hwnd, &shot, at, &name, &self.desk.snap_text(), self.style());
         self.desk.card_over();
     }
 
     fn unpin(&self, window: HWND) {
         let pin = pin::take_off(window);
-        self.unpinned.replace(pin.filter(|pin| self.desk.unpinned(pin.name())));
+        self.unpinned.replace(pin.filter(|pin| self.desk.unpinned(&pin.name())));
+    }
+
+    /// A pin goes on the shelf, and off the screen.
+    fn feed(&self, window: HWND) {
+        match self.desk.feed(pin::keep(window).as_ref()) {
+            Some(undo) => _ = self.unpinned.replace(pin::take_off(window).filter(|_| undo)),
+            None => pin::stays(window),
+        }
+    }
+
+    /// Something from the shelf goes on the screen.
+    fn pin_fed(&self) {
+        if let Some(fed) = PINNED.take() {
+            pin::add_fed(self.hwnd, fed, self.style());
+        }
     }
 
     fn send(&self, event: WindowEvent) {
@@ -835,19 +867,6 @@ impl Notch {
         slid
     }
 
-    fn press(&self, text: impl Into<SharedString>, again: bool) {
-        let text = text.into();
-        self.send(if again {
-            WindowEvent::KeyPressRepeated { text }
-        } else {
-            WindowEvent::KeyPressed { text }
-        });
-    }
-
-    fn release(&self, text: impl Into<SharedString>) {
-        self.send(WindowEvent::KeyReleased { text: text.into() });
-    }
-
     /// Handles one message from Windows. None means Windows should do its usual thing.
     fn handle(&self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         match message {
@@ -869,6 +888,7 @@ impl Notch {
                 }
             }
             WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                pin::close_list();
                 let left = message == WM_LBUTTONDOWN;
                 let position = self.spot(l);
                 self.send(WindowEvent::PointerMoved { position });
@@ -987,31 +1007,18 @@ impl Notch {
             WM_CHAR if self.deaf.get() => {}
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 self.deaf.set(false);
-                let again = l & (1 << 30) != 0;
                 match w as u16 {
                     VK_ESCAPE => self.ui.invoke_escaped(),
                     VK_F4 if message == WM_SYSKEYDOWN => self.ui.invoke_fold(),
-                    code => match key(code) {
-                        Some(key) => self.press(key, again),
-                        // Shortcuts like Ctrl + C.
-                        None if held(VK_CONTROL)
-                            && !held(VK_MENU)
-                            && (b'A' as u16..=b'Z' as u16).contains(&code) =>
-                        {
-                            self.press((code as u8 as char).to_ascii_lowercase(), again);
-                        }
-                        None => return None,
-                    },
+                    _ if self.keyboard.hear(&self.view, message, w, l) => {}
+                    _ => return None,
                 }
             }
-            WM_KEYUP | WM_SYSKEYUP => match key(w as u16) {
-                Some(key) => self.release(key),
-                None if held(VK_CONTROL) && (b'A' as usize..=b'Z' as usize).contains(&w) => {
-                    self.release((w as u8 as char).to_ascii_lowercase());
+            WM_KEYUP | WM_SYSKEYUP | WM_CHAR => {
+                if !self.keyboard.hear(&self.view, message, w, l) {
+                    return None;
                 }
-                None => return None,
-            },
-            WM_CHAR => self.typed(w as u16, l & (1 << 30) != 0),
+            }
             // Alt on its own would open a menu that doesn't exist.
             WM_SYSCOMMAND if w & 0xFFF0 == SC_KEYMENU as usize => {}
 
@@ -1034,6 +1041,8 @@ impl Notch {
             READ_DONE => self.read_done(),
             PIN => self.pin_snap(),
             UNPIN => self.unpin(w as HWND),
+            FEED => self.feed(w as HWND),
+            PIN_FED => self.pin_fed(),
             MESSAGE_CLOSED if self.in_use.get() => unsafe {
                 SetForegroundWindow(self.hwnd);
             },
@@ -1104,31 +1113,6 @@ impl Notch {
         }
         Some(0)
     }
-
-    /// One typed letter. Letters outside the basic set (like emoji) arrive in two halves.
-    fn typed(&self, half: u16, again: bool) {
-        let halves = match (self.first_half.take(), half) {
-            (None, 0xD800..=0xDBFF) => return self.first_half.set(Some(half)),
-            (Some(first), 0xDC00..=0xDFFF) => vec![first, half],
-            _ => vec![half],
-        };
-        let Some(Ok(letter)) = char::decode_utf16(halves).next() else { return };
-        if letter.is_control() {
-            return;
-        }
-        // Some keyboards type letters with Ctrl + Alt. Those are letters, not shortcuts.
-        let both = held(VK_CONTROL) && held(VK_MENU);
-        if both {
-            self.release(Key::Control);
-            self.release(Key::Alt);
-        }
-        self.press(letter, again);
-        self.release(letter);
-        if both {
-            self.press(Key::Control, false);
-            self.press(Key::Alt, false);
-        }
-    }
 }
 
 unsafe extern "system" fn another_window(
@@ -1189,6 +1173,22 @@ pub fn pull(load: Load) {
 
 pub fn pulled_along() {
     with_notch(Notch::pulled_along);
+}
+
+/// This is on the shelf, and someone clicked it. A new window waits until that click is handled.
+pub fn pin_fed(fed: Fed) {
+    PINNED.replace(Some(fed));
+    unsafe { PostMessageW(our_window(), PIN_FED, 0, 0) };
+}
+
+/// A pin is dragged, and the mouse is here now. True if the cat would take it.
+pub fn carry(at: POINT) -> bool {
+    with_notch(|notch| !notch.has_to_hide() && notch.desk.carry(|| on_panel(notch, at.x, at.y)))
+}
+
+/// It was let go, or the drag stopped and `dropped` is false. True if the cat takes it. Then TaDock gets `FEED`.
+pub fn carried(dropped: bool) -> bool {
+    with_notch(|notch| notch.desk.carried(dropped))
 }
 
 /// Leaves a window out of what is shared, if the user wants that. False if Windows doesn't do it.
@@ -1277,35 +1277,4 @@ pub fn listen(which: i32, keys: Option<Keys>) -> bool {
         how |= if on { key } else { 0 };
     }
     unsafe { RegisterHotKey(our_window(), id, how, keys.code as u32) != 0 }
-}
-
-/// Ctrl, Alt, Shift and the Windows key, which only do something together with another key.
-fn is_held_key(code: VIRTUAL_KEY) -> bool {
-    matches!(code, VK_CONTROL | VK_MENU | VK_SHIFT | VK_LWIN | VK_RWIN)
-}
-
-fn held(code: VIRTUAL_KEY) -> bool {
-    unsafe { GetKeyState(code as i32) < 0 }
-}
-
-/// Keys that are not letters.
-fn key(code: VIRTUAL_KEY) -> Option<Key> {
-    Some(match code {
-        VK_BACK => Key::Backspace,
-        VK_TAB => Key::Tab,
-        VK_RETURN => Key::Return,
-        VK_DELETE => Key::Delete,
-        VK_LEFT => Key::LeftArrow,
-        VK_RIGHT => Key::RightArrow,
-        VK_UP => Key::UpArrow,
-        VK_DOWN => Key::DownArrow,
-        VK_HOME => Key::Home,
-        VK_END => Key::End,
-        VK_PRIOR => Key::PageUp,
-        VK_NEXT => Key::PageDown,
-        VK_SHIFT => Key::Shift,
-        VK_CONTROL => Key::Control,
-        VK_MENU => Key::Alt,
-        _ => return None,
-    })
 }

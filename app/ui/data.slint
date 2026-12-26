@@ -223,7 +223,8 @@ export global Snippets {
     callback back();
 }
 
-export enum Kept { file, folder, picture, link, text }
+// A pin is a screenshot that goes back on the screen.
+export enum Kept { file, folder, picture, pin, link, text }
 
 // One row on the shelf.
 export struct Shelved {
@@ -263,6 +264,7 @@ export global Shelf {
     callback scroll(int); // to this many rows above
     callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
     callback copy(int);
+    callback pin(int); // a pin that is on the shelf goes back on the screen
     callback pull(int); // the mouse holds it, and pulls it out of the panel
     callback copy-words(int);
     callback open(int);
@@ -347,6 +349,7 @@ export global Dropped {
     in property <int> zone: -1; // 0: Convert or Snippet, 1: Remind me, 2: Keep
     in property <bool> can-convert;
     in property <bool> text; // it's text, so the first place is for a snippet
+    in property <bool> pin; // it's a pinned snap, which can only go on the shelf
 }
 
 // "How to use": which topic is open, and which page of it. -1 is the list of topics.
@@ -389,6 +392,7 @@ export global Settings {
     in property <int> look; // 0: like Windows, 1: light, 2: dark
     in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <bool> case-copies; // picking a case also copies the text
+    in property <bool> paw; // a small pin is a paw, and not a cat
     in property <bool> hides; // nobody sees TaDock when the screen is shared
     in property <string> hides-note; // why that doesn't work
     in property <int> finished; // how many finished reminders are saved
@@ -414,6 +418,7 @@ export global Settings {
     callback set-look(int);
     callback set-cat(Cat);
     callback name-cat(string);
+    callback set-paw(bool);
     callback set-shelf(int);
     callback set-case-copies(bool);
     callback set-hides(bool);

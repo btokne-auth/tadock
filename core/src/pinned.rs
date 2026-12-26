@@ -1,0 +1,282 @@
+//! A snap that is pinned on the screen: the part of it that shows, what is drawn on it, where it goes when
+//! it's small, and how all of that is saved on the shelf.
+
+use crate::resize::Side;
+use std::fmt::{self, Write};
+use std::str::FromStr;
+
+/// Nobody draws more than this in one go.
+const MOST_POINTS: usize = 20_000;
+/// The curves of a line are drawn as short straight pieces, about this long.
+const PIECE: f32 = 2.0;
+
+/// The part of a snap that shows, in its own pixels.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Crop {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Crop {
+    pub fn whole((w, h): (i32, i32)) -> Crop {
+        Crop { x: 0, y: 0, w, h }
+    }
+
+    /// One side or corner is pulled this far, or all of it is moved. It always stays inside the snap, and is
+    /// never smaller than `least`.
+    pub fn pulled(self, side: Side, by: (i32, i32), snap: (i32, i32), least: i32) -> Crop {
+        let one = |way: i32, from: i32, len: i32, by: i32, most: i32| {
+            let least = least.min(most).min(len);
+            match way {
+                -1 => {
+                    let start = (from + by).clamp(0, from + len - least);
+                    (start, from + len - start)
+                }
+                1 => (from, (len + by).clamp(least, most - from)),
+                _ if side == Side::default() => ((from + by).clamp(0, most - len), len),
+                _ => (from, len),
+            }
+        };
+        let (x, w) = one(side.0, self.x, self.w, by.0, snap.0);
+        let (y, h) = one(side.1, self.y, self.h, by.1, snap.1);
+        Crop { x, y, w, h }
+    }
+
+    fn fits(self, (w, h): (i32, i32)) -> bool {
+        let one = |from: i32, len: i32, most: i32| from >= 0 && len > 0 && from <= most - len;
+        one(self.x, self.w, w) && one(self.y, self.h, h)
+    }
+
+    /// Only this part of a picture with three bytes per pixel.
+    pub fn of(self, pixels: &[u8], wide: usize) -> Vec<u8> {
+        let row = |y: i32| {
+            let start = (y as usize * wide + self.x as usize) * 3;
+            &pixels[start..start + self.w as usize * 3]
+        };
+        (self.y..self.y + self.h).flat_map(row).copied().collect()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pen {
+    Red,
+    Black,
+    White,
+    /// Yellow, wide, and what is under it still shows.
+    Marker,
+}
+
+impl Pen {
+    pub const ALL: [Pen; 4] = [Pen::Red, Pen::Black, Pen::White, Pen::Marker];
+
+    fn word(self) -> &'static str {
+        match self {
+            Pen::Red => "red",
+            Pen::Black => "black",
+            Pen::White => "white",
+            Pen::Marker => "marker",
+        }
+    }
+
+    fn colour(self) -> [f32; 3] {
+        match self {
+            Pen::Red => [217.0, 45.0, 32.0],
+            Pen::Black => [27.0, 28.0, 30.0],
+            Pen::White => [255.0, 255.0, 255.0],
+            Pen::Marker => [255.0, 214.0, 92.0],
+        }
+    }
+
+    /// How wide its line is on the screen, at 100% zoom.
+    pub fn wide(self) -> f32 {
+        if self == Pen::Marker { 16.0 } else { 3.5 }
+    }
+}
+
+type Point = (f32, f32);
+
+/// One line, drawn without lifting the pen. Everything counts in the pixels of the snap.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Stroke {
+    pub pen: Pen,
+    pub wide: f32,
+    pub points: Vec<Point>,
+}
+
+impl Stroke {
+    pub fn new(pen: Pen, wide: f32, at: Point) -> Stroke {
+        Stroke { pen, wide, points: vec![at] }
+    }
+
+    /// The pen moves to here. False if that's too close to change anything.
+    pub fn go(&mut self, to: Point) -> bool {
+        let far = self.points.last().is_none_or(|at| (at.0 - to.0).abs() + (at.1 - to.1).abs() >= 1.0);
+        let more = far && self.points.len() < MOST_POINTS;
+        if more {
+            self.points.push(to);
+        }
+        more
+    }
+
+    /// The mouse only tells a few places, so this makes a smooth line of them. It goes through the middle
+    /// between every two of them, and bends around the places themselves.
+    fn smooth(&self) -> Vec<Point> {
+        let mid = |a: Point, b: Point| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let far = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1);
+        let mut line = vec![self.points[0]];
+        for three in self.points.windows(3) {
+            let (from, bend, to) = (mid(three[0], three[1]), three[1], mid(three[1], three[2]));
+            let pieces = ((far(from, bend) + far(bend, to)) / PIECE).ceil().clamp(1.0, 40.0);
+            for i in 0..=pieces as i32 {
+                let t = i as f32 / pieces;
+                let (a, b, c) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t);
+                line.push((a * from.0 + b * bend.0 + c * to.0, a * from.1 + b * bend.1 + c * to.1));
+            }
+        }
+        line.extend(self.points.last().filter(|_| self.points.len() > 1));
+        line
+    }
+}
+
+/// Draws a line on a picture with three bytes per pixel: red, green and blue.
+pub fn draw(pixels: &mut [u8], (w, h): (i32, i32), stroke: &Stroke) {
+    if stroke.points.is_empty() || w <= 0 || h <= 0 {
+        return;
+    }
+    let (line, thick) = (stroke.smooth(), stroke.wide / 2.0);
+    // Only the pixels around the line.
+    let ends = |of: fn(&Point) -> f32, most: i32| {
+        let (from, to) = line.iter().map(of).fold((f32::MAX, f32::MIN), |(a, b), c| (a.min(c), b.max(c)));
+        let inside = |at: f32| at.clamp(0.0, most as f32) as i32;
+        (inside(from - thick - 1.0), inside((to + thick + 2.0).ceil()))
+    };
+    let ((left, right), (top, bottom)) = (ends(|p| p.0, w), ends(|p| p.1, h));
+    let wide = (right - left) as usize;
+    if right <= left || bottom <= top {
+        return;
+    }
+    // How much of every pixel the line covers. First all of it, because a marker that crosses itself
+    // doesn't get darker there.
+    let mut cover = vec![0u8; wide * (bottom - top) as usize];
+    let pieces = line.windows(2).map(|two| (two[0], two[1]));
+    for (a, b) in pieces.chain((line.len() == 1).then_some((line[0], line[0]))) {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let long = dx * dx + dy * dy;
+        let near = |low: f32, high: f32, from: i32, to: i32| {
+            let inside = |at: f32| at.clamp(from as f32, to as f32) as i32;
+            inside(low - thick - 1.0)..inside(high + thick + 2.0)
+        };
+        for y in near(a.1.min(b.1), a.1.max(b.1), top, bottom) {
+            for x in near(a.0.min(b.0), a.0.max(b.0), left, right) {
+                let (px, py) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
+                let t = if long > 0.0 { ((px * dx + py * dy) / long).clamp(0.0, 1.0) } else { 0.0 };
+                let away = (px - t * dx).hypot(py - t * dy);
+                let part = ((thick + 0.5 - away).clamp(0.0, 1.0) * 255.0) as u8;
+                let spot = &mut cover[(y - top) as usize * wide + (x - left) as usize];
+                *spot = part.max(*spot);
+            }
+        }
+    }
+    let (ink, marker) = (stroke.pen.colour(), stroke.pen == Pen::Marker);
+    let on_dark = marker && is_dark(pixels, (w, h), stroke.points[0]);
+    for (i, part) in cover.into_iter().enumerate().filter(|(_, part)| *part > 0) {
+        let at = ((top as usize + i / wide) * w as usize + left as usize + i % wide) * 3;
+        let part = part as f32 / 255.0;
+        for (old, ink) in pixels[at..at + 3].iter_mut().zip(ink) {
+            let under = *old as f32;
+            let new = match (marker, on_dark) {
+                (false, _) => ink,
+                // Black letters stay black on white paper, and white ones stay white on a dark screen.
+                (_, false) => under * (0.1 + 0.9 * ink / 255.0),
+                (_, true) => 255.0 - (255.0 - under) * (1.0 - 0.42 * ink / 255.0),
+            };
+            *old = (under + (new - under) * part).round() as u8;
+        }
+    }
+}
+
+/// Is it mostly dark around here?
+fn is_dark(pixels: &[u8], (w, h): (i32, i32), at: Point) -> bool {
+    let around = |at: f32, most: i32| {
+        let at = (at as i32).clamp(0, most - 1);
+        (at - 12).max(0)..(at + 13).min(most)
+    };
+    let (mut light, mut count) = (0u32, 0u32);
+    for y in around(at.1, h) {
+        for x in around(at.0, w) {
+            let pixel = &pixels[(y * w + x) as usize * 3..][..3];
+            light += (pixel[0] as u32 * 3 + pixel[1] as u32 * 6 + pixel[2] as u32) / 10;
+            count += 1;
+        }
+    }
+    light < count * 110
+}
+
+/// Where a small pin goes at the side of the screen: as close as possible to where it should be. The ones that
+/// are there already don't move. `taken` is where they start, and all of them are this tall.
+pub fn free_spot(taken: &[i32], want: i32, tall: i32, (top, bottom): (i32, i32)) -> i32 {
+    let last = (bottom - tall).max(top);
+    let want = want.clamp(top, last);
+    let free = |at: &i32| (top..=last).contains(at) && taken.iter().all(|other| (other - at).abs() >= tall);
+    let beside = taken.iter().flat_map(|other| [other - tall, other + tall]);
+    // If there's no room at all, two of them share a place.
+    [want].into_iter().chain(beside).filter(free).min_by_key(|at| (at - want).abs()).unwrap_or(want)
+}
+
+/// Everything that is needed to pin a snap again the way it was.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Details {
+    /// How large the whole snap is.
+    pub size: (i32, i32),
+    pub crop: Crop,
+    pub strokes: Vec<Stroke>,
+    /// Where the top left corner of the part that shows was on the screen, and how wide it was there.
+    pub at: (i32, i32),
+    pub wide: i32,
+    /// The file with the whole snap in it. Empty if nothing was changed, because the picture is the whole one.
+    pub whole: String,
+}
+
+impl fmt::Display for Details {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        let (Crop { x, y, w, h }, (left, top)) = (self.crop, self.at);
+        writeln!(out, "pin {} {} {x} {y} {w} {h} {left} {top} {}", self.size.0, self.size.1, self.wide)?;
+        for stroke in &self.strokes {
+            write!(out, "{} {:.1}", stroke.pen.word(), stroke.wide)?;
+            stroke.points.iter().try_for_each(|(x, y)| write!(out, " {x:.1} {y:.1}"))?;
+            out.write_char('\n')?;
+        }
+        write!(out, "whole {}", self.whole)
+    }
+}
+
+impl FromStr for Details {
+    type Err = ();
+
+    /// An error if anything is wrong with it. Then the picture is pinned the way it looks.
+    fn from_str(text: &str) -> Result<Details, ()> {
+        let (lines, whole) = text.split_once("\nwhole ").ok_or(())?;
+        let mut lines = lines.lines();
+        let numbers = lines.next().and_then(|line| line.strip_prefix("pin ")).ok_or(())?.split(' ');
+        let numbers = numbers.map(|n| n.parse().map_err(|_| ())).collect::<Result<Vec<i32>, ()>>()?;
+        let [w, h, x, y, cw, ch, left, top, wide] = numbers[..] else { return Err(()) };
+        let (size, crop) = ((w, h), Crop { x, y, w: cw, h: ch });
+        if !(1..1 << 15).contains(&w) || !(1..1 << 15).contains(&h) || !crop.fits(size) || wide < 1 {
+            return Err(());
+        }
+        let stroke = |line: &str| {
+            let (pen, numbers) = line.split_once(' ')?;
+            let pen = Pen::ALL.into_iter().find(|other| other.word() == pen)?;
+            let numbers = numbers.split(' ').map(|n| n.parse::<f32>().ok());
+            let numbers = numbers.map(|n| n.filter(|n| n.abs() < 1e5)).collect::<Option<Vec<f32>>>()?;
+            let (wide, points) = numbers.split_first()?;
+            let points: Vec<Point> = points.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
+            let right = (0.1..1e3).contains(wide) && (1..=MOST_POINTS).contains(&points.len());
+            right.then_some(Stroke { pen, wide: *wide, points })
+        };
+        let strokes = lines.map(|line| stroke(line).ok_or(())).collect::<Result<Vec<Stroke>, ()>>()?;
+        Ok(Details { size, crop, strokes, at: (left, top), wide, whole: whole.into() })
+    }
+}

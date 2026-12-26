@@ -5,12 +5,13 @@
 use crate::convert::{Converter, News, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
+use crate::pinned::Fed;
 use crate::rows::show;
 use crate::saving::Saving;
 use crate::shelf::{LONGEST_NAME, Load, Put, Shelf, in_short as named};
 use crate::{
-    Card, Cat, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
-    Settings, Shelf as Screen, Snap, TaDock,
+    Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker,
+    Reminders, Settings, Shelf as Screen, Snap, TaDock,
 };
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -63,6 +64,8 @@ pub trait Computer {
     fn idle(&self) -> Duration;
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
+    /// Pins something from the shelf. If it's still on the screen, that one comes to the front.
+    fn pin(&self, fed: Fed);
 
     /// Lets the user pick a file or a folder. The answer comes later, with `Desk::chosen`.
     fn choose(&self, wish: Wish);
@@ -105,7 +108,7 @@ pub trait Computer {
     fn pull(&self, load: Load);
     /// Leaves TaDock out of everything that shares or records the screen. False if this Windows can't.
     fn hide_from_sharing(&self, on: bool) -> bool;
-    /// Moves the pictures in that folder to the Recycle Bin, except these.
+    /// Moves the pictures in that folder to the Recycle Bin, except the ones with these names.
     fn clean_up(&self, except: &[PathBuf]);
 }
 
@@ -161,6 +164,8 @@ enum Undo {
     Shelf(Put, Option<Mode>),
     /// A picture was unpinned.
     Pin,
+    /// It went on the shelf, so it's not on the screen anymore.
+    Fed(Put),
 }
 
 /// A row on its way out of the list.
@@ -462,6 +467,7 @@ impl Desk {
             on_try_banner => |desk| desk.try_banner();
             on_set_look => |desk, look| desk.set("look", ["auto", "light", "dark"][look as usize % 3]);
             on_set_cat => |desk, cat| desk.set("cat", cat_word(cat));
+            on_set_paw => |desk, on| desk.set("small pins", if on { "paw" } else { "cat" });
             on_name_cat => |desk, name| desk.name_cat(&name);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
@@ -522,6 +528,7 @@ impl Desk {
             _ => 1,
         });
         settings.set_case_copies(self.setting("case", "shows") == "copies");
+        settings.set_paw(self.setting("small pins", "cat") == "paw");
         settings.set_hides(self.setting("sharing", "shown") == "hidden");
         settings.set_cat_name(self.setting("cat name", "").into());
         settings.set_version(env!("CARGO_PKG_VERSION").into());
@@ -1735,7 +1742,11 @@ impl Desk {
         let ui = self.ui();
         match ui.get_mode() {
             Mode::Said | Mode::Aim | Mode::Snapped => {
-                self.undo.take();
+                // A pin took the place of an older one. Its pictures aren't needed anymore.
+                if matches!(self.undo.take(), Some(Undo::Fed(put)) if put.iter().any(|(_, old)| old.is_some()))
+                {
+                    self.shelf.clean_up();
+                }
                 self.snapped.take();
             }
             Mode::Made | Mode::Problem => self.converter.closed(),
@@ -1823,6 +1834,11 @@ impl Desk {
                 };
             }
             Some(Undo::Pin) => {
+                self.computer.pin_again();
+                return self.card_over();
+            }
+            Some(Undo::Fed(put)) => {
+                self.shelf.take_back(&put);
                 self.computer.pin_again();
                 return self.card_over();
             }
@@ -1917,21 +1933,62 @@ impl Desk {
         self.start_pick(pick, &note_from(&found), false);
     }
 
+    /// The text in the last snap, while its card is there.
+    pub fn snap_text(&self) -> String {
+        self.snapped.borrow().as_ref().map(|found| found.text.clone()).unwrap_or_default()
+    }
+
     /// A picture was taken off the screen. True if TaDock can offer to put it back: not while it's busy
     /// with something else, or can't be seen.
     pub fn unpinned(&self, name: &str) -> bool {
+        self.pin_gone(name, "Unpinned", Undo::Pin)
+    }
+
+    fn pin_gone(&self, name: &str, said: &str, undo: Undo) -> bool {
         let ui = self.ui();
-        let free = ui.get_small() || matches!(*self.undo.borrow(), Some(Undo::Pin));
+        let free = ui.get_small()
+            || ui.get_mode() == Mode::Dropped
+            || matches!(*self.undo.borrow(), Some(Undo::Pin | Undo::Fed(_)));
         if free && !ui.get_hidden() {
-            self.say(name, "Unpinned", Undo::Pin);
+            self.say(name, said, undo);
         }
         free && !ui.get_hidden()
+    }
+
+    /// A pin is dragged, and `at` says where the mouse is, counted from the panel's top left corner. The eyes
+    /// follow it. True if the cat would take it here.
+    pub fn carry(&self, at: impl Fn() -> (f32, f32)) -> bool {
+        self.watch(Some(at()));
+        self.converter.carry(at)
+    }
+
+    /// It was let go, or the drag stopped and `dropped` is false. True if the cat takes it. Then `feed` comes
+    /// right after this.
+    pub fn carried(&self, dropped: bool) -> bool {
+        self.watch(None);
+        let ui = self.ui();
+        let over = Dropped::get(&ui).get_pin() && ui.get_mode() == Mode::Dropped;
+        if over && !dropped {
+            self.converter.left();
+        }
+        over && dropped
+    }
+
+    /// A pin goes on the shelf. None if that couldn't be saved, so it stays on the screen. If not, this says
+    /// the same as `unpinned`.
+    pub fn feed(&self, fed: Option<&Fed>) -> Option<bool> {
+        let Some((fed, put)) = fed.and_then(|fed| Some((fed, self.shelf.put_pin(fed)?))) else {
+            self.converter.left();
+            return None;
+        };
+        self.converter.let_go();
+        Some(self.pin_gone(&fed.name, "On your shelf", Undo::Fed(put)))
     }
 
     /// Puts the picture on the shelf, together with the text in it.
     fn keep_snap(&self) {
         let name = Snap::get(&self.ui()).get_name();
-        let text = self.snapped.borrow().as_ref().map(|found| found.text.clone()).unwrap_or_default();
+        let text = self.snap_text();
         if let Some(put) = self.shelf.put_snap(&name, &text) {
             let said = if text.is_empty() { "On your shelf" } else { "Kept with its text" };
             self.say(&name, said, Undo::Shelf(put, Some(Mode::Snapped)));
@@ -2029,7 +2086,7 @@ impl Desk {
         let tomorrow = Moment::new(now.day().plus(1), 9 * 60);
         let (mut name, mut at, mut repeat, mut date) = (load.name(), tomorrow, Repeat::Once, None);
         let note = match load {
-            Load::Files(_) => "",
+            Load::Files(_) | Load::Pin => "",
             Load::Link { address, .. } | Load::Picture { address, .. } => address,
             Load::Text(text) => {
                 let heard = read(&name, now);

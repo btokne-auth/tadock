@@ -10,6 +10,9 @@ mod convert;
 mod drawer;
 #[path = "../src/history.rs"]
 mod history;
+#[path = "../src/pinned.rs"]
+#[allow(dead_code)]
+mod pinned;
 #[path = "../src/reminders.rs"]
 #[allow(dead_code)]
 mod reminders;
@@ -20,8 +23,11 @@ mod saving;
 #[path = "../src/shelf.rs"]
 #[allow(dead_code)]
 mod shelf;
+#[path = "../src/turned.rs"]
+mod turned;
 
 use convert::{News, Why};
+use pinned::{Fed, Pixels, Sheet, tidy_name};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -32,10 +38,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
+use tadock_core::pinned::{Crop, Details, Pen};
 use tadock_core::snap::Piece;
 use tadock_core::sound::{BARS, Own, Part};
 use tadock_core::store::Store;
 use tadock_core::{Keys, Moment, Sound};
+
+/// How tall the groups in the settings are: the cats, one with three rows, and one with two.
+const CATS: f32 = 174.0;
+const THREE: f32 = 138.0;
+const TWO: f32 = 102.0;
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEWS: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
@@ -96,6 +108,10 @@ impl reminders::Computer for Pretend {
     }
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
+    }
+    fn pin(&self, fed: Fed) {
+        let (id, words) = (fed.id.unwrap_or(0), fed.words.len());
+        self.asked.borrow_mut().push(format!("pin {id}: {}, {}, {words}", fed.name, fed.path.display()));
     }
     fn choose(&self, wish: Wish) {
         let what = match wish {
@@ -179,7 +195,8 @@ impl reminders::Computer for Pretend {
         self.new_windows.get()
     }
     fn clean_up(&self, except: &[PathBuf]) {
-        self.pictures.borrow_mut().retain(|picture| except.contains(picture));
+        let names: Vec<_> = except.iter().map(|path| path.file_name()).collect();
+        self.pictures.borrow_mut().retain(|picture| names.contains(&picture.file_name()));
     }
 }
 
@@ -1393,7 +1410,7 @@ fn what_was_finished() {
     let s = l.ui.global::<Settings>();
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let clear = || l.click(380.0, 96.0 + 2.0 * 138.0 + 78.0);
+    let clear = || l.click(380.0, 96.0 + CATS + THREE + 78.0);
     assert_eq!(s.get_finished(), 4);
     clear();
     assert!(s.get_cleared() && s.get_finished() == 0);
@@ -1619,7 +1636,7 @@ fn settings_on_a_small_screen() {
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
     // On a small one they scroll, one whole group at a time.
     let sizes =
-        [(900.0, 754.0), (768.0, 652.0), (720.0, 652.0), (614.0, 514.0), (540.0, 478.0), (400.0, 274.0)];
+        [(900.0, 790.0), (768.0, 688.0), (720.0, 616.0), (614.0, 550.0), (540.0, 478.0), (400.0, 310.0)];
     for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
         l.wait(400);
@@ -1645,7 +1662,7 @@ fn settings_on_a_small_screen() {
         l.wait(100);
     };
     // The cats are first, and they need a little more room than the others.
-    assert_eq!(first_switch(96.0 + 138.0 + 42.0), (true, false));
+    assert_eq!(first_switch(96.0 + CATS + 42.0), (true, false));
     scroll(-120.0);
     assert_eq!(first_switch(96.0 + 42.0), (true, false));
     scroll(-120.0);
@@ -1657,7 +1674,7 @@ fn settings_on_a_small_screen() {
     for _ in 0..3 {
         scroll(120.0);
     }
-    assert_eq!(first_switch(96.0 + 138.0 + 42.0), (true, false));
+    assert_eq!(first_switch(96.0 + CATS + 42.0), (true, false));
 }
 
 #[test]
@@ -2017,6 +2034,9 @@ fn letter_case() {
     assert_eq!(shows(), ("Submit the Report to Ana!".into(), -1));
 }
 
+/// How many pages every topic of the guide has.
+const PAGES: [i32; 9] = [3, 4, 3, 4, 4, 2, 2, 4, 4];
+
 #[test]
 fn how_to_use() {
     let l = Laptop::new();
@@ -2032,22 +2052,27 @@ fn how_to_use() {
     l.wait(400);
     assert_eq!((l.ui.get_mode(), at()), (Mode::Tour, (-1, 0)));
     // One topic, page by page, and then the next one.
-    l.click(100.0, 52.0 + 40.0 * 3.0 + 20.0);
+    l.click(100.0, 52.0 + 40.0 * 4.0 + 20.0);
     l.wait(400);
-    assert_eq!(at(), (3, 0));
+    assert_eq!(at(), (4, 0));
     for page in 1..4 {
         next();
-        assert_eq!(at(), (3, page));
+        assert_eq!(at(), (4, page));
     }
     next();
-    assert_eq!(at(), (4, 0));
+    assert_eq!(at(), (5, 0));
     // The same with the keyboard.
     l.press(Key::RightArrow.into());
-    assert_eq!(at(), (4, 1));
+    assert_eq!(at(), (5, 1));
     l.press(Key::LeftArrow.into());
-    assert_eq!(at(), (4, 0));
+    assert_eq!(at(), (5, 0));
     l.press(Key::LeftArrow.into());
     assert_eq!(at(), (-1, 0));
+    // The last topic in the list.
+    l.click(100.0, 52.0 + 40.0 * 8.0 + 20.0);
+    assert_eq!(at(), (8, 0));
+    l.press(Key::LeftArrow.into());
+    l.wait(400);
     // The buttons in a scene are only drawn.
     l.click(100.0, 52.0 + 40.0 * 2.0 + 20.0);
     next();
@@ -2076,26 +2101,32 @@ fn how_to_use() {
     assert_eq!(l.ui.get_mode(), Mode::Settings);
     // "Try it" opens what the topic is about.
     for (topic, mode) in [
-        (0, Mode::Settings),
+        (0, Mode::Open),
         (1, Mode::Open),
-        (3, Mode::Convert),
-        (4, Mode::Snippets),
-        (5, Mode::Case),
-        (6, Mode::Shelf),
+        (4, Mode::Convert),
+        (5, Mode::Snippets),
+        (6, Mode::Case),
+        (7, Mode::Shelf),
+        (8, Mode::Settings),
     ] {
         l.ui.invoke_open_tour();
         tour.set_topic(topic);
-        tour.set_page([3, 3, 2, 3, 1, 1, 3][topic as usize]);
+        tour.set_page(PAGES[topic as usize] - 1);
         l.wait(400);
         l.click(130.0, 332.0);
         assert_eq!(l.ui.get_mode(), mode);
     }
-    // The very last page ends at the reminders.
+    // From the first page to the very last one, which ends at the reminders.
     l.ui.invoke_open_tour();
-    tour.set_topic(6);
-    tour.set_page(3);
+    tour.set_topic(0);
+    tour.set_page(0);
     l.wait(400);
-    next();
+    for (topic, pages) in PAGES.into_iter().enumerate() {
+        for page in 0..pages {
+            assert_eq!((l.ui.get_mode(), at()), (Mode::Tour, (topic as i32, page)));
+            next();
+        }
+    }
     assert_eq!((l.ui.get_mode(), at().0), (Mode::Open, -1));
 }
 
@@ -2108,7 +2139,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 96.0 + 2.0 * 138.0 + 102.0 + 24.0 + 90.0);
+    l.click(390.0, 96.0 + CATS + THREE + TWO + 24.0 + 90.0);
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -2600,7 +2631,12 @@ fn pinning_and_unpinning() {
 }
 
 /// Draws a pinned picture of `w` x `h` pixels, and gives back the page, its width and where the picture is.
-fn pinned(zoom: f32, w: u32, h: u32, colour: impl Fn(u32, u32) -> [u8; 3]) -> (Vec<[u8; 4]>, usize, usize) {
+fn pinned(
+    zoom: f32,
+    w: u32,
+    h: u32,
+    colour: impl Fn(u32, u32) -> [u8; 3],
+) -> (Vec<[u8; 4]>, usize, (usize, usize)) {
     let _ = slint::platform::set_platform(Box::new(Screen));
     let pin = Pinned::new().unwrap();
     let view = VIEWS.take().unwrap();
@@ -2620,7 +2656,8 @@ fn pinned(zoom: f32, w: u32, h: u32, colour: impl Fn(u32, u32) -> [u8; 3]) -> (V
         r.render(&mut page, wide as usize);
     });
     let page = page.iter().map(|p| [p.red, p.green, p.blue, p.alpha]).collect();
-    (page, wide as usize, pin.get_from().round() as usize)
+    let (left, top) = (pin.get_from_x().round(), pin.get_from().round());
+    (page, wide as usize, (left as usize, top as usize))
 }
 
 #[test]
@@ -2628,18 +2665,273 @@ fn a_pinned_picture_stays_perfectly_sharp() {
     let colour = |x: u32, y: u32| [(x * 7) as u8, (y * 13) as u8, (x * 31 + y * 17) as u8];
     for zoom in [1.0, 1.1, 1.25, 1.33, 1.5, 1.75, 2.0, 2.25, 3.0] {
         for (w, h) in [(550, 320), (411, 97), (301, 9)] {
-            let (page, wide, from) = pinned(zoom, w, h, colour);
+            let (page, wide, (left, top)) = pinned(zoom, w, h, colour);
             let round = (h.min(w) as f32 / 6.0).min(11.0 * zoom) as u32 + 1; // its corners are cut round
             for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
                 if (x < round || x >= w - round) && (y < round || y >= h - round) {
                     continue;
                 }
                 let [r, g, b] = colour(x, y);
-                let there = page[(from + y as usize) * wide + from + x as usize];
+                let there = page[(top + y as usize) * wide + left + x as usize];
                 assert_eq!(there, [r, g, b, 255], "{x}, {y} of {w} x {h} at {zoom}");
             }
         }
     }
+}
+
+/// A pin with this name, the way the window hands it over. `id` is its place on the shelf from before.
+fn fed(l: &Laptop, id: Option<i64>, name: &str, whole: &str) -> Fed {
+    let path = Path::new("/tadock/shelf").join(format!("{name}.png"));
+    let crop = if whole.is_empty() { "0 0 640 360" } else { "10 10 300 200" };
+    l.pictures.borrow_mut().push(path.clone());
+    if !whole.is_empty() {
+        l.pictures.borrow_mut().push(Path::new("/tadock/shelf").join(whole));
+    }
+    let details = format!("pin 640 360 {crop} 20 30 300\nwhole {whole}");
+    Fed { id, name: name.into(), words: "Team lunch bukas 12nn".into(), path, details }
+}
+
+/// Drags a pin to a place that is counted from the middle of the screen's top edge, like the window does.
+fn drag_pin(l: &Laptop, x: f32, y: f32) -> bool {
+    let ui = &l.ui;
+    let taken = l.desk.carry(|| (x + ui.get_goal_w() / 2.0, y - ui.get_goal_top()));
+    l.wait(32);
+    taken
+}
+
+#[test]
+fn feeding_a_pin_to_the_cat() {
+    let l = Laptop::new();
+    let zones = l.ui.global::<Dropped>();
+    // The cat watches it from far away, and the card comes when it's close.
+    assert!(!drag_pin(&l, 400.0, 500.0) && l.ui.get_watches());
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+    assert!(!drag_pin(&l, 90.0, 40.0) && !drag_pin(&l, 0.0, 70.0));
+    assert!(drag_pin(&l, 60.0, 50.0));
+    assert_eq!((l.ui.get_mode(), zones.get_pin(), zones.get_zone()), (Mode::Dropped, true, 0));
+    assert_eq!((l.ui.get_goal_w(), l.ui.get_goal_top()), (300.0, 58.0));
+    // All of the card counts, and a little around it. Then it goes away again.
+    assert!(drag_pin(&l, -145.0, 140.0) && drag_pin(&l, 145.0, 2.0));
+    assert!(!drag_pin(&l, 0.0, 155.0));
+    assert_eq!(l.ui.get_mode(), Mode::Rest);
+    assert!(!l.desk.carried(true) && !l.ui.get_watches());
+    l.away();
+    l.wait(1000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+
+    // It went over the cat, but the drag was stopped.
+    assert!(drag_pin(&l, 0.0, 20.0) && !l.desk.carried(false));
+    assert_eq!(l.ui.get_mode(), Mode::Rest);
+    // It couldn't be saved. The user knows already, and the card closes.
+    assert!(drag_pin(&l, 0.0, 20.0) && l.desk.carried(true));
+    assert_eq!((l.desk.feed(None), l.ui.get_mode()), (None, Mode::Rest));
+
+    // On the shelf, with an Undo that also pins it again.
+    let crops = fed(&l, None, "Lunch place", "Lunch place, whole.png");
+    assert!(drag_pin(&l, 0.0, 20.0) && l.desk.carried(true));
+    assert_eq!((l.desk.feed(Some(&crops)), l.ui.get_mode()), (Some(true), Mode::Said));
+    assert_eq!(l.said(), "Lunch place | On your shelf");
+    l.wait(400);
+    l.click(l.ui.get_goal_w() - 33.0, 22.0);
+    assert_eq!((l.pins.get(), l.pictures.borrow().len(), l.ui.get_mode()), (1, 0, Mode::Rest));
+    let crops = fed(&l, None, "Lunch place", "Lunch place, whole.png");
+    assert!(drag_pin(&l, 0.0, 20.0) && l.desk.carried(true));
+    l.desk.feed(Some(&crops));
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.pictures.borrow().len()), (Mode::Nap, 2));
+
+    // A click on its row puts it back on the screen. It stays on the shelf, and TaDock closes.
+    let s = l.ui.global::<Shelf>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+    };
+    open();
+    assert_eq!(l.shelf(), ["Lunch place | 7 days left | Keep"]);
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.what == Kept::Pin && !row.words && row.opens);
+    l.click_row(0, 120.0);
+    let id = i64::from(row.id);
+    let pinned = format!("pin {id}: Lunch place, /tadock/shelf/Lunch place.png, 21");
+    assert_eq!((asked(&l), l.ui.get_small()), (pinned.clone(), true));
+    // Enter does the same. It's also found by the text in it.
+    open();
+    l.write("bukas");
+    l.asked.borrow_mut().clear();
+    l.press(Key::Return.into());
+    assert_eq!((asked(&l), l.ui.get_small()), (pinned.clone(), true));
+    // The buttons: Pin, and Copy for the picture as it looks.
+    open();
+    l.asked.borrow_mut().clear();
+    l.click_row(0, 424.0 - 12.0 - 62.0 - 168.0 + 48.0);
+    assert_eq!((asked(&l), l.ui.get_small()), (pinned, true));
+    open();
+    l.click_row(0, 424.0 - 12.0 - 62.0 - 85.0);
+    assert_eq!(asked(&l), "copy /tadock/shelf/Lunch place.png");
+    l.wait(1000);
+
+    // Fed again with another name: it takes the place of the old one, and stays kept. The pictures of the
+    // old one go when there's no Undo anymore.
+    s.invoke_keep(id as i32);
+    let again = fed(&l, Some(id), "Ayala", "");
+    assert_eq!(l.desk.feed(Some(&again)), Some(true));
+    assert_eq!(l.pictures.borrow().len(), 3);
+    l.wait(400);
+    l.click(l.ui.get_goal_w() - 33.0, 22.0);
+    assert_eq!((l.pins.get(), l.pictures.borrow().len()), (2, 2));
+    open();
+    assert_eq!(l.shelf(), ["Lunch place | Stays | Kept"]);
+    l.ui.invoke_fold();
+    let again = fed(&l, Some(id), "Ayala", "");
+    l.desk.feed(Some(&again));
+    l.away();
+    l.wait(6000);
+    assert_eq!(*l.pictures.borrow(), [PathBuf::from("/tadock/shelf/Ayala.png")]);
+    open();
+    assert_eq!(l.shelf(), ["Ayala | Stays | Kept"]);
+    // Its row was removed while it's on the screen, so it's a new one.
+    let id = s.get_rows().row_data(0).unwrap().id;
+    s.invoke_remove(id);
+    l.wait(6000);
+    l.ui.invoke_fold();
+    assert!(l.pictures.borrow().is_empty());
+    let new = fed(&l, Some(id.into()), "Ayala", "");
+    assert_eq!(l.desk.feed(Some(&new)), Some(true));
+    l.wait(6000);
+    open();
+    assert_eq!(l.shelf(), ["Ayala | 7 days left | Keep"]);
+}
+
+#[test]
+fn feeding_a_pin_while_tadock_is_open() {
+    let l = Laptop::new();
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.wait(400);
+    // Over the panel nothing happens. Only the cat itself takes it.
+    assert!(!drag_pin(&l, 0.0, 120.0) && l.ui.get_mode() == Mode::Open);
+    assert!(drag_pin(&l, -160.0, 30.0) && l.ui.get_mode() == Mode::Dropped);
+    // Away from it again: the list is still open.
+    assert!(!drag_pin(&l, 300.0, 300.0) && l.ui.get_mode() == Mode::Open);
+    assert!(drag_pin(&l, -160.0, 30.0) && l.desk.carried(true));
+    assert_eq!(l.desk.feed(Some(&fed(&l, None, "Lunch place", ""))), Some(true));
+    assert_eq!(l.said(), "Lunch place | On your shelf");
+    l.away();
+    l.wait(6000);
+
+    // "Keep on the shelf" in its list, while something else is open: there's no card, and so no Undo.
+    l.tool(0);
+    l.ui.invoke_open();
+    l.ui.global::<Convert>().invoke_begin();
+    l.ui.invoke_open_convert();
+    l.wait(400);
+    assert_eq!(l.desk.feed(Some(&fed(&l, None, "Map", ""))), Some(false));
+    assert_eq!(l.ui.get_mode(), Mode::Convert);
+    l.ui.invoke_fold();
+    // The same while TaDock can't be seen.
+    l.away();
+    l.wait(1000);
+    l.ui.set_hidden(true);
+    assert_eq!(l.desk.feed(Some(&fed(&l, None, "Room list", ""))), Some(false));
+    l.ui.set_hidden(false);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    assert_eq!(l.shelf().len(), 3);
+
+    // While a card is up that waits for an answer, the cat doesn't take anything.
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    l.clock("2026-12-24 15:00");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    assert!(!drag_pin(&l, -150.0, 30.0) && !l.desk.carried(true));
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+}
+
+/// A white picture with a black square in its top left corner.
+fn sheet(w: u32, h: u32) -> Sheet {
+    let mut picture = Pixels::new(w, h);
+    picture.make_mut_bytes().fill(255);
+    for y in 0..10 {
+        let from = (y * w * 3) as usize;
+        picture.make_mut_bytes()[from..from + 30].fill(0);
+    }
+    Sheet::new(picture)
+}
+
+#[test]
+fn drawing_and_cropping() {
+    let mut s = sheet(200, 100);
+    let red = |s: &Sheet, x: u32, y: u32| {
+        let looks = s.looks();
+        let pixel = looks.as_slice()[(y * looks.width() + x) as usize];
+        pixel.r > 180 && pixel.g < 80
+    };
+    assert!(!s.is_changed() && !s.can_undo());
+    // The line shows while it's being drawn, and it stays when the pen goes up.
+    s.pen_down(Pen::Red, 6.0, (50.0, 50.0));
+    assert!(red(&s, 50, 50) && !red(&s, 80, 50));
+    assert!(s.pen_to((90.0, 50.0)) && !s.pen_to((90.2, 50.2)));
+    assert!(red(&s, 80, 50));
+    s.pen_up();
+    assert!(red(&s, 80, 50) && s.is_changed() && s.can_undo());
+    s.pen_up(); // twice changes nothing
+    assert!(!s.pen_to((10.0, 10.0)), "the pen isn't on it");
+    s.pen_down(Pen::Red, 6.0, (150.0, 80.0));
+    s.pen_up();
+    assert!(red(&s, 150, 80));
+    s.undo();
+    assert!(!red(&s, 150, 80) && red(&s, 80, 50));
+
+    // Only the part that is kept shows, with what is drawn on it. Drawing goes on in the whole snap.
+    let part = Crop { x: 60, y: 30, w: 100, h: 60 };
+    s.set_crop(part);
+    assert_eq!((s.looks().width(), s.looks().height()), (100, 60));
+    assert!(red(&s, 20, 20) && !red(&s, 80, 50));
+    let looks = s.looks();
+    assert!(looks.as_slice().iter().all(|p| p.g > 80 || p.r > 180), "the black corner is still in it");
+
+    // The same after it was on the shelf, and still with an Undo.
+    let details = s.details((-5, 20), 80, "Map, whole.png".into()).to_string();
+    let details: Details = details.parse().unwrap();
+    assert_eq!((details.at, details.wide, details.whole.as_str()), ((-5, 20), 80, "Map, whole.png"));
+    let mut again = Sheet::from(s.shot().clone(), &details);
+    assert!(again.crop() == part && again.looks().as_bytes() == s.looks().as_bytes());
+    again.undo();
+    assert!(!red(&again, 20, 20) && !again.can_undo());
+    again.undo(); // nothing left to take back
+    // Another picture has that name now. It shows as it is.
+    let other = Sheet::from(sheet(60, 60).shot().clone(), &details);
+    assert!(!other.is_changed() && other.looks().width() == 60);
+
+    // Small pictures of it keep their shape, also of a very long one.
+    for (w, h) in [(200, 100), (3000, 20), (20, 3000), (1, 1), (50, 30)] {
+        let (_, (small_w, small_h)) = sheet(w.max(10), h.max(10)).glimpse(1.25);
+        assert!(
+            (1..=135).contains(&small_w) && (1..=83).contains(&small_h),
+            "{w} x {h}: {small_w} {small_h}"
+        );
+    }
+}
+
+#[test]
+fn names_of_pins() {
+    for (typed, name) in [
+        ("Lunch place", Some("Lunch place")),
+        ("  two \t words\nand a line ", Some("two words and a line")),
+        ("", None),
+        ("  \n ", None),
+        ("\u{7}\u{0}", None),
+        ("Quote: \"A/B\"?", Some("Quote: \"A/B\"?")), // fine on the screen, and its file gets another name
+        ("Ñoño 🐱", Some("Ñoño 🐱")),
+    ] {
+        assert_eq!(tidy_name(typed).as_deref(), name, "{typed:?}");
+    }
+    let long = tidy_name(&"lunch ".repeat(40)).unwrap();
+    assert!(long.chars().count() <= 80 && !long.ends_with(' '));
 }
 
 #[test]
@@ -2851,7 +3143,7 @@ fn choosing_a_sound() {
     assert_eq!((s.get_sound(), s.get_volume(), s.get_sound_line().as_str()), (1, 100, "Windows sound"));
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(200.0, 96.0 + 2.0 * 138.0 + 42.0);
+    l.click(200.0, 96.0 + CATS + THREE + 42.0);
     assert_eq!(l.ui.get_mode(), Mode::Notices);
     // A click plays it, so nobody has to wait for a reminder to know how it sounds.
     let pick = |i: i32| l.click(12.0 + 8.0 + 32.0 + 64.0 * i as f32, 52.0 + 42.0);
@@ -3167,7 +3459,7 @@ fn where_new_files_go() {
     // The same page from the settings, and back there.
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let from_settings = || l.click(200.0, 96.0 + 2.0 * 138.0 + 102.0 + 42.0);
+    let from_settings = || l.click(200.0, 96.0 + CATS + THREE + TWO + 42.0);
     from_settings();
     assert_eq!(l.ui.get_mode(), Mode::Saving);
     l.desk_escape();
@@ -3242,11 +3534,12 @@ fn pulling_something_off_the_shelf() {
     l.tool(4);
     l.asked.take();
     l.copied.replace(String::new());
-    // Holds the mouse button down on a row, and moves this far before letting go.
-    let pull = |row: i32, far: f32| -> String {
+    // Holds the mouse button down here on a row, and moves this far before letting go.
+    let pull_at = |x: f32, row: i32, far: f32| -> String {
         let y = 82.0 + 40.0 * row as f32;
         let button = PointerEventButton::Left;
-        let position = l.point(100.0, y);
+        let position = l.point(x, y);
+        l.wait(50);
         l.view.dispatch_event(WindowEvent::PointerPressed { position, button });
         for step in 1..=4 {
             let position = LogicalPosition::new(position.x + far * step as f32 / 4.0, position.y + 2.0);
@@ -3258,6 +3551,7 @@ fn pulling_something_off_the_shelf() {
         l.wait(100);
         l.asked.take().join(", ")
     };
+    let pull = |row: i32, far: f32| pull_at(100.0, row, far);
     assert_eq!(l.shelf().len(), 5);
     assert_eq!(pull(0, 60.0), r#"pull Files(["/home/ana/Report.docx"])"#);
     assert_eq!(pull(1, 60.0), "", "it isn't there anymore");
@@ -3267,6 +3561,14 @@ fn pulling_something_off_the_shelf() {
     assert_eq!(pull(4, 60.0), r#"pull Files(["/tadock/shelf/Total P1,250.00.png"])"#);
     // It isn't copied, too, and it stays on the shelf.
     assert_eq!((l.copied.borrow().as_str(), l.shelf().len(), l.ui.get_mode()), ("", 5, Mode::Shelf));
+    // The buttons on a row can be pulled, too: the pencil, Open, Remove and Keep. None of them is clicked.
+    for x in [225.0, 272.0, 325.0, 385.0] {
+        assert_eq!(pull_at(x, 0, 60.0), r#"pull Files(["/home/ana/Report.docx"])"#, "from {x}");
+        assert_eq!(pull_at(x, 0, -60.0), r#"pull Files(["/home/ana/Report.docx"])"#, "from {x}");
+    }
+    let row = l.ui.global::<Shelf>().get_rows().row_data(0).unwrap();
+    assert!(!row.renaming && !row.gone && !row.kept);
+    assert_eq!((l.shelf().len(), l.ui.get_mode()), (5, Mode::Shelf));
     // A hand that shakes a little still clicks.
     assert_eq!(pull(0, 3.0), "copy /home/ana/Report.docx");
     l.wait(1500);
@@ -3283,7 +3585,7 @@ fn hiding_from_screen_sharing() {
     let s = l.ui.global::<Settings>();
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let switch = || l.click(390.0, 96.0 + 138.0 + 24.0 + 90.0);
+    let switch = || l.click(390.0, 96.0 + CATS + 24.0 + 90.0);
     assert!(!s.get_hides(), "it would also hide TaDock from screenshots");
     switch();
     assert!(s.get_hides() && s.get_hides_note().is_empty());
@@ -3328,7 +3630,7 @@ fn own_shortcuts() {
     let press = |keys: &str| l.desk.heard_keys(Keys::read(keys));
     l.ui.set_screen_h(900.0);
     l.wait(400);
-    let shortcuts = 96.0 + 3.0 * 138.0 + 102.0 + 24.0;
+    let shortcuts = 96.0 + CATS + 2.0 * THREE + TWO + 24.0;
     let (open, snap) = (shortcuts + 18.0, shortcuts + 54.0);
     assert_eq!(
         (s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()),

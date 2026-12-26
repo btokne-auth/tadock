@@ -138,6 +138,8 @@ pub struct Shelved {
     pub value: String,
     /// The text in a screenshot.
     pub words: String,
+    /// How to pin it again, as `pinned::Details`. Empty if it wasn't pinned.
+    pub pin: String,
     /// Since when its time is counted.
     pub since: Moment,
     /// It never clears by itself.
@@ -215,11 +217,12 @@ const STEPS: &[&str] = &[
     ) STRICT;
 ",
     "ALTER TABLE shelf ADD COLUMN words TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE shelf ADD COLUMN pin TEXT NOT NULL DEFAULT '';",
 ];
 
 const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
 const FINISHED: &str = "id, name, note, due, at, gone";
-const SHELVED: &str = "id, what, name, value, words, since, kept, gone";
+const SHELVED: &str = "id, what, name, value, words, pin, since, kept, gone";
 /// How much of a snippet's text a list needs.
 const GLIMPSE: usize = 120;
 /// The most letters in a name that is made from the text.
@@ -620,34 +623,60 @@ impl Store {
                 .shelf_rows(same, [what.word(), value])?
                 .into_iter()
                 .find(|old| matches!(what, What::File | What::Picture) || old.value == value);
-            if let Some(old) = &before {
-                self.db.execute("DELETE FROM shelf WHERE id = ?1", [old.id])?;
-            }
-            let (name, words, kept) = match &before {
-                Some(old) => (old.name.as_str(), old.words.as_str(), old.kept),
-                None => (name, "", false),
+            let new = match &before {
+                Some(old) => Shelved { value: value.into(), since: now, ..old.clone() },
+                None => Shelved {
+                    id: 0,
+                    what,
+                    name: name.into(),
+                    value: value.into(),
+                    words: String::new(),
+                    pin: String::new(),
+                    since: now,
+                    kept: false,
+                    gone: false,
+                },
             };
-            self.db.execute(
-                "INSERT INTO shelf (what, name, value, words, since, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![what.word(), name, value, words, now.to_string(), kept],
-            )?;
-            Ok((self.db.last_insert_rowid(), before))
+            Ok((self.put_on_top(before.as_ref(), &new)?, before))
         })
     }
 
-    /// Undo for `shelve`: it's off the shelf, or back where it was.
+    /// Puts a pinned screenshot on top of the shelf. If it came from there, it takes the place of the old one,
+    /// and stays kept. Gives back the same as `shelve`.
+    pub fn shelve_pin(&self, old: Option<i64>, new: Shelved) -> Result<(i64, Option<Shelved>)> {
+        self.together(|| {
+            let before = old.map(|id| self.on_shelf(id)).transpose()?.flatten();
+            let kept = before.as_ref().is_some_and(|old| old.kept);
+            Ok((self.put_on_top(before.as_ref(), &Shelved { kept, ..new })?, before))
+        })
+    }
+
+    /// The highest number is on top.
+    fn put_on_top(&self, old: Option<&Shelved>, new: &Shelved) -> Result<i64> {
+        if let Some(old) = old {
+            self.db.execute("DELETE FROM shelf WHERE id = ?1", [old.id])?;
+        }
+        self.db.execute(
+            "INSERT INTO shelf (what, name, value, words, pin, since, kept) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![new.what.word(), new.name, new.value, new.words, new.pin, new.since.to_string(), new.kept],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    /// Undo for both: it's off the shelf, or back where it was.
     pub fn unshelve(&self, id: i64, before: Option<&Shelved>) -> Result<()> {
         self.together(|| {
             self.db.execute("DELETE FROM shelf WHERE id = ?1", [id])?;
             if let Some(old) = before {
                 self.db.execute(
-                    &format!("INSERT INTO shelf ({SHELVED}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)"),
+                    &format!("INSERT INTO shelf ({SHELVED}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)"),
                     params![
                         old.id,
                         old.what.word(),
                         old.name,
                         old.value,
                         old.words,
+                        old.pin,
                         old.since.to_string(),
                         old.kept
                     ],
@@ -746,9 +775,10 @@ impl Store {
                 name: r.get(2)?,
                 value: r.get(3)?,
                 words: r.get(4)?,
-                since: needed(moment(r, 5)?)?,
-                kept: r.get(6)?,
-                gone: r.get(7)?,
+                pin: r.get(5)?,
+                since: needed(moment(r, 6)?)?,
+                kept: r.get(7)?,
+                gone: r.get(8)?,
             })
         })?
         .collect()

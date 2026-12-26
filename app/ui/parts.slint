@@ -40,7 +40,27 @@ export global Drawings {
     out property <string> snippets: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19";
     out property <string> shelf: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
+    // For pins.
+    out property <string> pin: "M9 4.5H15L14.3 10L17.5 13.2H6.5L9.7 10ZM12 13.2V19.5";
+    out property <string> crop: "M7.5 3.5V16.5H20.5M3.5 7.5H16.5V20.5";
+    out property <string> to-right: "M19.5 5.5V18.5M4.5 12H15M11.5 8.5L15 12L11.5 15.5";
+    out property <string> to-left: "M4.5 5.5V18.5M19.5 12H9M12.5 8.5L9 12L12.5 15.5";
+    out property <string> undo: "M5 9H14.5A4.5 4.5 0 0 1 14.5 18H9M8.5 5.5L5 9L8.5 12.5";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
+}
+
+// Something to click. It also says when the mouse holds it and pulls it away.
+export component Grip inherits TouchArea {
+    out property <bool> taken;
+    property <length> far: max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y));
+    callback pulled();
+    pointer-event(e) => { if (e.kind == PointerEventKind.down) { taken = false; } }
+    moved => {
+        if (self.pressed && !taken && far > 6px) {
+            taken = true;
+            root.pulled();
+        }
+    }
 }
 
 export component Button {
@@ -54,6 +74,7 @@ export component Button {
     in property <length> pad: 14px;
     out property <bool> has-hover: area.has-hover;
     callback clicked();
+    callback pulled <=> area.pulled;
     height: 36px;
     min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px);
 
@@ -81,7 +102,7 @@ export component Button {
         size: 18px;
         commands: root.icon;
     }
-    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
+    area := Grip { clicked => { if (!off) { root.clicked(); } } }
 }
 
 // A small green button with a time on it, or with an icon.
@@ -124,8 +145,9 @@ export component Spot inherits Rectangle {
     in property <length> radius: 8px;
     out property <bool> has-hover: area.has-hover;
     callback clicked();
+    callback pulled <=> area.pulled;
     Rectangle { border-radius: radius; background: !off && area.has-hover ? Look.button : transparent; }
-    area := TouchArea { clicked => { if (!off) { root.clicked(); } } }
+    area := Grip { clicked => { if (!off) { root.clicked(); } } }
     @children
 }
 
@@ -146,13 +168,14 @@ export component IconButton inherits Spot {
 export component Small inherits Rectangle {
     in property <string> text;
     callback clicked <=> area.clicked;
+    callback pulled <=> area.pulled;
     y: 6px;
     height: 28px;
     width: label.preferred-width + 12px;
     border-radius: 7px;
     background: area.has-hover ? Look.button : transparent;
     label := Text { x: 6px; text: root.text; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    area := TouchArea { }
+    area := Grip { }
 }
 
 // The round box in front of a reminder.

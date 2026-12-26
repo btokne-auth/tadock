@@ -1,6 +1,161 @@
-// A snap that stays on top of other windows: the picture in a thin frame, and the way to take it off.
+// A snap that stays on top of other windows: the picture in a thin frame, its name, and what can be done with
+// it. Made small, it's a cat or a paw at the side of the screen. The list for a right-click is a window of its
+// own, because it's often larger than the pin.
 import { Look } from "look.slint";
-import { Button } from "parts.slint";
+import { Box, Button, Drawings, Icon, IconButton, Line, Spot, Typing } from "parts.slint";
+import { CatHead, CatPaw, CatPaws, Mood } from "cat.slint";
+
+// held: it's dragged over the cat, so it's as small as a card in the hand.
+export enum PinMode { open, crop, draw, small, held }
+
+// One pen: a round spot in its colour.
+component PenButton inherits Spot {
+    in property <color> ink;
+    in property <bool> on;
+    width: 26px;
+    height: 26px;
+    Rectangle {
+        x: 4px; y: 4px; width: 18px; height: 18px;
+        border-radius: 9px;
+        background: ink;
+        border-width: 1px;
+        border-color: Look.pen-line;
+    }
+    if on: Rectangle { border-radius: 13px; border-width: 2px; border-color: Look.focus; }
+}
+
+// Something to hold on to, at a corner of the box while cropping.
+component Corner {
+    in property <bool> right;
+    in property <bool> below;
+    for edge in [1px, 0px]: Rectangle {
+        property <color> ink: edge > 0px ? Look.box-edge : Look.box;
+        Rectangle { x: -edge; y: (below ? parent.height - 4px : 0px) - edge; width: parent.width + 2 * edge; height: 4px + 2 * edge; background: ink; }
+        Rectangle { x: (right ? parent.width - 4px : 0px) - edge; y: -edge; width: 4px + 2 * edge; height: parent.height + 2 * edge; background: ink; }
+    }
+}
+
+// The box around the part of a snap that is kept. The dark edge is for light pictures.
+export component CropBox inherits Rectangle {
+    property <length> long: min(14px, min(self.width, self.height) / 2);
+    Rectangle { x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px; border-width: 1px; border-color: Look.box-edge; }
+    Rectangle { x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px; border-width: 1.5px; border-color: Look.box; }
+    for i in 4: Corner {
+        right: Math.mod(i, 2) == 1;
+        below: i > 1;
+        x: self.right ? parent.width - long + 3px : -3px;
+        y: self.below ? parent.height - long + 3px : -3px;
+        width: long;
+        height: long;
+    }
+}
+
+// A small picture with its name below, for a pin in the hand, and the one that a paw pulls out.
+export component PinCard inherits Rectangle {
+    in property <image> glimpse;
+    in property <length> glimpse-w;
+    in property <length> glimpse-h;
+    in property <string> name;
+    width: max(glimpse-w, 72px) + 12px;
+    height: glimpse-h + 32px;
+    border-radius: 13px;
+    background: Look.panel;
+    border-width: 1px;
+    border-color: Look.outline;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: Look.shadow.with-alpha(0.26);
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: 6px; width: glimpse-w; height: glimpse-h;
+        border-radius: 7px;
+        clip: true;
+        Image { width: 100%; height: 100%; image-fit: fill; source: glimpse; }
+    }
+    Text {
+        x: 8px; y: parent.height - 23px; width: parent.width - 16px; height: 18px;
+        text: name;
+        color: Look.text;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// What a small pin looks like at the side of the screen, half see-through while the mouse isn't on it. The
+// middle of this is where the pin is, and one of its sides is the side of the screen.
+export component SmallPin inherits Rectangle {
+    in property <bool> paw; // not the cat
+    in property <bool> left; // on the left side
+    in property <bool> peeks; // the mouse is on it
+    in property <bool> gone; // completely outside of the screen, before it slides in
+    in property <image> glimpse;
+    in property <length> glimpse-w;
+    in property <length> glimpse-h;
+    in property <string> name;
+    out property <float> solid: peeks ? 1 : 0.6;
+    property <int> way: left ? 2 : 1;
+    property <length> middle: self.height / 2;
+    width: 240px;
+    height: 128px;
+    animate solid { duration: Look.quick; }
+
+    // So the mouse can also go to the name without losing it.
+    if peeks: Rectangle {
+        x: left ? 0px : parent.width - self.width; y: middle - 32px;
+        width: paw ? 60px : 64px + tag.width; height: 64px;
+        background: Look.glass;
+    }
+
+    if !paw: Rectangle {
+        property <length> hidden: gone ? 70px : peeks ? 5px : 19px;
+        x: left ? -hidden : parent.width - 60px + hidden; y: middle - 30px; width: 60px; height: 60px;
+        animate hidden { duration: Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        CatHead { x: 0px; y: 0px; width: 60px; way: way; mood: peeks ? Mood.awake : Mood.asleep; look-y: -1.3; }
+    }
+    if !paw: CatPaws {
+        property <length> hidden: gone ? 14px : 0px;
+        x: (left ? -1.6px - hidden : parent.width - 9px + hidden); y: middle - 30px; width: 11px;
+        way: way;
+        s: 60px / 68px;
+        animate hidden { duration: Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    }
+    tag := Rectangle {
+        property <length> away: peeks ? 0px : 24px;
+        x: left ? 64px - away : parent.width - 64px - self.width + away; y: middle - 16px;
+        width: min(parent.width - 74px, tag-text.preferred-width + 24px); height: 32px;
+        visible: !paw && self.opacity > 0;
+        opacity: peeks ? 1 : 0;
+        border-radius: 11px;
+        background: Look.panel;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Look.shadow.with-alpha(0.24);
+        animate away { duration: Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate opacity { duration: Look.quick; }
+        tag-text := Text { x: 12px; width: parent.width - 24px; text: name; color: Look.text; font-size: 14px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+    }
+
+    if paw: PinCard {
+        property <length> away: peeks ? 0px : 90px;
+        x: left ? 42px - away : parent.width - 42px - self.width + away; y: middle - self.height / 2 - 4px;
+        visible: self.opacity > 0;
+        opacity: peeks ? 1 : 0;
+        glimpse: root.glimpse; glimpse-w: root.glimpse-w; glimpse-h: root.glimpse-h; name: root.name;
+        animate away { duration: Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate opacity { duration: Look.quick; }
+    }
+    if paw: CatPaw {
+        property <length> out: gone ? -4px : peeks ? 55px : 31px;
+        x: left ? out - self.width : parent.width - out; y: middle - self.height / 2;
+        way: way;
+        s: 1.12;
+        animate out { duration: Look.grow; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    }
+}
 
 export component Pinned inherits Window {
     title: "TaDock pin";
@@ -9,78 +164,226 @@ export component Pinned inherits Window {
     default-font-size: 14px;
     default-font-weight: 400;
 
+    in property <PinMode> mode;
     in property <image> picture;
     // How big it is, counted in the pixels of the screen.
     in property <physical-length> w;
     in property <physical-length> h;
+    in property <string> name;
+    in property <string> note; // "Picture copied", for a moment, in the place of its name
+    in property <bool> hot; // the mouse is on it
+    in property <bool> to-left; // "Make it small" goes to the left side of the screen
+    in-out property <bool> naming;
+    in-out property <string> new-name;
+    // The part that is kept while cropping, counted from the picture's top left corner.
+    in property <physical-length> crop-x;
+    in property <physical-length> crop-y;
+    in property <physical-length> crop-w;
+    in property <physical-length> crop-h;
+    in property <int> pen; // 0: red, 1: black, 2: white, 3: the marker
+    in property <bool> can-undo;
+    // Made small.
+    in property <bool> paw;
+    in property <bool> left;
+    in property <bool> gone;
+    in property <image> glimpse;
+    in property <physical-length> glimpse-w;
+    in property <physical-length> glimpse-h;
 
-    out property <bool> on-link: unpin.has-hover;
+    // The mouse is on something to click, so it doesn't move the pin.
+    out property <bool> on-link: name-spot.has-hover || crop-button.has-hover || draw-button.has-hover || small-button.has-hover
+        || unpin-button.has-hover || all-button.has-hover || done-button.has-hover || undo-button.has-hover
+        || red.has-hover || black.has-hover || white.has-hover || marker.has-hover || naming;
+    out property <bool> on-text: input.has-hover;
+    out property <float> solid: mode == PinMode.small ? small.solid : 1;
+    callback start-crop();
+    callback start-draw();
+    callback make-small();
     callback unpin();
+    callback start-name();
+    callback name-it(); // what is in new-name
+    callback show-all();
+    callback pick-pen(int);
+    callback undo();
+    callback done();
     callback check-mouse();
+    public function type-name() { new-name = name; naming = true; input.select-all(); }
 
     pure function whole(size: physical-length) -> physical-length { return round(size / 1phx) * 1phx; }
 
+    property <bool> framed: mode == PinMode.open || mode == PinMode.crop || mode == PinMode.draw;
+    property <bool> free: mode == PinMode.open && !naming;
+    property <bool> tools: free && hot && note == "";
     // How far the panel and the picture are from the edge of the window. Whole pixels, so the picture
     // stays perfectly sharp.
     out property <physical-length> rim: whole(12px);
     out property <physical-length> from: rim + whole(8px);
-    property <physical-length> wide: max(w, whole(80px)); // a very small picture still has room for the button
+    // A very small picture still has room for the buttons.
+    property <physical-length> least-w: whole(mode == PinMode.draw ? 206px : mode == PinMode.crop ? 142px : 130px);
+    property <physical-length> wide: max(w, least-w);
+    // It's in the middle of a wider frame.
+    out property <physical-length> from-x: from + whole((wide - w) / 2);
     property <length> panel-w: wide + 2 * whole(8px);
     property <length> panel-h: h + whole(8px) + whole(36px);
+    property <length> bar-y: from + h + 4px;
+    property <length> bar-end: from + wide; // where the last button ends
+    property <length> tools-end: bar-end - 14px; // the corner stays free for resizing
 
-    // The same small shadow as the resting cat, so it blocks no clicks on the app behind.
-    Rectangle {
-        x: rim; y: rim; width: panel-w; height: panel-h;
-        border-radius: 18px;
-        background: Look.panel;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: Look.shadow.with-alpha(0.26);
-    }
-    Rectangle {
-        x: rim - 1px; y: rim - 1px; width: panel-w + 2px; height: panel-h + 2px;
-        border-radius: 19px;
-        border-width: 1px;
-        border-color: Look.outline;
-    }
-    Rectangle {
-        x: rim; y: rim; width: panel-w; height: panel-h;
-        border-radius: 18px;
-        border-width: 1px;
-        border-color: Look.panel-edge;
+    if framed: Rectangle {
+        x: 0px; y: 0px;
+        // The same small shadow as the resting cat, so it blocks no clicks on the app behind.
+        Rectangle {
+            x: rim; y: rim; width: panel-w; height: panel-h;
+            border-radius: 18px;
+            background: Look.panel;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Look.shadow.with-alpha(0.26);
+        }
+        Rectangle {
+            x: rim - 1px; y: rim - 1px; width: panel-w + 2px; height: panel-h + 2px;
+            border-radius: 19px;
+            border-width: 1px;
+            border-color: Look.outline;
+        }
+        Rectangle {
+            x: rim; y: rim; width: panel-w; height: panel-h;
+            border-radius: 18px;
+            border-width: 1px;
+            border-color: Look.panel-edge;
+        }
+
+        Rectangle {
+            x: from-x; y: from; width: w; height: h;
+            border-radius: min(11px, min(w, h) / 6);
+            clip: true;
+            Image { width: 100%; height: 100%; image-fit: fill; source: picture; }
+            if mode == PinMode.crop: Rectangle {
+                Rectangle { x: 0px; y: 0px; height: crop-y; background: Look.dim; }
+                Rectangle { x: 0px; y: crop-y + crop-h; height: parent.height - self.y; background: Look.dim; }
+                Rectangle { x: 0px; y: crop-y; width: crop-x; height: crop-h; background: Look.dim; }
+                Rectangle { x: crop-x + crop-w; y: crop-y; width: parent.width - self.x; height: crop-h; background: Look.dim; }
+            }
+        }
+        if mode == PinMode.crop: CropBox { x: from-x + crop-x; y: from + crop-y; width: crop-w; height: crop-h; }
+
+        // Shows that it can be resized. Every side and corner can be dragged, not only this one.
+        if free: Path {
+            x: rim + panel-w - 20px; y: rim + panel-h - 20px; width: 10px; height: 10px;
+            viewbox-width: 10; viewbox-height: 10;
+            commands: "M9 1L1 9M9 6L6 9";
+            stroke: Look.muted;
+            stroke-width: 1.5px;
+            stroke-line-cap: round;
+        }
     }
 
-    Rectangle {
-        x: from + whole((wide - w) / 2); y: from; width: w; height: h;
-        border-radius: min(11px, min(w, h) / 6);
-        clip: true;
-        Image { width: 100%; height: 100%; image-fit: fill; source: picture; }
+    // Below the picture. All of these are always here, so it's easy to know if the mouse is on one of them.
+    name-spot := Spot {
+        property <length> room: wide - (tools ? 126px : 16px);
+        visible: free && self.width > 26px;
+        x: from - 2px; y: bar-y; width: min(room, name-text.preferred-width + 14px); height: 28px;
+        clicked => { if (note == "") { root.start-name(); } }
+        name-text := Text {
+            x: 7px; width: parent.width - 14px;
+            text: note == "" ? name : note;
+            color: note == "" ? Look.text : Look.accent-text;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    crop-button := IconButton { visible: tools; x: tools-end - 112px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: Drawings.crop; clicked => { root.start-crop(); } }
+    draw-button := IconButton { visible: tools; x: tools-end - 84px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: Drawings.pen; clicked => { root.start-draw(); } }
+    small-button := IconButton { visible: tools; x: tools-end - 56px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: to-left ? Drawings.to-left : Drawings.to-right; clicked => { root.make-small(); } }
+    unpin-button := IconButton { visible: tools; x: tools-end - 28px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: Drawings.clear; clicked => { root.unpin(); } }
+
+    if mode == PinMode.open && naming: Box { x: from; y: bar-y - 1px; width: wide; height: 30px; radius: 9px; active: input.active; }
+    input := Typing {
+        visible: mode == PinMode.open && naming;
+        x: from + 6px; y: bar-y - 1px; width: wide - 12px; height: 30px;
+        label: "Name of this pin";
+        size: 14px;
+        weight: 500;
+        text <=> new-name;
+        accepted => { root.name-it(); }
+        left => { if (naming) { root.name-it(); } }
     }
 
-    unpin := Button {
-        x: from; y: from + h + 4px; width: 58px; height: 28px;
+    all-button := Button { visible: mode == PinMode.crop; x: from - 2px; y: bar-y; width: self.min-width; height: 28px; radius: 8px; pad: 8px; link: true; text: "Show all"; clicked => { root.show-all(); } }
+    red := PenButton { visible: mode == PinMode.draw; x: from - 2px; y: bar-y + 1px; ink: Look.pen-red; on: pen == 0; clicked => { root.pick-pen(0); } }
+    black := PenButton { visible: mode == PinMode.draw; x: from + 25px; y: bar-y + 1px; ink: Look.pen-black; on: pen == 1; clicked => { root.pick-pen(1); } }
+    white := PenButton { visible: mode == PinMode.draw; x: from + 52px; y: bar-y + 1px; ink: Look.pen-white; on: pen == 2; clicked => { root.pick-pen(2); } }
+    marker := PenButton { visible: mode == PinMode.draw; x: from + 79px; y: bar-y + 1px; ink: Look.pen-marker; on: pen == 3; clicked => { root.pick-pen(3); } }
+    undo-button := IconButton { visible: mode == PinMode.draw; off: !can-undo; x: from + 110px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: Drawings.undo; clicked => { root.undo(); } }
+    done-button := Button {
+        visible: mode == PinMode.crop || mode == PinMode.draw;
+        x: bar-end - self.width; y: bar-y; width: self.min-width; height: 28px;
         radius: 8px;
-        pad: 10px;
-        link: true;
-        text: "Unpin";
-        clicked => { root.unpin(); }
+        pad: 12px;
+        main: true;
+        text: "Done";
+        clicked => { root.done(); }
     }
-    // Shows that it can be resized. Every side and corner can be dragged, not only this one.
-    Path {
-        x: rim + panel-w - 20px; y: rim + panel-h - 20px; width: 10px; height: 10px;
-        viewbox-width: 10; viewbox-height: 10;
-        commands: "M9 1L1 9M9 6L6 9";
-        stroke: Look.muted;
-        stroke-width: 1.5px;
-        stroke-line-cap: round;
+
+    small := SmallPin {
+        visible: mode == PinMode.small;
+        x: 0px; y: 0px;
+        paw: root.paw; left: root.left; peeks: hot || note != ""; gone: root.gone; name: note == "" ? root.name : note;
+        glimpse: root.glimpse; glimpse-w: root.glimpse-w; glimpse-h: root.glimpse-h;
     }
-    // Windows doesn't always say when the mouse left, so look for it while it seems to be on the button.
+    if mode == PinMode.held: PinCard {
+        x: rim; y: rim;
+        name: root.name; glimpse: root.glimpse; glimpse-w: root.glimpse-w; glimpse-h: root.glimpse-h;
+    }
+
+    // Windows doesn't always say when the mouse left, so look for it while it seems to be here.
     Timer {
         interval: 300ms;
-        running: on-link;
+        running: hot;
         triggered => { check-mouse(); }
     }
 
-    out property <physical-length> canvas-w: wide + 2 * from;
-    out property <physical-length> canvas-h: h + from + whole(36px) + rim;
+    out property <physical-length> canvas-w: framed ? wide + 2 * from : mode == PinMode.small ? small.width : max(glimpse-w, 72px) + 12px + 2 * rim;
+    out property <physical-length> canvas-h: framed ? h + from + whole(36px) + rim : mode == PinMode.small ? small.height : glimpse-h + 32px + 2 * rim;
+}
+
+// What can be done with a pin, after a right-click on it.
+export component PinList inherits Window {
+    title: "TaDock pin list";
+    background: transparent;
+    default-font-family: "Geist";
+    default-font-size: 14px;
+    default-font-weight: 400;
+    in property <[string]> names;
+    in property <int> line: -1; // a thin line goes above this one
+    in property <bool> hot; // the mouse is on it
+    callback pick(int);
+    callback check-mouse();
+    property <length> below: 11px; // the line and the space around it
+    out property <length> rim: 14px; // room for the shadow
+    out property <length> canvas-w: 176px + 2 * rim;
+    out property <length> canvas-h: names.length * 32px + 10px + (line > 0 ? below : 0px) + 2 * rim;
+    Rectangle {
+        x: rim; y: rim; width: 176px; height: canvas-h - 2 * rim;
+        border-radius: 12px;
+        background: Look.popover;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Look.shadow.with-alpha(0.22);
+        for name[i] in names: Spot {
+            x: 5px; y: 5px + i * 32px + (line > 0 && i >= line ? below : 0px); width: parent.width - 10px; height: 32px;
+            clicked => { root.pick(i); }
+            Text { x: 10px; text: name; color: Look.text; vertical-alignment: center; }
+        }
+        if line > 0: Line { x: 15px; y: 5px + line * 32px + 5px; width: parent.width - 30px; }
+    }
+    Timer {
+        interval: 300ms;
+        running: hot;
+        triggered => { check-mouse(); }
+    }
 }

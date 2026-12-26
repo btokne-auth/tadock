@@ -133,7 +133,21 @@ export component ConvertScreen inherits Rectangle {
 
 // A file, a link or text is over the cat. Three places to let go of it.
 export component DropCard inherits Rectangle {
-    for zone[i] in [
+    // A pin can only go to one place.
+    if Dropped.pin: Rectangle {
+        property <color> ink: Dropped.zone >= 0 ? Look.on-accent : Look.text;
+        x: 10px; y: 10px; width: parent.width - 20px; height: 56px;
+        border-radius: 14px;
+        background: Dropped.zone >= 0 ? Look.accent : Look.button;
+        animate background { duration: Look.quick; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 9px;
+            VerticalLayout { alignment: center; Icon { size: 21px; commands: Drawings.shelf; tint: ink; } }
+            Text { text: "Keep on the shelf"; color: ink; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+        }
+    }
+    if !Dropped.pin: Rectangle { for zone[i] in [
         { text: Dropped.text ? "Snippet" : "Convert", icon: Dropped.text ? Drawings.snippets : Drawings.convert, off: !Dropped.text && !Dropped.can-convert },
         { text: "Remind me", icon: Drawings.clock, off: false },
         { text: "Keep", icon: Drawings.shelf, off: false },
@@ -149,7 +163,7 @@ export component DropCard inherits Rectangle {
         animate background { duration: Look.quick; }
         Icon { x: (parent.width - self.width) / 2; y: 24px; size: 28px; commands: zone.icon; tint: on ? Look.on-accent : Look.text; }
         Text { y: 60px; height: 20px; width: parent.width; text: zone.text; color: on ? Look.on-accent : Look.text; font-size: 15px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
-    }
+    } }
 }
 
 // "Making Report.pdf", and how far it is.

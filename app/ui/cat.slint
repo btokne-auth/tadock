@@ -6,12 +6,22 @@ export { Cat }
 
 export enum Mood { asleep, awake, happy, curious, worried }
 
+// Nothing can turn while the app runs. So a cat at the side of the screen gets its shapes laid on their side,
+// by turned.rs. Way 1 looks out from the right side, so its ears point to the left. Way 2 is the other side.
+export global Turned {
+    // The commands of a path, and the grid it's drawn on.
+    pure callback path(string, int, float, float) -> string;
+}
+
 // Slint makes a shape smaller when it has a line, so that the line fits inside its box. So the box has to
 // grow with the line. Otherwise the edge around the cat is thick on one side and thin on the other.
 
 // One shape of the head, on a grid of 96 x 96 with 4 extra on every side for the outline.
 component HeadShape inherits Path {
     in property <float> s;
+    in property <int> way;
+    in property <string> draw;
+    commands: way == 0 ? draw : Turned.path(draw, way, 96, 96);
     x: -4px * s - self.stroke-width / 2;
     y: -4px * s - self.stroke-width / 2;
     width: 104px * s + self.stroke-width;
@@ -30,6 +40,8 @@ export component CatHead {
     // Where the eyes look, from -1 to 1. 0 is straight ahead.
     in property <float> look-x;
     in property <float> look-y;
+    // Lying on its side, see above.
+    in property <int> way;
     property <Coat> coat: Look.coat(cat);
     property <float> s: self.width / 96px;
     property <string> outline: "M10 96V52C10 44 11 38 13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C41 17 55 17 65 20C71 14.5 78 9.5 84.6 5C87.4 3 90.4 4.6 90 8C89 16 86 25 83 33C85 38 86 44 86 52V96Z";
@@ -47,111 +59,160 @@ export component CatHead {
     height: self.width;
 
     // A thin edge, so a cat still shows on a window of its own colour.
-    HeadShape { s: s; commands: light-part; stroke: coat.edge; stroke-width: 3.4px * s; stroke-line-cap: butt; }
-    if dark-part != "": HeadShape { s: s; commands: dark-part; stroke: Look.light-edge; stroke-width: 3.4px * s; stroke-line-cap: butt; }
-    HeadShape { s: s; commands: outline; fill: coat.fur; }
+    HeadShape { s: s; way: way; draw: light-part; stroke: coat.edge; stroke-width: 3.4px * s; stroke-line-cap: butt; }
+    if dark-part != "": HeadShape { s: s; way: way; draw: dark-part; stroke: Look.light-edge; stroke-width: 3.4px * s; stroke-line-cap: butt; }
+    HeadShape { s: s; way: way; draw: outline; fill: coat.fur; }
 
-    if cat == Cat.tilapia || cat == Cat.orange-tabby: HeadShape { s: s; commands: stripes; fill: coat.mark; }
+    if cat == Cat.tilapia || cat == Cat.orange-tabby: HeadShape { s: s; way: way; draw: stripes; fill: coat.mark; }
     if cat == Cat.tilapia: HeadShape {
         s: s;
-        commands: "M36.5 60V54C38 47 42 43 48 43C54 43 58 47 59.5 54V60Z";
+        way: way;
+        draw: "M36.5 60V54C38 47 42 43 48 43C54 43 58 47 59.5 54V60Z";
         fill: coat.other;
     }
     // Too small to see during a nap.
     if cat == Cat.tilapia && s > 0.5: HeadShape {
         s: s;
-        commands: "M11.6 35.6L19 37.1A1.4 1.4 0 0 1 18.6 39.9L10.8 38.9ZM10.3 42L17.6 42.9A1.4 1.4 0 0 1 17.4 45.7L10.1 45.4ZM84.4 35.6L77 37.1A1.4 1.4 0 0 0 77.4 39.9L85.2 38.9ZM85.7 42L78.4 42.9A1.4 1.4 0 0 0 78.6 45.7L85.9 45.4Z";
+        way: way;
+        draw: "M11.6 35.6L19 37.1A1.4 1.4 0 0 1 18.6 39.9L10.8 38.9ZM10.3 42L17.6 42.9A1.4 1.4 0 0 1 17.4 45.7L10.1 45.4ZM84.4 35.6L77 37.1A1.4 1.4 0 0 0 77.4 39.9L85.2 38.9ZM85.7 42L78.4 42.9A1.4 1.4 0 0 0 78.6 45.7L85.9 45.4Z";
         fill: coat.mark;
     }
     if cat == Cat.calico: HeadShape {
         s: s;
-        commands: "M10.8 41C11.3 38 12 35.4 13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C34.3 19 38.1 18.3 42 18C42 27 34 32 26 32.5C19 33 14 36 10.8 41Z";
+        way: way;
+        draw: "M10.8 41C11.3 38 12 35.4 13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C34.3 19 38.1 18.3 42 18C42 27 34 32 26 32.5C19 33 14 36 10.8 41Z";
         fill: coat.mark;
     }
     if cat == Cat.calico: HeadShape {
         s: s;
-        commands: "M83.6 34.6C83.4 34.1 83.2 33.5 83 33C86 25 89 16 90 8C90.4 4.6 87.4 3 84.6 5C78 9.5 71 14.5 65 20C63.3 19.5 61.4 19.1 59.5 18.7C61 25 68 29.5 74 30.5C79 31.4 82 33 83.6 34.6Z";
+        way: way;
+        draw: "M83.6 34.6C83.4 34.1 83.2 33.5 83 33C86 25 89 16 90 8C90.4 4.6 87.4 3 84.6 5C78 9.5 71 14.5 65 20C63.3 19.5 61.4 19.1 59.5 18.7C61 25 68 29.5 74 30.5C79 31.4 82 33 83.6 34.6Z";
         fill: coat.other;
     }
     if cat == Cat.tuxedo: HeadShape {
         s: s;
-        commands: "M33 60V54C37.5 51 41.6 47.5 43.2 43C45 38 47 33.5 48 27C49 33.5 51 38 52.8 43C54.4 47.5 58.5 51 63 54V60Z";
+        way: way;
+        draw: "M33 60V54C37.5 51 41.6 47.5 43.2 43C45 38 47 33.5 48 27C49 33.5 51 38 52.8 43C54.4 47.5 58.5 51 63 54V60Z";
         fill: coat.mark;
     }
     if cat == Cat.siamese: HeadShape {
         s: s;
-        commands: "M13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C25.5 21.5 17.5 26 13 33ZM83 33C86 25 89 16 90 8C90.4 4.6 87.4 3 84.6 5C78 9.5 71 14.5 65 20C70.5 21.5 78.5 26 83 33Z";
+        way: way;
+        draw: "M13 33C10 25 7 16 6 8C5.6 4.6 8.6 3 11.4 5C18 9.5 25 14.5 31 20C25.5 21.5 17.5 26 13 33ZM83 33C86 25 89 16 90 8C90.4 4.6 87.4 3 84.6 5C78 9.5 71 14.5 65 20C70.5 21.5 78.5 26 83 33Z";
         fill: coat.mark;
     }
     if cat == Cat.siamese: HeadShape {
         s: s;
-        commands: "M30 60V54C36 50.5 42.4 47.6 43.6 42C44.3 37.8 45.5 34 48 34C50.5 34 51.7 37.8 52.4 42C53.6 47.6 60 50.5 66 54V60Z";
+        way: way;
+        draw: "M30 60V54C36 50.5 42.4 47.6 43.6 42C44.3 37.8 45.5 34 48 34C50.5 34 51.7 37.8 52.4 42C53.6 47.6 60 50.5 66 54V60Z";
         fill: coat.mark;
     }
 
     if mood == Mood.asleep: HeadShape {
         s: s;
-        commands: "M24.1 41.3C27 45.6 36.5 45.6 39.4 41.3M56.6 41.3C59.5 45.6 69 45.6 71.9 41.3";
+        way: way;
+        draw: "M24.1 41.3C27 45.6 36.5 45.6 39.4 41.3M56.6 41.3C59.5 45.6 69 45.6 71.9 41.3";
         stroke: coat.closed;
         stroke-width: 4.5px * s;
     }
     if mood == Mood.happy: HeadShape {
         s: s;
-        commands: "M24 40.3C26.8 33.6 36.5 33.6 39.3 40.3M56.7 40.3C59.5 33.6 69.2 33.6 72 40.3";
+        way: way;
+        draw: "M24 40.3C26.8 33.6 36.5 33.6 39.3 40.3M56.7 40.3C59.5 33.6 69.2 33.6 72 40.3";
         stroke: coat.closed;
         stroke-width: 4px * s;
     }
     // Open eyes: the dark line around them, the colour, and the pupils on top.
     if mood == Mood.awake || mood == Mood.worried: HeadShape {
         s: s;
-        commands: round-eyes;
+        way: way;
+        draw: round-eyes;
         stroke: coat.rim;
         stroke-width: 4px * s;
     }
-    if mood == Mood.awake || mood == Mood.worried: HeadShape { s: s; commands: round-eyes; fill: coat.eyes; }
+    if mood == Mood.awake || mood == Mood.worried: HeadShape { s: s; way: way; draw: round-eyes; fill: coat.eyes; }
     if mood == Mood.awake: HeadShape {
         s: s;
-        x: (3 * look-x - 4) * 1px * s;
-        y: (2 * look-y - 4) * 1px * s;
-        commands: "M28 43A3 6.5 0 0 1 34 43A3 6.5 0 0 1 28 43ZM62 43A3 6.5 0 0 1 68 43A3 6.5 0 0 1 62 43Z";
+        way: way;
+        x: ((way == 0 ? 3 * look-x : way == 1 ? 2 * look-y : -2 * look-y) - 4) * 1px * s;
+        y: ((way == 0 ? 2 * look-y : way == 1 ? -3 * look-x : 3 * look-x) - 4) * 1px * s;
+        draw: "M28 43A3 6.5 0 0 1 34 43A3 6.5 0 0 1 28 43ZM62 43A3 6.5 0 0 1 68 43A3 6.5 0 0 1 62 43Z";
         fill: Look.ink;
     }
     if mood == Mood.worried: HeadShape {
         s: s;
-        commands: "M28 43A3 4.5 0 0 1 34 43A3 4.5 0 0 1 28 43ZM62 43A3 4.5 0 0 1 68 43A3 4.5 0 0 1 62 43Z";
+        way: way;
+        draw: "M28 43A3 4.5 0 0 1 34 43A3 4.5 0 0 1 28 43ZM62 43A3 4.5 0 0 1 68 43A3 4.5 0 0 1 62 43Z";
         fill: Look.ink;
     }
-    if mood == Mood.curious: HeadShape { s: s; commands: wide-eyes; stroke: coat.rim; stroke-width: 4px * s; }
-    if mood == Mood.curious: HeadShape { s: s; commands: wide-eyes; fill: coat.eyes; }
+    if mood == Mood.curious: HeadShape { s: s; way: way; draw: wide-eyes; stroke: coat.rim; stroke-width: 4px * s; }
+    if mood == Mood.curious: HeadShape { s: s; way: way; draw: wide-eyes; fill: coat.eyes; }
     if mood == Mood.curious: HeadShape {
         s: s;
+        way: way;
         x: (3 * look-x - 4) * 1px * s;
         y: (3 * look-y - 4) * 1px * s;
-        commands: "M25 43A6 7 0 0 1 37 43A6 7 0 0 1 25 43ZM59 43A6 7 0 0 1 71 43A6 7 0 0 1 59 43Z";
+        draw: "M25 43A6 7 0 0 1 37 43A6 7 0 0 1 25 43ZM59 43A6 7 0 0 1 71 43A6 7 0 0 1 59 43Z";
         fill: Look.ink;
     }
+}
+
+component PawsShape inherits Path {
+    in property <float> s;
+    in property <int> way;
+    in property <string> draw;
+    commands: way == 0 ? draw : Turned.path(draw, way, 68, 12);
+    x: way == 0 ? 0px : -1px * s;
+    y: way == 0 ? -1px * s : 0px;
+    width: (way == 0 ? 68px : 14px) * s;
+    height: (way == 0 ? 14px : 68px) * s;
+    viewbox-x: way == 0 ? 0 : -1;
+    viewbox-y: way == 0 ? -1 : 0;
+    viewbox-width: way == 0 ? 68 : 14;
+    viewbox-height: way == 0 ? 14 : 68;
+}
+
+// Two paws holding on to the top edge of the panel, or to the side of the screen.
+export component CatPaws {
+    in property <Cat> cat: Look.cat;
+    in property <int> way;
+    in property <float> s: self.width / 68px; // has to be set if it lies on its side
+    property <Coat> coat: Look.coat(cat);
+    height: (way == 0 ? 12px : 68px) * s;
+    PawsShape { s: s; way: way; draw: "M1 6A7 7 0 0 1 8 -1H13A7 7 0 0 1 13 13H8A7 7 0 0 1 1 6ZM48 6A7 7 0 0 1 55 -1H60A7 7 0 0 1 60 13H55A7 7 0 0 1 48 6Z"; fill: coat.paws-edge; }
+    PawsShape { s: s; way: way; draw: "M2 6A6 6 0 0 1 8 0H13A6 6 0 0 1 13 12H8A6 6 0 0 1 2 6ZM49 6A6 6 0 0 1 55 0H60A6 6 0 0 1 60 12H55A6 6 0 0 1 49 6Z"; fill: coat.paws; }
 }
 
 component PawShape inherits Path {
     in property <float> s;
-    x: 0px;
-    y: -1px * s;
-    width: 68px * s;
-    height: 14px * s;
-    viewbox-x: 0;
-    viewbox-y: -1;
-    viewbox-width: 68;
-    viewbox-height: 14;
+    in property <int> way;
+    in property <string> draw;
+    commands: way == 0 ? draw : Turned.path(draw, way, 34, 50);
+    x: -self.stroke-width / 2;
+    y: -self.stroke-width / 2;
+    width: (way == 0 ? 34px : 50px) * s + self.stroke-width;
+    height: (way == 0 ? 50px : 34px) * s + self.stroke-width;
+    viewbox-width: way == 0 ? 34 : 50;
+    viewbox-height: way == 0 ? 50 : 34;
 }
 
-// Two paws holding on to the top edge of the panel.
-export component CatPaws {
+// One paw, seen from below. It moves the time in the date picker, and pulls out a small pin.
+export component CatPaw {
     in property <Cat> cat: Look.cat;
+    in property <int> way;
+    in property <float> s: 1;
     property <Coat> coat: Look.coat(cat);
-    property <float> s: self.width / 68px;
-    height: 12px * s;
-    PawShape { s: s; commands: "M1 6A7 7 0 0 1 8 -1H13A7 7 0 0 1 13 13H8A7 7 0 0 1 1 6ZM48 6A7 7 0 0 1 55 -1H60A7 7 0 0 1 60 13H55A7 7 0 0 1 48 6Z"; fill: coat.paws-edge; }
-    PawShape { s: s; commands: "M2 6A6 6 0 0 1 8 0H13A6 6 0 0 1 13 12H8A6 6 0 0 1 2 6ZM49 6A6 6 0 0 1 55 0H60A6 6 0 0 1 60 12H55A6 6 0 0 1 49 6Z"; fill: coat.paws; }
+    property <string> outline: "M8 50V24H26V50ZM31 20A14 12.5 0 1 1 3 20A14 12.5 0 1 1 31 20ZM9.8 11.63A4.6 5.6 -24 1 1 1.4 15.37A4.6 5.6 -24 1 1 9.8 11.63ZM17.16 7.36A4.6 5.6 -8 1 1 8.04 8.64A4.6 5.6 -8 1 1 17.16 7.36ZM25.96 8.64A4.6 5.6 8 1 1 16.84 7.36A4.6 5.6 8 1 1 25.96 8.64ZM32.6 15.37A4.6 5.6 24 1 1 24.2 11.63A4.6 5.6 24 1 1 32.6 15.37Z";
+    width: (way == 0 ? 34px : 50px) * s;
+    height: (way == 0 ? 50px : 34px) * s;
+    PawShape { s: s; way: way; draw: outline; stroke: coat.paws-edge; stroke-width: 2.4px * s; }
+    PawShape { s: s; way: way; draw: outline; fill: coat.paws; }
+    PawShape {
+        s: s;
+        way: way;
+        fill: coat.pads;
+        draw: "M17 16.5C20.5 16.5 24 21 23.5 24.2C23 27 19.5 26 17 26C14.5 26 11 27 10.5 24.2C10 21 13.5 16.5 17 16.5ZM7.94 13.23A1.9 2.7 -24 1 1 4.46 14.77A1.9 2.7 -24 1 1 7.94 13.23ZM14.68 8.74A1.9 2.7 -8 1 1 10.92 9.26A1.9 2.7 -8 1 1 14.68 8.74ZM23.08 9.26A1.9 2.7 8 1 1 19.32 8.74A1.9 2.7 8 1 1 23.08 9.26ZM29.54 14.77A1.9 2.7 24 1 1 26.06 13.23A1.9 2.7 24 1 1 29.54 14.77Z";
+    }
 }
 
 // Small, on a ledge of its own, the way every cat naps at the top of the screen.

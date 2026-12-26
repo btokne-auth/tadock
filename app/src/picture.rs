@@ -83,10 +83,15 @@ impl Picture {
     /// Puts it on the screen as a "layered" window: every pixel keeps its own transparency, and a
     /// click on a fully see-through pixel goes to the app behind it. `at` is its top left corner.
     pub fn show(&self, window: HWND, at: POINT, changed: RECT) {
+        self.show_faded(window, at, changed, 255);
+    }
+
+    /// The same, but all of it is as solid as `solid` says, out of 255.
+    pub fn show_faded(&self, window: HWND, at: POINT, changed: RECT, solid: u8) {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: 255,
+            SourceConstantAlpha: solid,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         let news = UPDATELAYEREDWINDOWINFO {

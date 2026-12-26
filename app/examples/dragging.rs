@@ -1,6 +1,7 @@
 //! Drags a file onto the cat with the mouse, the way a person does it, then pulls it off the shelf again, and
-//! says how it went. It also checks if TaDock can be left out when the screen is shared. Like the other two,
-//! it needs a real Windows, so GitHub runs it after every build:
+//! says how it went. It also checks if TaDock can be left out when the screen is shared, and it pins a snap,
+//! makes it small and opens it again. Like the other two, it needs a real Windows, so GitHub runs it after
+//! every build:
 //! cargo run --release --example dragging
 
 #[cfg(windows)]
@@ -272,7 +273,7 @@ mod drag {
         unsafe { GetWindowRect(FindWindowW(wide("TaDock").as_ptr(), null()), &mut place) };
         click(middle + 162, place.bottom - 90);
         rest(900);
-        let row = (middle - 60, 130);
+        let row = (middle - 150, 130); // on its name, and not on a button
         mouse(row.0, row.1, 0);
         rest(300);
         mouse(row.0, row.1, MOUSEEVENTF_LEFTDOWN);
@@ -393,9 +394,6 @@ mod drag {
             }
         }
         let (asleep, awake, over, out) = hand.join().unwrap();
-        // One above the other: on its way in, and on its way out.
-        let both = Picture { w: over.w, h: over.h + out.h, pixels: [over.pixels, out.pixels].concat() };
-        fs::write("dragging.png", both.to_png()).unwrap();
         let _ = cat.kill().and_then(|()| cat.wait());
 
         let ended = ENDED.lock().unwrap().take().unwrap_or("never started".into());
@@ -419,6 +417,75 @@ mod drag {
         };
         report(&format!("Pulling it off the shelf, and letting go on a window: {how}."));
         hide(w / 2, &folder);
+        let pinned = pin(w / 2, h);
+        // One above the other: the file on its way in, on its way out, and the small pin.
+        let all = Picture {
+            w: over.w,
+            h: over.h + out.h + pinned.h,
+            pixels: [over.pixels, out.pixels, pinned.pixels].concat(),
+        };
+        fs::write("dragging.png", all.to_png()).unwrap();
+    }
+
+    fn name_at(x: i32, y: i32) -> String {
+        let mut name = [0u16; 32];
+        let long = unsafe { GetClassNameW(WindowFromPoint(POINT { x, y }), name.as_mut_ptr(), 32) };
+        String::from_utf16_lossy(&name[..long.max(0) as usize])
+    }
+
+    /// Snaps a part of the screen and pins it, makes the pin small, and opens it again. Gives back what the
+    /// left side of the screen looked like with the mouse on the small one.
+    fn pin(middle: i32, h: i32) -> Picture {
+        const PIN: &str = "TaDockPin";
+        let app = std::env::current_exe().unwrap().ancestors().nth(2).unwrap().join("TaDock.exe");
+        let mut cat = Command::new(app).spawn().unwrap();
+        rest(5000);
+        let (from, to) = ((middle - 360, h / 2), (middle - 60, h / 2 + 140));
+        keys(&[VK_CONTROL, VK_MENU, b'W' as VIRTUAL_KEY]);
+        rest(900);
+        mouse(from.0, from.1, 0);
+        rest(200);
+        mouse(from.0, from.1, MOUSEEVENTF_LEFTDOWN);
+        slide(from, to);
+        mouse(to.0, to.1, MOUSEEVENTF_LEFTUP);
+        rest(6000); // until the text is read
+        click(middle - 146, 144);
+        rest(1000);
+        let place = || unsafe {
+            let mut place = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            GetWindowRect(FindWindowW(wide(PIN).as_ptr(), null()), &mut place);
+            (place.left, place.top, place.right, place.bottom)
+        };
+        let open = place();
+        // Outside of its shadow the window is see-through, so the mouse is on what is behind it.
+        let free = name_at(open.0 + 1, open.1 + 1) != PIN;
+        let there = name_at((open.0 + open.2) / 2, (open.1 + open.3) / 2) == PIN;
+        // The arrow, the third of its four buttons.
+        mouse(open.2 - 76, open.3 - 60, 0);
+        rest(400);
+        click(open.2 - 76, open.3 - 30);
+        mouse(middle, h - 60, 0);
+        rest(1200);
+        let small = place();
+        // On its forehead, between the eyes.
+        let (x, y) = (15, (small.1 + small.3) / 2);
+        let fur = || look(x, y, 1, 1).pixels[..3].to_vec();
+        let asleep = fur();
+        mouse(x + 5, y, 0);
+        rest(900);
+        let (awake, picture) = (fur(), look(0, (y - 130).max(0), 520, 260));
+        click(x + 5, y);
+        rest(900);
+        let again = place() == open;
+        let _ = cat.kill().and_then(|()| cat.wait());
+        let works = there && small.0 == 0 && small != open && again && asleep != awake;
+        let how = if works { "it works" } else { "it doesn't work" };
+        report(&format!(
+            "Pinning a snap: {how}. On the screen: {there}, and see-through around it: {free}. Small at the \
+             side: {}, with fur of {asleep:?} asleep and {awake:?} awake. Open again: {again}.",
+            small.0 == 0 && small != open
+        ));
+        picture
     }
 
     /// Takes a picture of the cat's place without TaDock, with it, and with it hidden from sharing.
@@ -428,12 +495,7 @@ mod drag {
         let shot = |start: bool| {
             let mut cat = start.then(|| Command::new(&app).spawn().unwrap());
             rest(if start { 5000 } else { 500 });
-            let mut name = [0u16; 32];
-            let there = unsafe {
-                let window = WindowFromPoint(POINT { x: middle, y: 22 });
-                let long = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
-                String::from_utf16_lossy(&name[..long.max(0) as usize]) == "TaDock"
-            };
+            let there = name_at(middle, 22) == "TaDock";
             let picture = look(middle - 60, 0, 120, 48);
             if let Some(cat) = cat.as_mut() {
                 let _ = cat.kill().and_then(|()| cat.wait());

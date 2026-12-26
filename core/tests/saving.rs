@@ -412,17 +412,23 @@ fn a_file_from_before_snippets_still_opens() {
 }
 
 #[test]
-fn a_shelf_from_before_screenshots_kept_their_text_still_opens() {
-    let folder = folder("older-shelf");
-    let (store, _) = Store::open(&folder).unwrap();
-    store.shelve(What::Picture, "Team lunch", r"C:\shelf\Team lunch.png", now()).unwrap();
-    drop(store);
-    let older = "ALTER TABLE shelf DROP COLUMN words; PRAGMA user_version = 3";
-    rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
-    let (store, opened) = Store::open(&folder).unwrap();
-    let on = store.shelf("", 0, 5).unwrap().remove(0);
-    assert_eq!((opened, on.name.as_str(), on.words.as_str()), (Opened::Fine, "Team lunch", ""));
-    clean(folder, store);
+fn a_shelf_from_an_older_version_still_opens() {
+    // Before screenshots kept their text, and before pins could go on the shelf.
+    for older in [
+        "ALTER TABLE shelf DROP COLUMN pin; ALTER TABLE shelf DROP COLUMN words; PRAGMA user_version = 3",
+        "ALTER TABLE shelf DROP COLUMN pin; PRAGMA user_version = 4",
+    ] {
+        let folder = folder("older-shelf");
+        let (store, _) = Store::open(&folder).unwrap();
+        store.shelve(What::Picture, "Team lunch", r"C:\shelf\Team lunch.png", now()).unwrap();
+        drop(store);
+        rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
+        let (store, opened) = Store::open(&folder).unwrap();
+        let on = store.shelf("", 0, 5).unwrap().remove(0);
+        assert_eq!((opened, on.name.as_str()), (Opened::Fine, "Team lunch"));
+        assert_eq!((on.words.as_str(), on.pin.as_str()), ("", ""));
+        clean(folder, store);
+    }
 }
 
 #[test]
@@ -616,6 +622,34 @@ fn the_shelf() {
     assert_eq!(store.on_shelf(again).unwrap().unwrap().words, "Team lunch bukas 12nn");
     store.unshelve(again, before.as_ref()).unwrap();
     assert_eq!(store.on_shelf(shot).unwrap().unwrap().words, "Team lunch bukas 12nn");
+
+    // A pin comes with its text, and with what is needed to pin it again.
+    let pin = Shelved {
+        value: r"C:\TaDock\shelf\Lunch.png".into(),
+        name: "Lunch".into(),
+        words: "Ayala 12nn".into(),
+        pin: "pin 640 360\nwhole ".into(),
+        since: now(),
+        ..store.on_shelf(shot).unwrap().unwrap()
+    };
+    let (lunch, before) = store.shelve_pin(None, pin.clone()).unwrap();
+    assert_eq!((before, shelf(&store, "ayala")), (None, vec!["Lunch".to_string()]));
+    assert_eq!(store.on_shelf(lunch).unwrap().unwrap(), Shelved { id: lunch, ..pin.clone() });
+    // The same one again takes the place of the old one, and stays kept.
+    store.keep(lunch, true, now()).unwrap();
+    let old = store.on_shelf(lunch).unwrap();
+    let new = Shelved { name: "Lunch place".into(), pin: "other".into(), ..pin.clone() };
+    let (again, before) = store.shelve_pin(Some(lunch), new).unwrap();
+    assert_eq!((shelf(&store, "ayala"), &before), (vec!["Lunch place".to_string()], &old));
+    assert!(store.on_shelf(again).unwrap().unwrap().kept);
+    store.unshelve(again, before.as_ref()).unwrap();
+    assert_eq!(store.on_shelf(lunch).unwrap(), old);
+    // That one isn't there anymore, so it's a new one.
+    store.take_off(lunch, true).unwrap();
+    store.forget_shelved(lunch).unwrap();
+    let (new, before) = store.shelve_pin(Some(lunch), pin).unwrap();
+    assert!(before.is_none() && !store.on_shelf(new).unwrap().unwrap().kept);
+    store.unshelve(new, None).unwrap();
 
     // Off the shelf, with a moment to undo it.
     store.take_off(link, true).unwrap();
