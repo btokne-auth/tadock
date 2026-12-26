@@ -101,6 +101,20 @@ impl Why {
         Why::ALL.iter().find(|(_, other)| *other == code).map_or(Why::Other, |(why, _)| *why)
     }
 
+    /// For a row of the shelf, or in the place of a pin's name.
+    pub fn in_short(self) -> &'static str {
+        match self {
+            Why::Locked => "It has a password",
+            Why::Empty => "There’s nothing in it",
+            Why::TooBig => "It’s too big",
+            Why::Gone => "Not found",
+            Why::NoReading => "Another app is using it",
+            Why::NoPages => "This Windows has no PDF tools",
+            Why::TookTooLong => "It took too long",
+            _ => "Can’t open it",
+        }
+    }
+
     /// `many`: this was about a few pictures.
     fn say(self, many: bool) -> &'static str {
         match self {

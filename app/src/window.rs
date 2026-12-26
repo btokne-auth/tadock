@@ -12,10 +12,11 @@ use crate::full_screen::{FullScreen, class};
 use crate::keyboard::{Keyboard, held, is_held_key};
 use crate::picture::Picture;
 use crate::pin::{self, FEED, Pin, Style, UNPIN};
-use crate::pinned::Fed;
+use crate::pinned::ToPin;
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
+use crate::show::{Answer, SHOWN};
 use crate::turned::turned;
 use crate::{Look, Mode, Settings, Snap, TaDock, Turned, drag, drop};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -89,7 +90,7 @@ thread_local!(static NOTCH: OnceCell<Rc<Notch>> = const { OnceCell::new() });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
 // What the mouse is about to pull off the shelf, and what is about to be pinned again.
 thread_local!(static PULLED: RefCell<Option<Load>> = const { RefCell::new(None) });
-thread_local!(static PINNED: RefCell<Option<Fed>> = const { RefCell::new(None) });
+thread_local!(static PINNED: RefCell<Option<ToPin>> = const { RefCell::new(None) });
 /// TaDock's windows are left out when the screen is shared or recorded.
 static UNSEEN: AtomicBool = AtomicBool::new(false);
 
@@ -831,8 +832,8 @@ impl Notch {
 
     /// Something from the shelf goes on the screen.
     fn pin_fed(&self) {
-        if let Some(fed) = PINNED.take() {
-            pin::add_fed(self.hwnd, fed, self.style());
+        if let Some(what) = PINNED.take() {
+            pin::add_from_shelf(self.hwnd, what, self.style());
         }
     }
 
@@ -1055,6 +1056,12 @@ impl Notch {
                 let news = unsafe { Box::from_raw(l as *mut News) };
                 self.desk.converted(w as u32, *news);
             }
+            SHOWN => {
+                let answer = unsafe { Box::from_raw(l as *mut Answer) };
+                if let Some((row, why)) = pin::shown(w as u32, *answer) {
+                    self.desk.pinned(row, why);
+                }
+            }
             CHOSEN => {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
                 let wishes = [Wish::Convert, Wish::Shelf, Wish::Sound, Wish::Part, Wish::Folder];
@@ -1181,8 +1188,8 @@ pub fn pulled_along() {
 }
 
 /// This is on the shelf, and someone clicked it. A new window waits until that click is handled.
-pub fn pin_fed(fed: Fed) {
-    PINNED.replace(Some(fed));
+pub fn pin_fed(what: ToPin) {
+    PINNED.replace(Some(what));
     unsafe { PostMessageW(our_window(), PIN_FED, 0, 0) };
 }
 

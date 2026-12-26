@@ -1,15 +1,19 @@
-//! A snap that stays on top of other windows until someone unpins it.
+//! A snap, or a picture, a PDF or a text from the shelf, that stays on top of other windows until someone unpins it.
 //!
 //! Drag it to move it, and drag a side or a corner to resize it. It can be cropped and drawn on in any colour, it
 //! has a name, and it can be small at the side of the screen. Dropped on the cat, it goes on the shelf. It only
-//! takes the keyboard while someone crops it, draws on it or types its name.
+//! takes the keyboard while someone crops it, draws on it or types its name. Nothing of that changes a file.
 
+use crate::book::{Book, Shown, first_width};
 use crate::clipboard::{copy, copy_picture};
 use crate::computer::{or_sorry, read_pixels, save_pixels, say_sorry, shelf_folder, wide};
+use crate::convert::Why;
 use crate::keyboard::{Keyboard, held};
+use crate::note::Note;
 use crate::picture::Picture;
-use crate::pinned::{Fed, Pixels, Sheet, inks, offer, tidy_name};
+use crate::pinned::{Fed, Pinning, Pixels, Sheet, ToPin, inks, offer, tidy_name};
 use crate::reader::Shot;
+use crate::show::{Answer, Shower};
 use crate::turned::turned;
 use crate::window::{
     WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, mouse, newest_view, no_fading, pens,
@@ -26,7 +30,8 @@ use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tadock_core::convert::Kind;
 use tadock_core::files;
 use tadock_core::pinned::{Crop, Details, MOST_PINS, Pen, free_spot};
 use tadock_core::resize::Side;
@@ -76,6 +81,12 @@ const OUTSIDE: f32 = 0.34;
 const IN_HAND: (f32, f32) = (24.0, 18.0);
 /// How far the colours are from the frame, or from the pens.
 const APART: f32 = 6.0;
+/// The next one from the shelf goes this far to the right and down, so the one in the middle still shows.
+const ASIDE: f32 = 28.0;
+/// One turn of the mouse wheel is one page, however far it goes. It's over after a pause like this, and if it goes
+/// on and on, there's another page after a while. A touchpad would go through all of them at once.
+const PAUSE: Duration = Duration::from_millis(150);
+const NEXT_PAGE: Duration = Duration::from_millis(600);
 /// How long it says what was copied.
 const SAY: Duration = Duration::from_millis(1600);
 
@@ -317,6 +328,34 @@ struct Place {
     room: RECT,
 }
 
+/// Where a pin comes from.
+enum Origin {
+    Snap,
+    /// It was a pin before, and it's on the shelf.
+    Kept(Fed),
+    /// A picture, a PDF or a text on the shelf. The pin only shows it.
+    Shelf(Pages),
+}
+
+/// What a pin from the shelf shows, one page at a time.
+struct Pages {
+    row: i64,
+    book: RefCell<Book>,
+    source: Source,
+    /// The last page that was asked for: which question that was, and how many times larger than usual.
+    asked: Cell<(u32, f32)>,
+    /// Where the pin was before it had to move for a taller page, and where it went.
+    moved: Cell<Option<[(i32, i32); 2]>>,
+    /// How far the mouse wheel went, when that was, and when it turned a page.
+    wheel: Cell<(i32, Option<Instant>, Option<Instant>)>,
+}
+
+enum Source {
+    Picture(Shower),
+    Pdf(Shower),
+    Text(Note),
+}
+
 pub struct Pin {
     pane: Pane,
     /// TaDock's window. It stays above every pin.
@@ -325,8 +364,7 @@ pub struct Pin {
     sheet: RefCell<Sheet>,
     /// The text in it.
     words: String,
-    /// What it is on the shelf, if it came from there.
-    fed: Option<Fed>,
+    origin: Origin,
     /// It was cropped or drawn on since it's on the screen.
     changed: Cell<bool>,
     /// Which time something shows in the place of its name.
@@ -358,7 +396,7 @@ pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: 
     for (new, old) in picture.make_mut_slice().iter_mut().zip(shot.pixels.chunks_exact(4)) {
         *new = Rgb8Pixel { r: old[2], g: old[1], b: old[0] };
     }
-    if let Some(pin) = Pin::new(owner, Sheet::new(picture), at, name, words, None) {
+    if let Some(pin) = Pin::new(owner, Sheet::new(picture), at, name, words, Origin::Snap) {
         let (room, (w, h)) = (pin.room(), pin.size.get());
         let most = |side: i32| side as f32 * MOST_AT_FIRST;
         let most = most(room.right - room.left).min(most(room.bottom - room.top) * w as f32 / h as f32);
@@ -369,11 +407,67 @@ pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: 
     }
 }
 
-/// Pins something from the shelf again, the way it was. If it's still on the screen, that one opens.
-pub fn add_fed(owner: HWND, fed: Fed, style: Style) {
-    if let Some(pin) = from_shelf(fed.id) {
-        return pin.open();
+/// Pins something from the shelf. If it's still on the screen, that one opens.
+pub fn add_from_shelf(owner: HWND, what: ToPin, style: Style) {
+    if let Some(pin) = from_shelf(what.row()) {
+        if !pin.waits() {
+            pin.open();
+        }
+        return;
     }
+    let (row, name, words, source) = match what {
+        ToPin::Kept(fed) => return add_kept(owner, fed, style),
+        ToPin::Text { row, name, text } => {
+            let Some(note) = Note::new(&text, newest_view) else { return };
+            (row, name, text, Source::Text(note))
+        }
+        ToPin::File { row, name, words, path } => {
+            let is_pdf = Kind::of(&path.to_string_lossy()) == Some(Kind::Pdf);
+            let kind = if is_pdf { Source::Pdf } else { Source::Picture };
+            (row, name, words, kind(Shower::new(path)))
+        }
+    };
+    let (asked, wheel) = (Cell::new((0, 1.0)), Cell::new((0, None, None)));
+    let (book, moved) = (RefCell::new(Book::new()), Cell::new(None));
+    let origin = Origin::Shelf(Pages { row, book, source, asked, moved, wheel });
+    // Nobody sees it until its first page is there.
+    if let Some(pin) = Pin::new(owner, Sheet::new(Pixels::new(1, 1)), mouse(), &name, &words, origin) {
+        PINS.with_borrow_mut(|pins| pins.push(pin.clone()));
+        pin.ask(0, 1.0);
+        pin.draw(style);
+    }
+}
+
+/// A page is here, or why it isn't. The shelf wants to know how it went with the first one: this returns its row,
+/// and what went wrong.
+pub fn shown(number: u32, answer: Answer) -> Option<(i64, Option<Why>)> {
+    let its = |pin: &Rc<Pin>| match &pin.origin {
+        Origin::Shelf(Pages { source: Source::Picture(shower) | Source::Pdf(shower), .. }) => {
+            shower.number == number
+        }
+        _ => false,
+    };
+    let pin = PINS.with_borrow(|pins| pins.iter().find(|pin| its(pin)).cloned())?;
+    let pages = pin.pages()?;
+    let (question, zoom) = pages.asked.get();
+    if question != answer.number {
+        return None; // someone turned another page meanwhile
+    }
+    let first = pin.waits().then_some(pages.row);
+    let why = answer.page.map(|page| pin.show_page(page, zoom)).err();
+    match (first, why) {
+        (Some(_), Some(_)) => PINS.with_borrow_mut(|pins| pins.retain(|other| !Rc::ptr_eq(other, &pin))),
+        (None, Some(why)) => {
+            pin.stay();
+            pin.say(why.in_short(), true);
+        }
+        _ => {}
+    }
+    first.map(|row| (row, why))
+}
+
+/// Pins something again, the way it was.
+fn add_kept(owner: HWND, fed: Fed, style: Style) {
     let details = fed.details.parse::<Details>().ok();
     // The whole snap, or the picture on the shelf if that one is gone.
     let whole = details.as_ref().filter(|details| !details.whole.is_empty());
@@ -387,7 +481,7 @@ pub fn add_fed(owner: HWND, fed: Fed, style: Style) {
     };
     let at = details.as_ref().map_or(mouse(), |details| POINT { x: details.at.0, y: details.at.1 });
     let (name, words) = (fed.name.clone(), fed.words.clone());
-    if let Some(pin) = Pin::new(owner, sheet, at, &name, &words, Some(fed)) {
+    if let Some(pin) = Pin::new(owner, sheet, at, &name, &words, Origin::Kept(fed)) {
         if let Some(details) = details {
             pin.set_width(details.wide as f32);
         }
@@ -427,6 +521,7 @@ pub fn put_back(pin: Rc<Pin>) {
 pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
     let pin = find(window)?;
     pin.finish();
+    pin.stay();
     pin.ui.set_note(SharedString::new());
     PINS.with_borrow_mut(|pins| pins.retain(|other| other.pane.hwnd != window));
     unsafe {
@@ -459,15 +554,25 @@ pub fn is_full() -> bool {
     PINS.with_borrow(|pins| pins.len() >= MOST_PINS)
 }
 
-/// The one that came from this row of the shelf, if it's still on the screen.
-fn from_shelf(id: Option<i64>) -> Option<Rc<Pin>> {
-    let its = |pin: &Rc<Pin>| pin.fed.as_ref().and_then(|fed| fed.id);
-    PINS.with_borrow(|pins| pins.iter().find(|pin| id.is_some() && its(pin) == id).cloned())
+/// The one that shows this row of the shelf, if it's still on the screen.
+fn from_shelf(row: Option<i64>) -> Option<Rc<Pin>> {
+    let its = |pin: &Rc<Pin>| match &pin.origin {
+        Origin::Snap => None,
+        Origin::Kept(fed) => fed.id,
+        Origin::Shelf(pages) => Some(pages.row),
+    };
+    PINS.with_borrow(|pins| pins.iter().find(|pin| row.is_some() && its(pin) == row).cloned())
 }
 
-/// This one can be on the screen: it's there already, or there's a place left.
-pub fn fits(fed: &Fed) -> bool {
-    !is_full() || from_shelf(fed.id).is_some()
+/// What will happen when this gets pinned.
+pub fn how(what: &ToPin) -> Pinning {
+    match (from_shelf(what.row()), what) {
+        (Some(pin), _) if pin.waits() => Pinning::Opens,
+        (Some(_), _) => Pinning::Shows,
+        (None, _) if is_full() => Pinning::TooMany,
+        (None, ToPin::File { .. }) => Pinning::Opens,
+        (None, _) => Pinning::Shows,
+    }
 }
 
 /// Draws the ones that changed.
@@ -487,14 +592,7 @@ fn find(window: HWND) -> Option<Rc<Pin>> {
 }
 
 impl Pin {
-    fn new(
-        owner: HWND,
-        sheet: Sheet,
-        at: POINT,
-        name: &str,
-        words: &str,
-        fed: Option<Fed>,
-    ) -> Option<Rc<Pin>> {
+    fn new(owner: HWND, sheet: Sheet, at: POINT, name: &str, words: &str, origin: Origin) -> Option<Rc<Pin>> {
         let ui = Pinned::new().ok()?;
         let pane = Pane::new(NAME, on_message, WS_EX_NOACTIVATE, at)?;
         let (hwnd, crop) = (pane.hwnd, sheet.crop());
@@ -506,7 +604,7 @@ impl Pin {
             ui,
             sheet: RefCell::new(sheet),
             words: words.into(),
-            fed,
+            origin,
             changed: Cell::new(false),
             said: Cell::new(0),
             mode: Cell::new(PinMode::Open),
@@ -535,6 +633,11 @@ impl Pin {
         ui.on_start_crop(on(Pin::start_crop));
         ui.on_start_draw(on(Pin::start_draw));
         ui.on_make_small(on(|pin| pin.make_small(pin.is_left(), pin.middle().y)));
+        ui.on_turn(move |by| {
+            if let Some(pin) = find(hwnd) {
+                pin.turn(by as isize);
+            }
+        });
         ui.on_start_name(on(Pin::start_name));
         ui.on_name_it(on(Pin::name_it));
         ui.on_show_all(on(|pin| pin.set_box(Crop::whole(pin.sheet.borrow().whole()))));
@@ -705,6 +808,9 @@ impl Pin {
     }
 
     fn draw(&self, style: Style) {
+        if self.waits() {
+            return;
+        }
         let look = Look::get(&self.ui);
         look.set_dark(style.dark);
         look.set_calm(style.calm);
@@ -733,10 +839,159 @@ impl Pin {
         }
     }
 
+    // The pages of something from the shelf
+
+    fn pages(&self) -> Option<&Pages> {
+        match &self.origin {
+            Origin::Shelf(pages) => Some(pages),
+            _ => None,
+        }
+    }
+
+    /// Its first page isn't here yet.
+    fn waits(&self) -> bool {
+        self.pages().is_some_and(|pages| pages.book.borrow().is_empty())
+    }
+
+    /// Asks for a page. `zoom` is how many times larger than usual, for a small part of it.
+    fn ask(&self, page: usize, zoom: f32) {
+        let Some(pages) = self.pages() else { return };
+        match &pages.source {
+            // Usually it's made as large as the screen, so there's more to see when someone crops it.
+            Source::Picture(shower) | Source::Pdf(shower) => {
+                let room = self.room();
+                let side = |from: i32, to: i32| (to - from) as f32 * zoom;
+                let room = (side(room.left, room.right), side(room.top, room.bottom));
+                pages.asked.set((shower.ask(page, room), zoom));
+            }
+            Source::Text(note) => {
+                let scale = self.pane.scale.get();
+                let picture = note.draw(page, scale * zoom);
+                let own = |side: u32| side as f32 / (scale * zoom);
+                let own = (own(picture.width()), own(picture.height()));
+                // Four times as large is more than anyone needs to read it.
+                self.show_page(
+                    Shown { at: page, count: note.count(), picture, own, most: zoom >= 4.0 },
+                    zoom,
+                );
+            }
+        }
+    }
+
+    /// A page is here.
+    fn show_page(&self, page: Shown, zoom: f32) {
+        let Some(pages) = self.pages() else { return };
+        // It would change under the pen. It's asked for again when that is done.
+        if matches!(self.mode.get(), PinMode::Crop | PinMode::Draw) {
+            return;
+        }
+        let first = self.waits().then(|| {
+            let room = self.room();
+            let room = ((room.right - room.left) as f32, (room.bottom - room.top) as f32);
+            first_width(&page, matches!(pages.source, Source::Picture(_)), room, self.pane.scale.get())
+        });
+        let turned = pages.book.borrow().turns();
+        let new = pages.book.borrow_mut().show(page, zoom, &self.sheet.borrow(), self.size.get().0);
+        let Some((sheet, wide)) = new else { return };
+        self.sheet.replace(sheet);
+        self.stale.set(true);
+        self.set_width(first.unwrap_or(wide as f32));
+        self.show_size();
+        self.show_number();
+        if first.is_some() {
+            pages.book.borrow_mut().begin(self.size.get().0);
+            self.go_to_middle();
+            self.raise();
+        } else if turned && self.mode.get() == PinMode::Open {
+            // A taller page may have to move it. The next one goes back to where it was, unless someone moved it.
+            let place = || (self.at.get().x, self.at.get().y);
+            let home = pages.moved.get().filter(|[_, to]| *to == place()).map_or(place(), |[from, _]| from);
+            self.move_to(POINT { x: home.0, y: home.1 });
+            self.move_inside();
+            pages.moved.set((place() != home).then(|| [home, place()]));
+            self.sharpen();
+        }
+    }
+
+    /// "2 of 5"
+    fn show_number(&self) {
+        if let Some(pages) = self.pages() {
+            let book = pages.book.borrow();
+            self.ui.set_pages(book.count() as i32);
+            self.ui.set_page(book.wanted() as i32 + 1);
+        }
+    }
+
+    /// Turns this many pages, or back if it's less than 0.
+    fn turn(&self, by: isize) {
+        let page = self.pages().and_then(|pages| pages.book.borrow_mut().turn(by));
+        if let Some(page) = page {
+            self.show_number();
+            self.ask(page, 1.0);
+        }
+    }
+
+    /// The page that shows is the one that counts, also if another one is on its way.
+    fn stay(&self) {
+        if let Some(pages) = self.pages().filter(|_| !self.waits()) {
+            pages.book.borrow_mut().stay();
+            pages.asked.set((0, 1.0));
+            self.show_number();
+        }
+    }
+
+    /// When it shows larger than it was made, it's made again, so it's sharp.
+    fn sharpen(&self) {
+        let Some(pages) = self.pages() else { return };
+        let zoom = pages.book.borrow().sharper(self.zoom());
+        if let Some(zoom) = zoom {
+            let page = pages.book.borrow().wanted();
+            self.ask(page, zoom);
+        }
+    }
+
+    /// The mouse wheel turns the pages, too.
+    fn wheel(&self, by: i32) {
+        let Some(pages) = self.pages() else { return };
+        let (before, last, turned) = pages.wheel.get();
+        let goes_on = last.is_some_and(|last| last.elapsed() < PAUSE);
+        let far = if goes_on { before + by } else { by };
+        let wait = if goes_on { NEXT_PAGE } else { PAUSE };
+        let now = Some(Instant::now());
+        if far.abs() < WHEEL_DELTA as i32 || turned.is_some_and(|turned| turned.elapsed() < wait) {
+            return pages.wheel.set((far, now, turned));
+        }
+        pages.wheel.set((0, now, now));
+        self.turn(if far < 0 { 1 } else { -1 });
+    }
+
+    /// To the middle of the screen, or a little beside the ones that are there already.
+    fn go_to_middle(&self) {
+        let (room, at, now) = (self.room(), self.at.get(), self.middle());
+        let mut middle = POINT { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 };
+        let taken = |spot: POINT| {
+            let near = |a: i32, b: i32| (a - b).abs() < self.pane.px(ASIDE / 2.0);
+            let there = |pin: &Rc<Pin>| {
+                let its = pin.middle();
+                pin.pane.hwnd != self.pane.hwnd && near(its.x, spot.x) && near(its.y, spot.y)
+            };
+            PINS.with_borrow(|pins| pins.iter().any(there))
+        };
+        let aside = self.pane.px(ASIDE);
+        for _ in 0..MOST_PINS {
+            if taken(middle) {
+                middle = POINT { x: middle.x + aside, y: middle.y + aside };
+            }
+        }
+        self.move_to(POINT { x: at.x + middle.x - now.x, y: at.y + middle.y - now.y });
+        self.move_inside();
+    }
+
     // Cropping
 
     fn start_crop(&self) {
         self.finish();
+        self.stay();
         let (crop, (w, h), zoom, at) = {
             let sheet = self.sheet.borrow();
             (sheet.crop(), sheet.whole(), self.zoom(), self.at.get())
@@ -799,6 +1054,7 @@ impl Pin {
 
     fn start_draw(&self) {
         self.finish();
+        self.stay();
         self.set_mode(PinMode::Draw);
         self.show_size();
         self.follow();
@@ -849,6 +1105,7 @@ impl Pin {
         }
         self.finish();
         self.move_inside();
+        self.sharpen();
     }
 
     /// Whatever is going on is over: a name, a crop that isn't done, or a drawing.
@@ -863,6 +1120,7 @@ impl Pin {
             self.show_size();
             self.follow();
             give_back_keyboard(self.pane.hwnd);
+            self.sharpen();
         }
     }
 
@@ -944,12 +1202,12 @@ impl Pin {
             Act::Open => self.open(),
             Act::CopyPicture => {
                 if or_sorry(copy_picture(self.pane.hwnd, &self.sheet.borrow().looks())) {
-                    self.say("Picture copied");
+                    self.say("Picture copied", false);
                 }
             }
             Act::CopyText => {
                 if or_sorry(copy(self.pane.hwnd, &self.words)) {
-                    self.say("Text copied");
+                    self.say("Text copied", false);
                 }
             }
             Act::Crop => self.start_crop(),
@@ -965,10 +1223,11 @@ impl Pin {
         }
     }
 
-    /// Shows this in the place of its name for a moment.
-    fn say(&self, text: &str) {
+    /// Shows this in the place of its name for a moment. `sorry`: something didn't work.
+    fn say(&self, text: &str, sorry: bool) {
         let (hwnd, number) = (self.pane.hwnd, self.said.get() + 1);
         self.said.set(number);
+        self.ui.set_sorry(sorry);
         self.ui.set_note(text.into());
         Timer::single_shot(SAY, move || {
             if let Some(pin) = find(hwnd).filter(|pin| pin.said.get() == number) {
@@ -982,14 +1241,22 @@ impl Pin {
     /// Saves its picture as it looks, and what is needed to pin it again. The part that was cropped away is
     /// only in a second file. That one is never copied or pulled off the shelf.
     fn keep(&self) -> Option<Fed> {
-        let (name, sheet) = (self.name().to_string(), self.sheet.borrow());
-        let (id, at, wide) = (self.fed.as_ref().and_then(|fed| fed.id), self.at.get(), self.size.get().0);
+        let (mut name, sheet) = (self.name().to_string(), self.sheet.borrow());
+        // Something else from the shelf stays there, and this becomes a pin next to it.
+        let old = match &self.origin {
+            Origin::Kept(fed) => Some(fed),
+            _ => None,
+        };
+        if let Some(book) = self.pages().map(|pages| pages.book.borrow()).filter(|book| book.count() > 1) {
+            name = format!("{name}, page {}", book.wanted() + 1);
+        }
+        let (id, at, wide) = (old.and_then(|fed| fed.id), self.at.get(), self.size.get().0);
         let done = |path: PathBuf, whole: String| {
             let details = sheet.details((at.x, at.y), wide, whole).to_string();
             Some(Fed { id, name: name.clone(), words: self.words.clone(), path, details })
         };
         // Nothing about the pictures is new, so the files stay.
-        let old = self.fed.as_ref().filter(|old| old.name == name && !self.changed.get());
+        let old = old.filter(|old| old.name == name && !self.changed.get());
         let whole = old.and_then(|old| Some(old.details.parse::<Details>().ok()?.whole));
         if let (Some(old), Some(whole)) = (old.filter(|old| old.path.exists()), whole) {
             return done(old.path.clone(), whole);
@@ -1143,6 +1410,9 @@ impl Pin {
             self.changed.set(true);
         }
         if !hold.moving || hold.grab != Grab::Move {
+            if matches!(hold.grab, Grab::Resize(_)) {
+                self.sharpen();
+            }
             return hold.moving;
         }
         let (beside, at) = (self.beside().filter(|_| !cancelled), mouse());
@@ -1220,7 +1490,9 @@ impl Pin {
             }
             WM_RBUTTONDOWN => close_list(),
             WM_LBUTTONDOWN => {
-                self.had_colours.set(COLOURS.with_borrow(|colours| colours.as_ref().map(|open| open.pen)));
+                let mine = |open: &&Rc<Colours>| open.pin == self.pane.hwnd;
+                self.had_colours
+                    .set(COLOURS.with_borrow(|open| open.as_ref().filter(mine).map(|open| open.pen)));
                 close_list();
                 let position = self.pane.spot(l);
                 self.pane.send(WindowEvent::PointerMoved { position });
@@ -1246,6 +1518,9 @@ impl Pin {
                 }
             }
             WM_RBUTTONUP if !busy && self.hold.get().is_none() => self.show_list(),
+            WM_MOUSEWHEEL if self.mode.get() == PinMode::Open && self.hold.get().is_none() => {
+                self.wheel((w >> 16) as i16 as i32);
+            }
             WM_CAPTURECHANGED => {
                 if self.hold.get().is_some() {
                     self.let_go(true);
@@ -1511,6 +1786,7 @@ struct Colours {
     pane: Pane,
     ui: PenColours,
     owner: HWND,
+    pin: HWND,
     pen: usize,
     left: i32,
     /// Its bottom if it's above the pens, or its top. Then there's room below, and all of the picture shows.
@@ -1555,7 +1831,8 @@ impl Colours {
         };
         let left = (frame.left - rim).min(room.right + rim - wide).max(room.left - rim);
         if ui.show().is_ok() {
-            COLOURS.set(Some(Rc::new(Colours { pane, ui, owner: pin.owner, pen, left, y, above })));
+            let (owner, pin) = (pin.owner, pin.pane.hwnd);
+            COLOURS.set(Some(Rc::new(Colours { pane, ui, owner, pin, pen, left, y, above })));
         }
     }
 

@@ -185,6 +185,10 @@ export component Pinned inherits Window {
     in property <physical-length> h;
     in property <string> name;
     in property <string> note; // "Picture copied", for a moment, in the place of its name
+    in property <bool> sorry; // that says what didn't work, so it isn't green
+    // The page that shows, from 1, and how many there are. A snap only has one.
+    in property <int> page: 1;
+    in property <int> pages: 1;
     in property <bool> hot; // the mouse is on it
     in property <bool> to-left; // "Make it small" goes to the left side of the screen
     in-out property <bool> naming;
@@ -208,13 +212,14 @@ export component Pinned inherits Window {
     // The mouse is on something to click, so it doesn't move the pin.
     out property <bool> on-link: name-spot.has-hover || crop-button.has-hover || draw-button.has-hover || small-button.has-hover
         || unpin-button.has-hover || all-button.has-hover || done-button.has-hover || undo-button.has-hover
-        || first-pen.has-hover || second-pen.has-hover || third-pen.has-hover || marker.has-hover || naming;
+        || back-page.has-hover || next-page.has-hover || first-pen.has-hover || second-pen.has-hover || third-pen.has-hover || marker.has-hover || naming;
     out property <bool> on-text: input.has-hover;
     out property <float> solid: mode == PinMode.small ? small.solid : 1;
     callback start-crop();
     callback start-draw();
     callback make-small();
     callback unpin();
+    callback turn(int); // this many pages, or back if it's less than 0
     callback start-name();
     callback name-it(); // what is in new-name
     callback show-all();
@@ -294,6 +299,23 @@ export component Pinned inherits Window {
         }
     }
 
+    // Turns the pages: "‹ 2 of 5 ›" on the picture, only while the mouse is on the pin.
+    pager := Rectangle {
+        property <bool> on: tools && pages > 1;
+        visible: self.on;
+        x: from-x + (w - self.width) / 2; y: from + h - 38px; width: page-text.preferred-width + 68px; height: 30px;
+        border-radius: 15px;
+        background: Look.panel;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 5px;
+        drop-shadow-color: Look.shadow.with-alpha(0.22);
+        page-text := Text { text: page + " of " + pages; color: Look.text; font-size: 13px; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    back-page := IconButton { visible: pager.on; off: page <= 1; x: pager.x + 2px; y: pager.y + 2px; width: 28px; height: 26px; size: 18px; icon: Drawings.left; clicked => { root.turn(-1); } }
+    next-page := IconButton { visible: pager.on; off: page >= pages; x: pager.x + pager.width - 30px; y: pager.y + 2px; width: 28px; height: 26px; size: 18px; icon: Drawings.right; clicked => { root.turn(1); } }
+
     // Below the picture. All of these are always here, so it's easy to know if the mouse is on one of them.
     name-spot := Spot {
         property <length> room: wide - (tools ? 126px : 16px);
@@ -303,7 +325,7 @@ export component Pinned inherits Window {
         name-text := Text {
             x: 7px; width: parent.width - 14px;
             text: note == "" ? name : note;
-            color: note == "" ? Look.text : Look.accent-text;
+            color: note == "" || sorry ? Look.text : Look.accent-text;
             font-size: 14px;
             font-weight: 500;
             vertical-alignment: center;

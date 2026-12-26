@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use tadock_core::colour::{Rgb, Shade};
-use tadock_core::pinned::{Crop, Details, Pen, Stroke, draw};
+use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw};
 use tadock_core::resize::resize;
 
 pub type Pixels = SharedPixelBuffer<Rgb8Pixel>;
@@ -29,6 +29,45 @@ pub struct Fed {
     pub path: PathBuf,
     /// The rest, as `Details`.
     pub details: String,
+}
+
+/// Something from the shelf that goes on the screen. `row` is where it is on the shelf.
+#[derive(Debug)]
+pub enum ToPin {
+    /// A pin that was kept.
+    Kept(Fed),
+    /// A picture or a PDF. TaDock never changes the file. `words` is the text that was found in a picture.
+    File {
+        row: i64,
+        name: String,
+        words: String,
+        path: PathBuf,
+    },
+    Text {
+        row: i64,
+        name: String,
+        text: String,
+    },
+}
+
+impl ToPin {
+    pub fn row(&self) -> Option<i64> {
+        match self {
+            ToPin::Kept(fed) => fed.id,
+            ToPin::File { row, .. } | ToPin::Text { row, .. } => Some(*row),
+        }
+    }
+}
+
+/// How that goes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Pinning {
+    /// It's there.
+    Shows,
+    /// Opening it takes a moment. `Desk::pinned` hears how it went.
+    Opens,
+    /// There are as many pins as there can be.
+    TooMany,
 }
 
 pub struct Sheet {
@@ -70,6 +109,22 @@ impl Sheet {
         sheet
     }
 
+    /// With the same crop and the same lines as another picture of the same thing.
+    pub fn marked(shot: Pixels, marks: Marks) -> Sheet {
+        let mut sheet = Sheet::new(shot);
+        let marks = marks.on(sheet.whole());
+        (sheet.crop, sheet.strokes) = (marks.crop, marks.strokes);
+        if !sheet.strokes.is_empty() {
+            sheet.draw_all();
+        }
+        sheet
+    }
+
+    /// What was done to it.
+    pub fn marks(&self) -> Marks {
+        Marks { size: self.whole(), crop: self.crop, strokes: self.strokes.clone() }
+    }
+
     fn draw_all(&mut self) {
         self.drawn = self.shot.clone();
         for stroke in &self.strokes {
@@ -95,9 +150,13 @@ impl Sheet {
         self.crop = crop;
     }
 
+    pub fn is_cropped(&self) -> bool {
+        self.crop != Crop::whole(self.whole())
+    }
+
     /// It's cropped, or something is drawn on it.
     pub fn is_changed(&self) -> bool {
-        self.crop != Crop::whole(self.whole()) || !self.strokes.is_empty()
+        self.is_cropped() || !self.strokes.is_empty()
     }
 
     /// What is needed to pin it again: where it is, how wide, and the file with the whole snap.

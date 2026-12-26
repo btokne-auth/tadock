@@ -1,4 +1,4 @@
-use tadock_core::pinned::{Crop, Details, Pen, Stroke, draw, free_spot, pens_in_words, read_pens};
+use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw, free_spot, pens_in_words, read_pens};
 use tadock_core::resize::Side;
 
 const SNAP: (i32, i32) = (200, 100);
@@ -193,6 +193,33 @@ fn a_place_at_the_side() {
     let full: Vec<i32> = (0..20).map(|i| 40 + i * 48).collect();
     assert_eq!(spot(&full, 500), 500);
     assert_eq!(free_spot(&[0], 5, 68, (0, 30)), 0);
+}
+
+#[test]
+fn the_same_page_in_another_size() {
+    let mut line = Stroke::new(Pen::RED, 4.0, (20.0, 50.0));
+    line.go((180.0, 50.0));
+    let marks = Marks { size: SNAP, crop: crop(50, 25, 100, 50), strokes: vec![line] };
+    let large = marks.clone().on((500, 250));
+    assert_eq!((large.size, large.crop), ((500, 250), crop(125, 63, 250, 125)));
+    let points = &large.strokes[0].points;
+    assert_eq!((large.strokes[0].wide, points[..].to_vec()), (10.0, vec![(50.0, 125.0), (450.0, 125.0)]));
+    // Back again, and also after many other sizes.
+    let mut now = marks.clone();
+    for w in [313, 1999, 57, 640, 201, 1200, 200] {
+        now = now.on((w, (w + 1) / 2));
+        assert!(now.crop.fits(now.size), "{now:?}");
+    }
+    assert_eq!((now.size, now.strokes[0].points.len()), (SNAP, 2));
+    let far = |a: i32, b: i32| (a - b).abs();
+    assert!(far(now.crop.x, 50) <= 2 && far(now.crop.w, 100) <= 3 && far(now.crop.y, 25) <= 2, "{now:?}");
+    // All of it stays all of it, and a tiny part doesn't get lost.
+    let whole = Marks { size: SNAP, crop: Crop::whole(SNAP), strokes: Vec::new() };
+    for size in [(1, 1), (77, 39), (3001, 1500)] {
+        assert_eq!(whole.clone().on(size).crop, Crop::whole(size));
+        let dot = Marks { crop: crop(199, 99, 1, 1), ..whole.clone() }.on(size);
+        assert!(dot.crop.fits(size), "{dot:?}");
+    }
 }
 
 #[test]

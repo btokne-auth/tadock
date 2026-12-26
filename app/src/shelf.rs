@@ -2,9 +2,9 @@
 //!
 //! Like in `reminders.rs`, there is no Windows code in here, so it can be tested anywhere.
 
-use crate::convert::{name, parts};
+use crate::convert::{Why, name, parts};
 use crate::drawer::{COPIED, FRESH, close};
-use crate::pinned::Fed;
+use crate::pinned::{Fed, Pinning, ToPin};
 use crate::reminders::{Computer, Wish, on};
 use crate::rows::{Part, ROWS, show};
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
@@ -27,6 +27,8 @@ const UNDO_CHANGE: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
 pub const SORRY: Duration = Duration::from_secs(4);
 const OPENING: Duration = Duration::from_millis(1600);
+/// The same while a pin opens. It's gone as soon as the pin is there.
+const PINNING: Duration = Duration::from_secs(60);
 /// The most letters in a name that is made from a text or a link.
 pub const LONGEST_NAME: usize = 80;
 /// When the kept screenshots take more than this, the shelf says so.
@@ -443,6 +445,7 @@ impl Shelf {
             quiet: on.gone || copied || note.is_some(),
             words: !lost && on.pin.is_empty() && (has_words(&on) || !on.words.is_empty()),
             opens: !lost,
+            pins: !lost && self.can_pin(&on),
             renaming: self.renaming.get() == on.id && !on.gone,
             picked: self.part.is_lit(i),
             fresh: self.fresh.borrow().contains(&on.id),
@@ -533,14 +536,53 @@ impl Shelf {
         }
     }
 
-    /// Back on the screen, the way it was. It stays on the shelf, too.
+    /// On the screen, and it stays on the shelf, too. A pin looks the way it was. A picture, a PDF or a text can be
+    /// cropped and drawn on there, and that doesn't change the file.
     fn pin(&self, id: i64) {
-        let Some(on) = self.get(id) else { return };
-        let (path, details) = (on.value.into(), on.pin);
-        if self.computer.pin(Fed { id: Some(id), name: on.name, words: on.words, path, details }) {
-            self.ui().invoke_fold();
+        let Some(on) = self.get(id).filter(|on| self.can_pin(on)) else { return };
+        let what = if !on.pin.is_empty() {
+            let (path, details) = (on.value.into(), on.pin);
+            ToPin::Kept(Fed { id: Some(id), name: on.name, words: on.words, path, details })
         } else {
-            self.say(id, &too_many_pins(), SORRY, false);
+            let path = PathBuf::from(&on.value);
+            // The end of a file's name says nothing about what is on the screen.
+            let name = if on.what == What::File { parts(&path).0 } else { on.name.clone() };
+            if on.what == What::Text || has_words(&on) {
+                let Some(text) = self.words(&on) else { return };
+                ToPin::Text { row: id, name, text }
+            } else {
+                ToPin::File { row: id, name, words: on.words, path }
+            }
+        };
+        match self.computer.pin(what) {
+            Pinning::Shows => self.ui().invoke_fold(),
+            Pinning::Opens => self.say(id, "Opening", PINNING, true),
+            Pinning::TooMany => self.say(id, &too_many_pins(), SORRY, false),
+        }
+    }
+
+    /// It's on the screen now, or it couldn't be opened and the row says why.
+    pub fn pinned(&self, id: i64, why: Option<Why>) {
+        let waits = self.note.borrow().as_ref().is_some_and(|note| note.id == id && note.good);
+        match why {
+            Some(why) => self.say(id, why.in_short(), SORRY, false),
+            None if waits => {
+                self.note.take();
+                if self.ui().get_mode() == Mode::Shelf {
+                    self.ui().invoke_fold();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// There's something to show: a pin, a picture, a PDF or a text.
+    fn can_pin(&self, on: &Shelved) -> bool {
+        let shows = |kind: Kind| kind.is_picture() || kind == Kind::Pdf;
+        match on.what {
+            What::Text | What::Picture => true,
+            What::Link => false,
+            What::File => has_words(on) || Kind::of(&on.value).is_some_and(shows),
         }
     }
 

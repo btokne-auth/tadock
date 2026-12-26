@@ -10,7 +10,7 @@ component ShelfRow inherits Rectangle {
     property <bool> busy: item.quiet || item.renaming;
     property <length> right: self.width - (item.button == "" ? 4px : 62px); // where the green button starts
     property <bool> pin: item.what == Kept.pin;
-    property <length> tools-x: right - (pin ? 168px : item.words ? 210px : 139px);
+    property <length> tools-x: right - 32px - (item.pins ? pin-button.width : 0px) - (item.words ? copy-button.width : 0px) - (item.opens ? open.width : 0px) - 32px;
     callback done(); // the new name was typed
     // Out of the panel, to another app. It doesn't matter which part of the row the mouse holds.
     function pull() { if (!item.gone && !item.renaming) { Shelf.pull(item.id); } }
@@ -69,19 +69,19 @@ component ShelfRow inherits Rectangle {
         font-weight: item.good ? 500 : 400;
         vertical-alignment: center;
     }
-    if hot && !busy: Rectangle {
-        IconButton { x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.start-rename(item.id); } }
-        if item.words: Small { x: open.x - self.width; text: "Copy text"; pulled => { root.pull(); } clicked => { Shelf.copy-words(item.id); } }
-        if pin && item.opens: Small { x: open.x - self.width; text: "Pin"; pulled => { root.pull(); } clicked => { Shelf.pin(item.id); } }
-        open := Small {
-            x: remove.x - self.width;
-            visible: item.opens;
-            text: pin ? "Copy" : "Open";
-            pulled => { root.pull(); }
-            clicked => { if (pin) { Shelf.copy(item.id); } else { Shelf.open(item.id); } }
-        }
-        remove := Small { x: right - self.width; text: "Remove"; pulled => { root.pull(); } clicked => { Shelf.remove(item.id); } }
+    // These are always here, so it's known how much room they need.
+    property <bool> tools: hot && !busy;
+    IconButton { visible: tools; x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.start-rename(item.id); } }
+    pin-button := Small { visible: tools && item.pins; x: tools-x + 32px; text: "Pin"; pulled => { root.pull(); } clicked => { Shelf.pin(item.id); } }
+    copy-button := Small { visible: tools && item.words; x: open.x - self.width; text: "Copy text"; pulled => { root.pull(); } clicked => { Shelf.copy-words(item.id); } }
+    open := Small {
+        visible: tools && item.opens;
+        x: right - 32px - self.width;
+        text: pin ? "Copy" : "Open";
+        pulled => { root.pull(); }
+        clicked => { if (pin) { Shelf.copy(item.id); } else { Shelf.open(item.id); } }
     }
+    IconButton { visible: tools; x: right - 32px; y: 4px; width: 32px; height: 32px; icon: Drawings.clear; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.remove(item.id); } }
     Rectangle { x: parent.width - 62px; y: 5px; width: 58px; height: 30px; border-radius: 8px; background: item.kept ? Look.chip : transparent; }
     if item.button != "": Button {
         x: parent.width - 62px; y: 5px; width: 58px; height: 30px;

@@ -2,7 +2,7 @@
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::pin;
-use crate::pinned::{Fed, Pixels};
+use crate::pinned::{Pinning, Pixels, ToPin};
 use crate::reminders::{Computer, Wish};
 use crate::shelf::Load;
 use crate::window::{
@@ -121,12 +121,12 @@ impl Computer for Laptop {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
     }
 
-    fn pin(&self, fed: Fed) -> bool {
-        let fits = pin::fits(&fed);
-        if fits {
-            pin_fed(fed);
+    fn pin(&self, what: ToPin) -> Pinning {
+        let how = pin::how(&what);
+        if how != Pinning::TooMany {
+            pin_fed(what);
         }
-        fits
+        how
     }
 
     fn choose(&self, wish: Wish) {

@@ -3,6 +3,8 @@
 
 slint::include_modules!();
 
+#[path = "../src/book.rs"]
+mod book;
 #[path = "../src/convert.rs"]
 #[allow(dead_code)]
 mod convert;
@@ -10,6 +12,8 @@ mod convert;
 mod drawer;
 #[path = "../src/history.rs"]
 mod history;
+#[path = "../src/note.rs"]
+mod note;
 #[path = "../src/pinned.rs"]
 #[allow(dead_code)]
 mod pinned;
@@ -26,8 +30,10 @@ mod shelf;
 #[path = "../src/turned.rs"]
 mod turned;
 
+use book::{Book, Shown, first_width};
 use convert::{News, Why};
-use pinned::{Fed, Pixels, Sheet, offer, tidy_name};
+use note::Note;
+use pinned::{Fed, Pinning, Pixels, Sheet, ToPin, offer, tidy_name};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -115,13 +121,22 @@ impl reminders::Computer for Pretend {
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
     }
-    fn pin(&self, fed: Fed) -> bool {
+    fn pin(&self, what: ToPin) -> Pinning {
         if self.full.get() {
-            return false;
+            return Pinning::TooMany;
         }
-        let (id, words) = (fed.id.unwrap_or(0), fed.words.len());
-        self.asked.borrow_mut().push(format!("pin {id}: {}, {}, {words}", fed.name, fed.path.display()));
-        true
+        let row = what.row().unwrap_or(0);
+        let (line, how) = match what {
+            ToPin::Kept(Fed { name, words, path, .. }) => {
+                (format!("pin {row}: {name}, {}, {}", path.display(), words.len()), Pinning::Shows)
+            }
+            ToPin::File { name, words, path, .. } => {
+                (format!("open {row}: {name}, {}, {}", path.display(), words.len()), Pinning::Opens)
+            }
+            ToPin::Text { name, text, .. } => (format!("note {row}: {name}, {text}"), Pinning::Shows),
+        };
+        self.asked.borrow_mut().push(line);
+        how
     }
     fn choose(&self, wish: Wish) {
         let what = match wish {
@@ -888,7 +903,7 @@ fn the_shelf() {
     assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
 
     // Open, and Remove with Undo.
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     assert_eq!(
         (asked(&l).as_str(), l.shelf()[0].as_str()),
         ("open /home/ana/Report.pdf", "Report.pdf | Opening | Keep")
@@ -1794,16 +1809,16 @@ fn dropping_links_and_text() {
     // A text opens right here, and there's no file for it. A link opens in the browser, and its name is
     // only a label.
     let s = l.ui.global::<Shelf>();
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     assert_eq!((l.ui.get_mode(), s.get_text_of()), (Mode::Text, Kept::Text));
     assert_eq!(s.get_text(), "Good day!\n\nHere are the notes\nfrom the meeting.");
     assert_eq!(s.get_text_name(), "", "or its first words would show twice");
     s.invoke_close_text();
     l.wait(400);
-    l.click_row(1, 272.0);
+    l.click_row(1, 295.0);
     assert_eq!(asked(&l), "open https://www.example.com/team/call/");
     l.wait(1700);
-    l.click_row(1, 227.0);
+    l.click_row(1, 257.0); // there's nothing to pin, so the pencil is closer
     l.write("Team call");
     l.press(Key::Return.into());
     assert_eq!(l.shelf()[1], "Team call | Renamed | Undo");
@@ -1817,7 +1832,7 @@ fn dropping_links_and_text() {
     l.click_row(0, 227.0);
     l.write("For the team");
     l.press(Key::Return.into());
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "For the team"));
     s.invoke_to_snippets();
     l.wait(400);
@@ -2967,7 +2982,7 @@ fn feeding_a_pin_to_the_cat() {
     // The buttons: Pin, and Copy for the picture as it looks.
     open();
     l.asked.borrow_mut().clear();
-    l.click_row(0, 424.0 - 12.0 - 62.0 - 168.0 + 48.0);
+    l.click_row(0, 256.0);
     assert_eq!((asked(&l), l.ui.get_small()), (pinned, true));
     // Too many pins: the row says so for a moment, and the shelf stays open.
     open();
@@ -2979,7 +2994,7 @@ fn feeding_a_pin_to_the_cat() {
     l.wait(4000);
     assert_eq!(l.shelf(), ["Lunch place | 7 days left | Keep"]);
     l.full.set(false);
-    l.click_row(0, 424.0 - 12.0 - 62.0 - 85.0);
+    l.click_row(0, 295.0);
     assert_eq!(asked(&l), "copy /tadock/shelf/Lunch place.png");
     l.wait(1000);
 
@@ -3013,6 +3028,130 @@ fn feeding_a_pin_to_the_cat() {
     l.wait(6000);
     open();
     assert_eq!(l.shelf(), ["Ayala | 7 days left | Keep"]);
+}
+
+#[test]
+fn pinning_something_from_the_shelf() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+        l.asked.borrow_mut().clear();
+    };
+    open();
+    l.desk.chosen(Wish::Shelf, &home(&["Report.pdf", "Photo 1.JPG", "Report.docx", "Budget.xlsx", "Plans"]));
+    l.wait(400);
+    l.desk.chosen(Wish::Shelf, &home(&["Notes.txt", "song.mp3", "empty.md", "lost.png"]));
+    l.wait(400);
+    // Only what has something to show. Word and Excel files can become a PDF first.
+    let pins = |name: &str| {
+        s.set_find(name.into());
+        s.invoke_search();
+        let row = s.get_rows().iter().find(|row| row.name == name).unwrap();
+        (row.pins, row.opens)
+    };
+    for (name, can) in [
+        ("Report.pdf", true),
+        ("Photo 1.JPG", true),
+        ("Notes.txt", true),
+        ("empty.md", true),
+        ("Report.docx", false),
+        ("Budget.xlsx", false),
+        ("Plans", false),
+        ("song.mp3", false),
+    ] {
+        assert_eq!(pins(name), (can, true), "{name}");
+    }
+    assert_eq!(pins("lost.png"), (false, false));
+
+    // A PDF: opening it takes a moment, so the row says that. TaDock closes when it's on the screen.
+    s.set_find("Report.pdf".into());
+    s.invoke_search();
+    let id = i64::from(s.get_rows().row_data(0).unwrap().id);
+    l.click_row(0, 256.0);
+    assert_eq!(asked(&l), format!("open {id}: Report, /home/ana/Report.pdf, 0"));
+    assert_eq!((l.shelf()[0].as_str(), l.ui.get_small()), ("Report.pdf | Opening | Keep", false));
+    l.wait(9000);
+    assert_eq!(l.shelf()[0], "Report.pdf | Opening | Keep");
+    l.desk.pinned(id, None);
+    l.wait(400);
+    assert!(l.ui.get_small());
+    // It couldn't be opened: the row says why for a moment, and the shelf stays open.
+    open();
+    assert_eq!(l.shelf().iter().filter(|row| row.contains("Opening")).count(), 0);
+    s.set_find("Report.pdf".into());
+    s.invoke_search();
+    for (why, said) in [
+        (Why::Locked, "It has a password"),
+        (Why::Gone, "Not found"),
+        (Why::Damaged, "Can’t open it"),
+        (Why::NoPicture, "Can’t open it"),
+        (Why::NoPages, "This Windows has no PDF tools"),
+    ] {
+        l.click_row(0, 256.0);
+        l.desk.pinned(id, Some(why));
+        assert_eq!(
+            (l.shelf()[0].as_str(), l.ui.get_small()),
+            (&*format!("Report.pdf | {said} | Keep"), false)
+        );
+        l.wait(4100);
+        assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
+    }
+    // Someone went on with something else meanwhile. That stays open.
+    l.click_row(0, 256.0);
+    l.tool(2);
+    l.desk.pinned(id, None);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.ui.get_small()), (Mode::Snippets, false));
+    // There are ten already.
+    l.ui.invoke_fold();
+    open();
+    l.full.set(true);
+    s.set_find("Report.pdf".into());
+    s.invoke_search();
+    l.click_row(0, 256.0);
+    assert_eq!(l.shelf()[0], "Report.pdf | 10 pins already. Unpin one first. | Keep");
+    l.full.set(false);
+    l.wait(4100);
+
+    // A text file shows right away. The end of its name isn't part of the pin's name.
+    s.set_find("Notes.txt".into());
+    s.invoke_search();
+    let id = s.get_rows().row_data(0).unwrap().id;
+    l.click_row(0, 187.0);
+    let text = "What is in Notes\nand its second line\n";
+    assert_eq!((asked(&l), l.ui.get_small()), (format!("note {id}: Notes, {text}"), true));
+    open();
+    s.set_find("empty.md".into());
+    s.invoke_search();
+    l.click_row(0, 187.0);
+    assert_eq!((l.asked.borrow().len(), l.shelf()[0].as_str()), (0, "empty.md | No text in it | Keep"));
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+
+    // A text from an app, and a snap that was kept. That one has its text with it.
+    l.desk.dropped(&Load::Text("Good day!\n\nThe notes".into()), 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    open();
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.pins && row.what == Kept::Text);
+    l.click_row(0, 256.0);
+    assert_eq!(asked(&l), format!("note {}: Good day! The notes, Good day!\n\nThe notes", row.id));
+    l.away();
+    l.wait(1000);
+    l.snap("Team lunch bukas 12nn");
+    l.ui.global::<Snap>().invoke_keep();
+    l.away();
+    l.wait(6000);
+    open();
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.pins && row.words && row.what == Kept::Picture);
+    l.click_row(0, 187.0);
+    assert_eq!(asked(&l), format!("open {}: Team lunch, /tadock/shelf/Team lunch.png, 21", row.id));
 }
 
 #[test]
@@ -3126,6 +3265,124 @@ fn drawing_and_cropping() {
             "{w} x {h}: {small_w} {small_h}"
         );
     }
+}
+
+/// A white page that is this wide.
+fn page(at: usize, count: usize, w: u32) -> Shown {
+    Shown { at, count, picture: sheet(w, w * 3 / 2).shot().clone(), own: (400.0, 600.0), most: false }
+}
+
+#[test]
+fn turning_pages() {
+    let mut book = Book::new();
+    let empty = sheet(20, 20);
+    assert!(book.is_empty() && book.turn(1).is_none() && book.sharper(3.0).is_none());
+    let (mut now, wide) = book.show(page(0, 3, 400), 1.0, &empty, 0).unwrap();
+    assert_eq!((book.wanted(), book.count(), wide, now.whole()), (0, 3, 0, (400, 600)));
+    // It's 500 wide on the screen now. The next pages take that over, also if this one gets cropped first.
+    let mut wide = 500;
+    book.begin(wide);
+    let mut cropped = Book::new();
+    cropped.show(page(0, 3, 400), 1.0, &empty, 0);
+    cropped.begin(500);
+    now.set_crop(Crop { x: 0, y: 0, w: 100, h: 600 });
+    cropped.turn(1);
+    assert_eq!(cropped.show(page(1, 3, 400), 1.0, &now, 90).unwrap().1, 500);
+    now.set_crop(Crop::whole(now.whole()));
+    assert_eq!((book.turn(-1), book.turn(1), book.turn(1), book.turn(1)), (None, Some(1), Some(2), None));
+    // The one in between came too late, and nobody waits for it anymore.
+    assert!(book.show(page(1, 3, 400), 1.0, &now, wide).is_none());
+    (now, wide) = book.show(page(2, 3, 400), 1.0, &now, wide).unwrap();
+    assert_eq!((book.wanted(), wide, now.is_changed()), (2, 500, false));
+    // Cropped, drawn on, and larger.
+    now.set_crop(Crop { x: 100, y: 60, w: 200, h: 300 });
+    now.pen_down(Pen::RED, 6.0, (150.0, 100.0));
+    now.pen_up();
+    assert_eq!(book.turn(-1), Some(1));
+    (now, wide) = book.show(page(1, 3, 400), 1.0, &now, 640).unwrap();
+    assert_eq!((wide, now.is_changed()), (500, false), "a part of one page says nothing about the others");
+    // Only drawn on, so it's as wide as all others.
+    now.pen_down(Pen::RED, 6.0, (50.0, 50.0));
+    now.pen_up();
+    assert_eq!(book.turn(-1), Some(0));
+    (now, wide) = book.show(page(0, 3, 400), 1.0, &now, 450).unwrap();
+    assert_eq!((wide, now.is_changed()), (450, false));
+    assert_eq!(book.turn(1), Some(1));
+    (now, wide) = book.show(page(1, 3, 400), 1.0, &now, 450).unwrap();
+    assert!(wide == 450 && now.can_undo() && !now.is_cropped());
+    // The last one is still cropped, with its line in the same place.
+    assert_eq!(book.turn(1), Some(2));
+    (now, wide) = book.show(page(2, 3, 400), 1.0, &now, wide).unwrap();
+    assert_eq!((wide, now.crop()), (640, Crop { x: 100, y: 60, w: 200, h: 300 }));
+    let red = |s: &Sheet, x: u32, y: u32| s.looks().as_slice()[(y * s.looks().width() + x) as usize].g < 80;
+    assert!(red(&now, 50, 40) && !red(&now, 150, 40));
+
+    // It's more than three times its own size, so it's made again, and looks the same.
+    assert_eq!((book.sharper(1.0), book.sharper(1.02), book.sharper(3.2)), (None, None, Some(3.2)));
+    (now, wide) = book.show(page(2, 3, 1280), 3.2, &now, wide).unwrap();
+    assert_eq!((wide, now.crop()), (640, Crop { x: 320, y: 192, w: 640, h: 960 }));
+    assert!(red(&now, 160, 128) && !red(&now, 480, 128));
+    assert_eq!((book.sharper(1.0), book.sharper(1.5)), (None, Some(3.2 * 1.5)));
+    // The next one was asked for, but then someone draws on this one.
+    assert_eq!((book.turns(), book.turn(-1), book.turns(), book.sharper(1.5)), (false, Some(1), true, None));
+    book.stay();
+    assert!(book.show(page(1, 3, 400), 1.0, &now, wide).is_none() && book.wanted() == 2);
+    // This is the best that there is.
+    (now, _) = book.show(Shown { most: true, ..page(2, 3, 1600) }, 4.0, &now, wide).unwrap();
+    assert!(book.sharper(2.0).is_none() && now.crop().w == 800);
+    // The file has fewer pages now.
+    assert_eq!(book.turn(-1), Some(1));
+    (now, _) = book.show(page(0, 1, 400), 1.0, &now, wide).unwrap();
+    assert!(book.count() == 1 && book.wanted() == 0 && book.turn(1).is_none() && !now.is_changed());
+}
+
+#[test]
+fn how_large_a_page_is_at_first() {
+    let first = |w: u32, h: u32, own: (f32, f32), is_picture: bool| {
+        let page = Shown { at: 0, count: 1, picture: Pixels::new(w, h), own, most: false };
+        first_width(&page, is_picture, (1920.0, 1160.0), 1.25) as i32
+    };
+    // A page of a letter gets as high as three quarters of the screen, and a receipt stays small.
+    assert_eq!(first(820, 1160, (794.0, 1123.0), false), 615);
+    assert_eq!(first(696, 1160, (288.0, 480.0), false), 360);
+    // Slides are wide.
+    assert_eq!(first(1920, 1080, (1280.0, 720.0), false), 1440);
+    // A photo gets half of it, and a small picture is as large as it is.
+    assert_eq!(first(1547, 1160, (4000.0, 3000.0), true), 773);
+    assert_eq!(first(300, 200, (300.0, 200.0), true), 300);
+    assert_eq!(first(1, 1, (1.0, 1.0), true), 1);
+}
+
+#[test]
+fn a_text_on_paper() {
+    let l = Laptop::new();
+    let new = |text: &str| Note::new(text, || VIEWS.take().unwrap());
+    let size = |note: &Note, zoom| {
+        let page = note.draw(0, zoom);
+        (page.width(), page.height())
+    };
+    assert!(new("").is_none() && new(" \n\t\n").is_none());
+    let note = new("Room 204").unwrap();
+    assert_eq!((note.count(), size(&note, 1.0), size(&note, 2.0)), (1, (150, 50), (300, 100)));
+    // Black letters on light paper, and nothing outside of the text.
+    let page = note.draw(0, 1.0);
+    let dark = |x: u32, y: u32| page.as_slice()[(y * 150 + x) as usize].r < 90;
+    let any = |xs: std::ops::Range<u32>, ys: std::ops::Range<u32>| {
+        ys.clone().any(|y| xs.clone().any(|x| dark(x, y)))
+    };
+    assert!(any(18..90, 14..36) && !any(0..18, 0..50) && !any(100..150, 0..50) && !any(0..150, 0..14));
+    // A few lines are one page. More of them are pages that all have the same size.
+    assert_eq!((new("a\n").unwrap().count(), new(&"a\n".repeat(22)).unwrap().count()), (1, 1));
+    let long = new(&"a line\n".repeat(41)).unwrap();
+    assert_eq!((long.count(), size(&long, 1.0)), (3, (150, 20 * 22 + 28)));
+    let last = long.draw(2, 1.0);
+    assert_eq!((last.width(), last.height()), (150, 468));
+    assert!(last.as_bytes() != long.draw(0, 1.0).as_bytes() && long.draw(9, 1.0).width() == 150);
+    // Long lines are broken, and a long text gets wider paper.
+    let words = "Bring an ID and the list of rooms. ";
+    assert!((250..=300).contains(&size(&new(&words.repeat(4)).unwrap(), 1.0).0));
+    assert!((330..=380).contains(&size(&new(&words.repeat(40)).unwrap(), 1.0).0));
+    drop(l);
 }
 
 #[test]
@@ -3705,7 +3962,7 @@ fn where_new_files_go() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     assert_eq!(l.ui.get_mode(), Mode::Text);
     shelf.invoke_save_text();
     l.wait(400);
@@ -3719,7 +3976,7 @@ fn where_new_files_go() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     shelf.invoke_save_text();
     l.wait(400);
     assert_eq!((s.get_picked().as_str(), c.get_where().as_str()), ("Same folder", "In your Downloads"));
@@ -3741,7 +3998,7 @@ fn a_folder_for_a_text() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     // Without a folder of the user's own, a text goes to Downloads. "Same folder" makes no sense for it.
     assert_eq!((s.get_picked().as_str(), s.get_for_text().as_str()), ("Same folder", "Downloads"));
     l.write(" See you");
@@ -3773,7 +4030,7 @@ fn a_folder_for_a_text() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 272.0);
+    l.click_row(0, 295.0);
     save_in();
     assert_eq!(folders(), ["Downloads", "* Letters"]);
     row(0);

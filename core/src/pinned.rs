@@ -55,7 +55,8 @@ impl Crop {
         Crop { x, y, w, h }
     }
 
-    fn fits(self, (w, h): (i32, i32)) -> bool {
+    /// It's inside a picture of this size.
+    pub fn fits(self, (w, h): (i32, i32)) -> bool {
         let one = |from: i32, len: i32, most: i32| from >= 0 && len > 0 && from <= most - len;
         one(self.x, self.w, w) && one(self.y, self.h, h)
     }
@@ -194,6 +195,37 @@ impl Stroke {
         }
         line.extend(self.points.last().filter(|_| self.points.len() > 1));
         line
+    }
+}
+
+/// What someone did to a picture: the part that shows, and the lines. Counted in the pixels of that size.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Marks {
+    pub size: (i32, i32),
+    pub crop: Crop,
+    pub strokes: Vec<Stroke>,
+}
+
+impl Marks {
+    /// The same on a larger or a smaller picture of the same thing.
+    pub fn on(self, (w, h): (i32, i32)) -> Marks {
+        if self.size == (w, h) {
+            return self;
+        }
+        let (across, down) = (w as f32 / self.size.0 as f32, h as f32 / self.size.1 as f32);
+        // Both ends are rounded, and not how long it is, so it hardly moves when this is done again and again.
+        let part = |from: i32, long: i32, by: f32, all: i32| {
+            let start = ((from as f32 * by).round() as i32).clamp(0, all - 1);
+            (start, (((from + long) as f32 * by).round() as i32).clamp(start + 1, all) - start)
+        };
+        let (x, wide) = part(self.crop.x, self.crop.w, across, w);
+        let (y, tall) = part(self.crop.y, self.crop.h, down, h);
+        let mut strokes = self.strokes;
+        for stroke in &mut strokes {
+            stroke.wide *= across;
+            stroke.points.iter_mut().for_each(|at| *at = (at.0 * across, at.1 * down));
+        }
+        Marks { size: (w, h), crop: Crop { x, y, w: wide, h: tall }, strokes }
     }
 }
 

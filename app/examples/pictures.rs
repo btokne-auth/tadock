@@ -11,6 +11,8 @@ mod convert;
 mod drawer;
 #[path = "../src/history.rs"]
 mod history;
+#[path = "../src/note.rs"]
+mod note;
 #[path = "../src/pinned.rs"]
 #[allow(dead_code)]
 mod pinned;
@@ -28,6 +30,7 @@ mod shelf;
 #[path = "../src/turned.rs"]
 mod turned;
 
+use note::Note;
 use pinned::{Fed, Pixels, Sheet, offer};
 use pretend::{Paper, Pretend, made, newest_view, pass, too_many_pins, words};
 use reminders::Wish;
@@ -802,6 +805,7 @@ fn main() {
     click(90.0, row(0.0));
     snap("shelf, too many pins");
     too_many_pins(false);
+    pass(5000);
     ui.invoke_fold();
     pass(1000);
 
@@ -840,7 +844,7 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
         pin.set_crop_w(pin.get_w());
         pin.set_crop_h(pin.get_h());
     };
-    let looks: [(&str, PinMode, f32, bool, Set); 28] = [
+    let looks: [(&str, PinMode, f32, bool, Set); 32] = [
         ("pinned", PinMode::Open, 1.0, false, |_| {}),
         ("pinned, dark", PinMode::Open, 1.0, true, |_| {}),
         ("pinned, mouse on it", PinMode::Open, 1.0, false, |pin| pin.set_hot(true)),
@@ -862,6 +866,29 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
         ("pinned, copied", PinMode::Open, 0.5, false, |pin| {
             pin.set_hot(true);
             pin.set_note("Picture copied".into());
+        }),
+        ("pinned, page 2", PinMode::Open, 1.0, false, |pin| {
+            pin.set_hot(true);
+            pin.set_pages(5);
+            pin.set_page(2);
+        }),
+        ("pinned, last page, dark", PinMode::Open, 0.5, true, |pin| {
+            pin.set_hot(true);
+            pin.set_pages(24);
+            pin.set_page(24);
+        }),
+        ("pinned, very small, pages", PinMode::Open, 0.15, false, |pin| {
+            pin.set_hot(true);
+            pin.set_pages(3);
+        }),
+        ("pinned, a note", PinMode::Open, 1.0, false, |pin| {
+            let note =
+                Note::new("Bring:\n  - ID\n  - the list of rooms\n\nThe guard keeps the keys.", newest_view);
+            let picture = note.unwrap().draw(0, 1.25);
+            pin.set_w(picture.width() as f32);
+            pin.set_h(picture.height() as f32);
+            pin.set_picture(Image::from_rgb8(picture));
+            pin.set_name("Site visit".into());
         }),
         ("pinned, crop", PinMode::Crop, 1.0, false, |_| {}),
         ("pinned, crop, dark", PinMode::Crop, 1.0, true, |_| {}),
@@ -973,6 +1000,29 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
         view.set_size(PhysicalSize::new(size.0, size.1));
         view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(60.0, 66.0) });
         done(name, &draw(&view, size), size.0, size.1, dark);
+    }
+    // Texts from the shelf.
+    let list =
+        "Bring:\n  - ID\n  - the list of rooms\n\nRooms: 201, 204 and the storage room beside the stairs.";
+    let long = "The guard keeps the keys until we're back. Señor Peña has the other set – ask him first. "
+        .repeat(24);
+    let mixed = "Wi-Fi: guest 5G 🐱\nPassword: sitevisit2026\nПривет, 会議は明日です";
+    for (name, text, page) in [
+        ("note", list, 0),
+        ("note, one word", "Room 204", 0),
+        ("note, other letters", mixed, 0),
+        ("note, long", &long, 0),
+        ("note, last page", &long, 99),
+    ] {
+        let note = Note::new(text, newest_view).unwrap();
+        let picture = note.draw(page.min(note.count() - 1), scale);
+        println!("(note) {name}: {} pages, {} x {}", note.count(), picture.width(), picture.height());
+        let page: Vec<PremultipliedRgbaColor> = picture
+            .as_slice()
+            .iter()
+            .map(|p| PremultipliedRgbaColor { red: p.r, green: p.g, blue: p.b, alpha: 255 })
+            .collect();
+        done(name, &page, picture.width(), picture.height(), false);
     }
     let blue = Pen { ink: [37, 99, 235], marker: false };
     let looks = [

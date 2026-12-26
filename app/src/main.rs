@@ -7,6 +7,8 @@ slint::include_modules!();
 #[cfg(windows)]
 mod aim;
 #[cfg(windows)]
+mod book;
+#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
 mod computer;
@@ -24,6 +26,8 @@ mod full_screen;
 mod history;
 #[cfg(windows)]
 mod keyboard;
+#[cfg(windows)]
+mod note;
 #[cfg(windows)]
 mod office;
 #[cfg(windows)]
@@ -47,6 +51,8 @@ mod saving;
 #[cfg(windows)]
 mod shelf;
 #[cfg(windows)]
+mod show;
+#[cfg(windows)]
 mod sound;
 #[cfg(windows)]
 mod turned;
@@ -60,6 +66,7 @@ fn main() {
     // The work that needs a lot of memory is done by a second copy, which closes right after.
     match std::env::args_os().nth(1).unwrap_or_default().to_string_lossy().as_ref() {
         reader::READ => reader::serve(),
+        show::SHOW => show::serve(),
         workshop::CONVERT => workshop::serve(),
         workshop::CHOOSE => workshop::serve_choose(),
         workshop::OPEN => workshop::serve_open(),

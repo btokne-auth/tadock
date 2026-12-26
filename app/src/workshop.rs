@@ -84,14 +84,14 @@ static CHOOSING: AtomicU32 = AtomicU32::new(0);
 
 // In TaDock itself
 
-fn second_copy(what: &str) -> std::io::Result<Command> {
+pub fn second_copy(what: &str) -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);
     command.arg(what).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
     Ok(command)
 }
 
 /// Sends something to TaDock's window, which gets it like a message from Windows.
-fn send<T>(window: usize, message: u32, number: u32, what: T) {
+pub fn send<T>(window: usize, message: u32, number: u32, what: T) {
     let what = Box::into_raw(Box::new(what));
     unsafe {
         if PostMessageW(window as HWND, message, number as usize, what as isize) == 0 {
@@ -298,7 +298,7 @@ pub fn serve() {
     leave(0);
 }
 
-type Failed = (Why, String);
+pub type Failed = (Why, String);
 
 /// Keeps the last problems in `converting.txt`, without the names of the files. It never leaves the laptop.
 fn write_down(from: &[PathBuf], to: &str, why: Why, more: &str) {
@@ -340,7 +340,7 @@ fn stem(file: &Path) -> String {
     file.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-fn load(file: &Path) -> Result<Vec<u8>, Failed> {
+pub fn load(file: &Path) -> Result<Vec<u8>, Failed> {
     if fs::metadata(file).map_err(|why| io(why, false))?.len() > LARGEST {
         return Err((Why::TooBig, String::new()));
     }
@@ -443,7 +443,7 @@ fn add_page(album: &mut Album, bytes: &[u8], tools: &Tools) -> Result<(), Failed
 }
 
 /// The picture in a file. Of a GIF that moves, it's the first one.
-fn first_picture(bytes: &[u8], tools: &Tools) -> Result<Picture, Failed> {
+pub fn first_picture(bytes: &[u8], tools: &Tools) -> Result<Picture, Failed> {
     let gif = Gif::open(bytes).ok().and_then(|mut gif| gif.next_picture().cloned());
     gif.map_or_else(|| tools.open(bytes), Ok)
 }

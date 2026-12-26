@@ -1,5 +1,5 @@
 //! How wide the letters of Geist are, the font of TaDock. With that, a long name can lose its middle and still
-//! fill its place, without drawing it first.
+//! fill its place, and a text can be broken into lines, without drawing it first.
 
 /// The letters that the tables below know: a space to "~", then the rest of Western Europe, then a few signs.
 const SIGNS: &str = "–—‘’“”…";
@@ -53,15 +53,19 @@ fn table(weight: i32) -> &'static [u16; KNOWN] {
     }]
 }
 
-/// How wide one letter is, for a font of size 1.
-fn letter(c: char, weight: i32) -> f32 {
+/// How wide one letter is, for a font of size 1. None if Geist doesn't have it.
+pub fn known(c: char, weight: i32) -> Option<f32> {
     let at = match c {
         ' '..='~' => Some(c as usize - 32),
         '\u{a0}'..='ÿ' => Some(c as usize - 0xa0 + 95),
         _ => SIGNS.chars().position(|sign| sign == c).map(|i| i + 95 + 96),
     };
-    // Other alphabets come from other fonts. Those are at most about as wide as they're tall.
-    at.map_or(1.0, |at| table(weight)[at] as f32 / 1000.0)
+    at.map(|at| table(weight)[at] as f32 / 1000.0)
+}
+
+/// Other alphabets come from other fonts. Those are at most about as wide as they're tall.
+fn letter(c: char, weight: i32) -> f32 {
+    known(c, weight).unwrap_or(1.0)
 }
 
 pub fn wide(text: &str, weight: i32) -> f32 {
@@ -82,6 +86,41 @@ pub fn fit(name: &str, end: usize, room: f32, weight: i32) -> String {
     format!("{}…{end}", start[..to].trim_end())
 }
 
+/// Breaks a text into lines that aren't wider than `room`: between two words, or inside of a word that is longer
+/// than a whole line. `letter` says how wide one is.
+pub fn lines(text: &str, room: f32, mut letter: impl FnMut(char) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for paragraph in text.trim_end().lines() {
+        // Spaces at the start stay, so lists still look like lists.
+        let paragraph = paragraph.trim_end().replace('\t', "    ");
+        let mut rest = paragraph.as_str();
+        loop {
+            // The last place to break, and where the text is too wide.
+            let (mut gap, mut wide, mut started) = (None, 0.0, false);
+            let over = rest.char_indices().find(|(at, c)| {
+                if *c == ' ' {
+                    gap = started.then_some(*at).or(gap);
+                    return false; // a space can hang over the end
+                }
+                let from = &rest[..*at];
+                let spaces = from.len() - from.trim_end_matches(' ').len();
+                wide += spaces as f32 * letter(' ') + letter(*c);
+                started = true;
+                wide > room && !from.trim_end_matches(' ').is_empty()
+            });
+            let Some((over, _)) = over else {
+                lines.push(rest.trim_end().into());
+                break;
+            };
+            let end = gap.unwrap_or(over);
+            lines.push(rest[..end].trim_end().into());
+            rest = rest[end..].trim_start_matches(' ');
+        }
+    }
+    let start = lines.iter().take_while(|line| line.is_empty()).count();
+    lines.split_off(start)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +137,34 @@ mod tests {
                 let (real, here) = (font.width(glyph), letter(c, weight) * 1000.0);
                 assert!((real - here).abs() < 1.0, "{name} {c:?}: {real} and not {here}");
             }
+        }
+    }
+
+    #[test]
+    fn a_text_in_lines() {
+        let broken = |text: &str, room: f32| lines(text, room, |_| 1.0).join("|");
+        assert_eq!(broken("Meet at the front gate at 8.", 12.0), "Meet at the|front gate|at 8.");
+        // Exactly as wide as the room, and a space that hangs over.
+        assert_eq!(broken("Meet at the front", 11.0), "Meet at the|front");
+        assert_eq!(broken("Meet at the ", 11.0), "Meet at the");
+        // Empty lines and the start of a list stay. Empty ones around the text don't.
+        assert_eq!(
+            broken("\n\none\r\n\n\n  - two or three\n\tfour\n \n", 9.0),
+            "one|||  - two|or three|    four"
+        );
+        // A word that is longer than a line, also of letters with more than one byte.
+        assert_eq!(broken("see https://example.com/a", 9.0), "see|https://e|xample.co|m/a");
+        assert_eq!(broken("ñññññ 会議は明日です", 4.0), "ññññ|ñ|会議は明|日です");
+        assert_eq!(broken("a very", 0.5), "a|v|e|r|y");
+        assert!(lines("", 9.0, |_| 1.0).is_empty() && lines(" \n\t\n", 9.0, |_| 1.0).is_empty());
+        // Nothing gets lost, and no line is too wide.
+        let text =
+            "Bring an ID and the list of rooms.  The guard keeps the keys until we're back. ".repeat(40);
+        for room in [3.0, 7.7, 17.6, 40.0] {
+            let all = lines(&text, room, |c| known(c, 400).unwrap());
+            assert!(all.iter().all(|line| wide(line, 400) <= room), "{room}");
+            let words = |text: &str| text.split_whitespace().collect::<String>();
+            assert_eq!(words(&all.concat()), words(&text));
         }
     }
 

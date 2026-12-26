@@ -244,6 +244,7 @@ export struct Shelved {
     quiet: bool, // the line says something new, so the mouse doesn't change it into buttons
     words: bool, // it's a text file, or a picture that was kept with its text, so that can be copied
     opens: bool,
+    pins: bool, // it can be on the screen: a pin, a picture, a PDF or a text
     renaming: bool,
     picked: bool, // what Enter copies
     fresh: bool, // just added
@@ -268,7 +269,7 @@ export global Shelf {
     callback scroll(int); // to this many rows above
     callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
     callback copy(int);
-    callback pin(int); // a pin that is on the shelf goes back on the screen
+    callback pin(int); // on the screen, and it stays on the shelf, too
     callback pull(int); // the mouse holds it, and pulls it out of the panel
     callback copy-words(int);
     callback open(int);

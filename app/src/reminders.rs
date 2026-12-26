@@ -2,10 +2,10 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
-use crate::convert::{Converter, News, Zone, name};
+use crate::convert::{Converter, News, Why, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
-use crate::pinned::Fed;
+use crate::pinned::{Fed, Pinning, ToPin};
 use crate::rows::show;
 use crate::saving::Saving;
 use crate::shelf::{LONGEST_NAME, Load, Put, SORRY, Shelf, in_short as named};
@@ -65,9 +65,8 @@ pub trait Computer {
     fn idle(&self) -> Duration;
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
-    /// Pins something from the shelf. If it's still on the screen, that one comes to the front. False if there are
-    /// too many pins already.
-    fn pin(&self, fed: Fed) -> bool;
+    /// Pins something from the shelf. If it's still on the screen, that one comes to the front.
+    fn pin(&self, what: ToPin) -> Pinning;
 
     /// Lets the user pick a file or a folder. The answer comes later, with `Desk::chosen`.
     fn choose(&self, wish: Wish);
@@ -1937,6 +1936,11 @@ impl Desk {
                 Snap::get(&desk.ui()).set_sorry("".into());
             }
         });
+    }
+
+    /// Something from the shelf is on the screen now, or it couldn't be opened.
+    pub fn pinned(&self, row: i64, why: Option<Why>) {
+        self.shelf.pinned(row, why);
     }
 
     pub fn pens(&self) -> [Pen; 4] {

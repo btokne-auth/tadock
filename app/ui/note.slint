@@ -1,0 +1,25 @@
+// A text on paper, to pin it. TaDock draws every page once, and never shows this as a window.
+import { Look } from "look.slint";
+
+export component NotePage inherits Window {
+    title: "TaDock note";
+    background: Look.note;
+    default-font-family: "Geist";
+    default-font-size: 15px;
+    default-font-weight: 400;
+    in property <[string]> lines;
+    out property <length> size: 15px; // of the letters
+    out property <length> line-h: 22px;
+    out property <length> side: 18px; // left and right of the text
+    out property <length> above: 14px; // and below
+    // One letter that Geist doesn't have, to see how wide it is.
+    in property <string> letter;
+    out property <length> letter-w: probe.preferred-width;
+    probe := Text { visible: false; text: letter; }
+    for line[i] in lines: Text {
+        x: side; y: above + i * line-h; height: line-h;
+        text: line;
+        color: Look.note-text;
+        vertical-alignment: center;
+    }
+}

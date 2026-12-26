@@ -2,11 +2,12 @@
 //! reader, a scanned page back into words.
 
 use crate::convert::Why;
+use crate::pinned::Pixels;
 use crate::reader::{Shot, read as read_shot};
 use tadock_core::snap::Piece;
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
 use windows::Graphics::Imaging::{
-    BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform, ColorManagementMode,
+    BitmapAlphaMode, BitmapDecoder, BitmapEncoder, BitmapPixelFormat, BitmapTransform, ColorManagementMode,
     ExifOrientationMode,
 };
 use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
@@ -45,20 +46,32 @@ impl Pages {
         Ok(self.0.PageCount()? as usize)
     }
 
-    /// A page as a PNG picture.
-    fn draw(&self, page: usize) -> Result<InMemoryRandomAccessStream> {
+    /// How large a page is, 96 dots in an inch.
+    pub fn size(&self, page: usize) -> Result<(f32, f32)> {
+        let size = self.0.GetPage(page as u32)?.Size()?;
+        Ok((size.Width.max(1.0), size.Height.max(1.0)))
+    }
+
+    /// A page as a PNG picture, or as a BMP one, which is a lot faster.
+    fn draw(&self, page: usize, wide: f32, fast: bool) -> Result<InMemoryRandomAccessStream> {
         let page = self.0.GetPage(page as u32)?;
         let options = PdfPageRenderOptions::new()?;
-        // Windows counts 96 dots in an inch. A page as large as a poster stays within reason.
-        let wide = (page.Size()?.Width / 96.0 * DOTS).clamp(1.0, 6000.0);
-        options.SetDestinationWidth(wide as u32)?;
+        options.SetDestinationWidth(wide.round().max(1.0) as u32)?;
+        if fast {
+            options.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
+        }
         let stream = InMemoryRandomAccessStream::new()?;
         page.RenderWithOptionsToStreamAsync(&stream, &options)?.join()?;
         Ok(stream)
     }
 
+    /// Large enough to print. A page as large as a poster stays within reason.
+    fn print(&self, page: usize) -> Result<InMemoryRandomAccessStream> {
+        self.draw(page, (self.size(page)?.0 / 96.0 * DOTS).min(6000.0), false)
+    }
+
     pub fn png(&self, page: usize) -> Result<Vec<u8>> {
-        let stream = self.draw(page)?;
+        let stream = self.print(page)?;
         let size = stream.Size()? as u32;
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
         reader.LoadAsync(size)?.join()?;
@@ -67,28 +80,44 @@ impl Pages {
         Ok(bytes)
     }
 
+    /// A page that is this wide, for the screen.
+    pub fn pixels(&self, page: usize, wide: f32) -> Result<Pixels> {
+        let draw = |fast| self.draw(page, wide, fast).and_then(|stream| shot(&stream));
+        let Shot { w, h, pixels } = draw(true).or_else(|_| draw(false))?;
+        let mut picture = Pixels::new(w as u32, h as u32);
+        for (new, old) in picture.make_mut_slice().iter_mut().zip(pixels.as_chunks::<4>().0) {
+            (new.r, new.g, new.b) = (old[2], old[1], old[0]);
+        }
+        Ok(picture)
+    }
+
     /// The words on a page that is only a picture. The places are in points, 72 in an inch.
     pub fn words(&self, page: usize) -> Result<Vec<Vec<Piece>>> {
-        let stream = self.draw(page)?;
-        stream.Seek(0)?;
-        let picture = BitmapDecoder::CreateAsync(&stream)?.join()?;
-        let pixels = picture
-            .GetPixelDataTransformedAsync(
-                BitmapPixelFormat::Bgra8,
-                BitmapAlphaMode::Ignore,
-                &BitmapTransform::new()?,
-                ExifOrientationMode::IgnoreExifOrientation,
-                ColorManagementMode::DoNotColorManage,
-            )?
-            .join()?
-            .DetachPixelData()?;
-        let (w, h) = (picture.PixelWidth()? as usize, picture.PixelHeight()? as usize);
-        let points = self.0.GetPage(page as u32)?.Size()?.Width * 0.75 / w.max(1) as f32;
-        let mut rows = read_shot(&Shot { w, h, pixels: pixels.to_vec() })?;
+        let shot = shot(&self.print(page)?)?;
+        let points = self.size(page)?.0 * 0.75 / shot.w.max(1) as f32;
+        let mut rows = read_shot(&shot)?;
         for word in rows.iter_mut().flatten() {
             (word.x, word.y) = (word.x * points, word.y * points);
             (word.w, word.h) = (word.w * points, word.h * points);
         }
         Ok(rows)
     }
+}
+
+/// The pixels of a picture, blue first.
+fn shot(stream: &InMemoryRandomAccessStream) -> Result<Shot> {
+    stream.Seek(0)?;
+    let picture = BitmapDecoder::CreateAsync(stream)?.join()?;
+    let pixels = picture
+        .GetPixelDataTransformedAsync(
+            BitmapPixelFormat::Bgra8,
+            BitmapAlphaMode::Ignore,
+            &BitmapTransform::new()?,
+            ExifOrientationMode::IgnoreExifOrientation,
+            ColorManagementMode::DoNotColorManage,
+        )?
+        .join()?
+        .DetachPixelData()?;
+    let (w, h) = (picture.PixelWidth()? as usize, picture.PixelHeight()? as usize);
+    Ok(Shot { w, h, pixels: pixels.to_vec() })
 }

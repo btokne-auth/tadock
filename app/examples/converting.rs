@@ -1,10 +1,11 @@
 //! Converts a few files with TaDock itself, and says how it went. Turning PDF pages into pictures, and
 //! reading photos and scanned pages, needs a real Windows, so GitHub runs this after every build:
 //! cargo run --release --example converting
-//! It also tries sound files of every kind, as if a user picked them for a reminder.
+//! It also opens a few files the way a pin does, and tries sound files of every kind, as if a user picked them for
+//! a reminder.
 
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -23,6 +24,15 @@ const FILES: [(&str, &str); 12] = [
     ("notice.jpg", "pdf"),
     ("moving.gif", "png"),
     ("certificate.docx", "pdf"), // needs Word, which GitHub doesn't have
+];
+
+/// Files to pin, and the pages to ask for. The second PDF has no such page, so that gives the last one.
+const PINS: [(&str, &[usize]); 5] = [
+    ("minutes.pdf", &[0, 1, 0]),
+    ("scanned.pdf", &[0, 7]),
+    ("notice.jpg", &[0]),
+    ("moving.gif", &[0]),
+    ("budget.xlsx", &[0]), // can't be pinned
 ];
 
 /// The first four are in `app/examples/sounds`. The last ones come with Windows, or can't be played.
@@ -73,6 +83,38 @@ fn look(path: &Path) -> String {
     }
 }
 
+/// Opens a file for a pin and asks for some pages, each at most 900 x 700 and then twice as large. Says what came
+/// back, how much of it is dark, and how long it took.
+fn show(app: &Path, file: &Path, pages: &[usize]) -> std::io::Result<String> {
+    let mut command = Command::new(app);
+    let mut helper = command.arg("--show").arg(file).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    let (mut ask, mut out) = (helper.stdin.take().unwrap(), BufReader::new(helper.stdout.take().unwrap()));
+    let mut said = Vec::new();
+    for (i, page) in pages.iter().flat_map(|page| [(*page, 1), (*page, 2)]).enumerate() {
+        let start = Instant::now();
+        writeln!(ask, "{} {} {} {}", i + 1, page.0, 900 * page.1, 700 * page.1)?;
+        let mut line = String::new();
+        out.read_line(&mut line)?;
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [_, at, count, w, h, own_w, own_h, more] = words[..] else {
+            said.push(if line.is_empty() { "it closed".into() } else { line.trim().into() });
+            break;
+        };
+        let size = w.parse::<usize>().unwrap_or(0) * h.parse::<usize>().unwrap_or(0);
+        let mut pixels = vec![0; size * 3];
+        out.read_exact(&mut pixels)?;
+        let dark = pixels.as_chunks::<3>().0.iter().filter(|p| p.iter().all(|part| *part < 128)).count();
+        said.push(format!(
+            "page {at} of {count}: {w} x {h} of {own_w} x {own_h}, {more}, {:.1}% dark, {} ms",
+            dark as f32 * 100.0 / size.max(1) as f32,
+            start.elapsed().as_millis()
+        ));
+    }
+    drop(ask);
+    helper.wait()?;
+    Ok(said.join("; "))
+}
+
 fn main() {
     if !cfg!(windows) {
         return println!("This needs Windows.");
@@ -105,6 +147,15 @@ fn main() {
             None => said,
         };
         report(&format!("{name} to {to} ({took} ms): {more}"));
+    }
+
+    for (name, pages) in PINS {
+        let file = work.join(name);
+        fs::copy(from.join(name), &file).unwrap();
+        report(&format!(
+            "{name} for a pin: {}",
+            show(&app, &file, pages).unwrap_or_else(|why| why.to_string())
+        ));
     }
 
     // TaDock keeps its own copy of a sound, always as a WAV file. This one goes somewhere else, so it never
