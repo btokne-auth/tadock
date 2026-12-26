@@ -404,6 +404,14 @@ In this order, one patch each:
 7. **The part of an own sound that plays, and a real meow.** Built (`d17.patch`)
 8. **A folder for a text, right where it's saved:** "Save in" is on the page of a text from the shelf too. A folder can be taken off the list, and the page says that it keeps the last three. Built (`d18.patch`)
 
+## For v0.1.3 (agreed with Pau on Dec 26, not built yet)
+1. **Pin files from the shelf:** a Pin button on the row, if there is something to show. A picture works like a snap. A PDF shows one page at a time, with arrows on the page to turn it. A note or a text file is a sticky note to read. Word and Excel go to PDF first, and that can be pinned. Cropping and drawing only change the pin, never the file, and the file stays on the shelf.
+2. **10 pins at a time**, open and small ones together. At the 11th, Pin says to take one off first. Nothing is ever taken off by itself, and Keep still works, so no snap gets lost. Measured in Wine: a snap of about a third of Pau's screen takes 4 MB, ten of them 44 MB, and twenty 85 MB.
+3. **Own pen colours:** a click on the pen that is already picked opens 12 colours and Any colour. The new one takes the place of the old one and stays, until it's changed again. There are always four, because a narrow pin has no room for more. The last one stays a see-through marker. This is on the pin and not in the settings, because it's changed while drawing.
+4. **Settings in four groups:** Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts, and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). A tool that needs more than one row gets a page of its own. Before, a 1080p laptop at 125% zoom had to scroll to see the shortcuts.
+5. **Clear all** moves from the settings to the page with the finished reminders: a line at the bottom, "Kept until you clear them", with a small grey button. After a click the names stay crossed out for 5 seconds, with "Cleared" and Undo. The line is hidden while searching, so nobody clears everything when they only see a few.
+6. **Two small fixes:** a link that is saved as TXT keeps its words apart in the name ("github.com btokne-auth"), and a name that is cut in the middle has no gap after the dots.
+
 ## Before the repo goes public
 - Choose a licence for TaDock.
 - Done: `docs/libraries.md` has the licences of all libraries in it. Most of them ask for that.
