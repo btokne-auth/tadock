@@ -62,7 +62,7 @@ cargo run --release --example dragging
   - `convert.slint`: converting a file, and the card for a file that is dropped on the cat. `saving.slint`: picking the folder for new files.
   - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
   - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
-  - `pin.slint`: a pinned picture with its buttons, the box for cropping and the pens, and the small cat or paw at the side of the screen. Also the list for a right-click on it. Each pin and the list are windows of their own.
+  - `pin.slint`: a pinned picture with its buttons, the box for cropping and the pens, and the small cat or paw at the side of the screen. Also the arrows for a pinned PDF, the list for a right-click, and the colours of a pen. Each pin, the list and the colours are windows of their own. `note.slint`: a text as a page of paper.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
@@ -74,14 +74,15 @@ cargo run --release --example dragging
 - `app/src/window.rs`: the see-through window, mouse, sliding, staying on top, and what the eyes follow. `app/src/keyboard.rs`: typing, in that window and in pins.
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so TaDock hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
-- `app/src/pin.rs`: the window of a snap that stays on top of other windows: moving, resizing, cropping, drawing, naming, making it small, and its list.
-- `app/src/pinned.rs`: what is in that window: the picture, the part that shows, and what was drawn. No Windows code. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
+- `app/src/pin.rs`: the window of a pin: moving, resizing, cropping, drawing, naming, making it small, turning its pages, its list, and the colours of its pens.
+- `app/src/pinned.rs`: what is in that window: the picture, the part that shows, what was drawn, and picking a colour. `app/src/book.rs`: the pages of something from the shelf, each with its own crop and lines. `app/src/note.rs`: a text as pages of paper. No Windows code in these three. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
+- `app/src/show.rs`: opens a picture or a PDF for a pin in a second copy of TaDock, which hands over one page at a time and closes a little later.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows.
 - `app/src/sound.rs`: plays the sound of a reminder, and turns a file that the user picked into a short WAV, with the media tools of Windows. That part runs in the second copy.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste, also of files.
-- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows. `converting.rs` also tries the sounds in `app/examples/sounds/`.
+- `app/tests/screens.rs`: the click and type tests. `app/examples/reading.rs`, `converting.rs` and `dragging.rs`: the checks that need a real Windows. `converting.rs` also tries the sounds in `app/examples/sounds/`, and opening files for a pin.
 - `app/examples/readme/`: makes the pictures in README.md. A mouse and a keyboard use the real screens in front of a simple desktop (`stage.slint`), and `film.rs` takes the pictures. `app/examples/pretend/` is the computer without Windows that it shares with `pictures.rs`.
 - `docs/pictures/`: those pictures, in light and in dark. When a screen changes, make them again.
 - `docs/libraries.md`: the libraries inside the app and their licences, which have to go along with it. `app/examples/libraries.rs` makes it.
@@ -94,6 +95,8 @@ cargo run --release --example dragging
 - `core/src/sound.rs`: TaDock's own sounds, how loud a sound is, and the part of the user's own that plays. The chime and the bell are made by code. The meow is in `core/sounds/`, with where it's from.
 - `core/src/keys.rs`: which keys can be a shortcut, and what they're called.
 - `core/src/pinned.rs`: the numbers behind a pin: the box, the lines that are drawn, a free place at the side of the screen, and what the shelf keeps of it.
+- `core/src/colour.rs`: a colour as a hue, how strong and how light it is.
+- `core/src/letters.rs`: how wide the letters of Geist are, to cut a long name in the middle and to break a text into lines.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
 - `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
 - `core/src/convert/`: reads and writes documents. Everything becomes the same simple blocks first (`doc.rs`: headings, text, lists, tables, code), and those are written as another kind.
@@ -125,13 +128,9 @@ cargo run --release --example dragging
   - Days and times that don't exist are never saved, and small typing mistakes in the names of days and months don't matter
 - **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
 - **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
-- **Built, waits for Pau's test:** own shortcuts, and a snap that can be taken again or removed (`d13.patch`)
-- **Built, waits for Pau's test:** something that is due shows right away, also while TaDock is in use, and a Notifications page with sounds, volume, heads-up and ringing again (`d14.patch`)
-- **Built, waits for Pau's test:** picking the folder for converted files and saved texts, on the Convert screen and in the settings (`d15.patch`)
-- **Built, waits for Pau's test:** pulling things off the shelf into other apps, and hiding from screen sharing (`d16.patch`)
-- **Built, waits for Pau's test:** everything for pins: crop, draw, a name, small as a cat or a paw, the list for a right-click, and onto the cat to keep it on the shelf. Also picking the part of an own sound that plays, a real meow, and the guide and the README for all of it (`d17.patch`, version 0.1.2)
-- **Done:** "Save in" for a text from the shelf, and taking a folder off that list (`d18.patch`). Works on Pau's laptop, also with a new folder
-- **Next:** Pau releases `v0.1.2` as it is now (build #18). After that `v0.1.3`: pins for files from the shelf, 10 pins at a time, own pen colours, settings in four groups, and Clear all on the page with the finished reminders. The details are in `docs/scope.md`. Then Android
+- **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Not heard yet: pulling a file off the shelf into another app, and hiding from screen sharing
+- **Built, waits for Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`
+- **Next:** Pau tests it, then releases `v0.1.3`. Then Android
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

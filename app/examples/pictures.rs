@@ -339,7 +339,7 @@ fn main() {
     ui.invoke_open_tour();
     snap("how to use");
     ui.global::<Look>().set_calm(true);
-    for (topic, pages) in [3, 4, 3, 4, 4, 2, 2, 4, 4].into_iter().enumerate() {
+    for (topic, pages) in [3, 4, 3, 5, 4, 2, 2, 4, 4].into_iter().enumerate() {
         for page in 0..pages {
             ui.global::<Tour>().set_topic(topic as i32);
             ui.global::<Tour>().set_page(page);

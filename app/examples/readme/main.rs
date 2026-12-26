@@ -13,6 +13,9 @@ mod drawer;
 mod film;
 #[path = "../../src/history.rs"]
 mod history;
+#[path = "../../src/note.rs"]
+#[allow(dead_code)]
+mod note;
 #[path = "../../src/pinned.rs"]
 #[allow(dead_code)]
 mod pinned;
@@ -34,19 +37,22 @@ mod turned;
 mod stage {
     slint::slint! {
         #[edition = "1.19"]
-        export { Behind, Cat, Front, Look, Mood, Place, Portrait, Says } from "examples/readme/stage.slint";
+        export { Behind, Cat, Front, Look, Mood, Place, Plan, Portrait, Says } from "examples/readme/stage.slint";
     }
 }
 
 use convert::News;
 use film::Film;
-use pretend::{Paper, made, pass, words};
+use note::Note;
+use pinned::Pixels;
+use pretend::{Paper, made, newest_view, pass, words};
 use reminders::Wish;
 use shelf::Load;
-use slint::platform::Key;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::platform::{Key, WindowEvent};
+use slint::{Model, ModelRc, PhysicalSize, SharedString, VecModel};
 use stage::{Place, Says};
 use tadock_core::Moment;
+use tadock_core::pinned::Pen;
 
 /// Makes one picture, in light or in dark.
 type Scene = fn(bool);
@@ -236,7 +242,7 @@ fn pins(dark: bool) {
     film.click();
     film.change_pin(PinMode::Draw);
     film.roll(240);
-    film.circle((187.0, 43.0), (26.0, 17.0), 1000);
+    film.circle(Pen::RED, (199.0, 43.0), (27.0, 17.0), 1000);
     film.roll(320);
     film.go(film.on_pin(4), 480);
     film.click();
@@ -548,15 +554,55 @@ fn crop(dark: bool) {
     film.still("crop");
 }
 
-fn menu(dark: bool) {
-    let film = only_a_pin(310.0, dark);
-    film.put_pin(24.0, 66.0);
-    let names = ["Copy picture", "Copy text", "Crop", "Draw", "Rename"];
-    let more = ["Make it small", "Keep on the shelf", "Unpin"];
-    let names: Vec<&str> = names.into_iter().chain(more).collect();
-    film.list.replace(Some(film.list_at(196.0, 16.0, &names, 5)));
-    film.mouse_is_at(262.0, 36.0);
-    film.still("menu");
+/// A blue circle, and the colours that the pen can have.
+fn colours(dark: bool) {
+    let blue = Pen { ink: [37, 99, 235], marker: false };
+    let film = only_a_pin(336.0, dark);
+    film.put_pin(69.0, 24.0);
+    film.change_pin(PinMode::Draw);
+    film.circle(blue, (199.0, 43.0), (27.0, 17.0), 1000);
+    film.colours(blue);
+    film.mouse_is_at(69.0 - 8.0 + 9.0 + 13.0 + 5.0 * 28.0, 24.0 + 142.0 + 42.0 + 22.0);
+    film.still("colours");
+}
+
+/// Nothing on the desktop but a pinned page, with the mouse on the arrow to the next one.
+fn a_page(picture: Pixels, name: &str, (page, pages): (i32, i32), dark: bool) -> Film {
+    let film = Film::new((400.0, 284.0), 2.0, dark, "");
+    film.aside.set(true);
+    let (w, h) = (picture.width() as f32 / 2.0, picture.height() as f32 / 2.0);
+    let (x, y) = ((400.0 - w) / 2.0, (284.0 - h - 28.0) / 2.0);
+    film.pin_picture(picture, (x.round(), y.round()), name);
+    if let Some(pin) = &*film.pin.borrow() {
+        pin.ui.set_page(page);
+        pin.ui.set_pages(pages);
+    }
+    film.draw();
+    film
+}
+
+/// The second page of a plan.
+fn page(dark: bool) {
+    let plan = stage::Plan::new().unwrap();
+    let view = newest_view();
+    plan.show().unwrap();
+    let mut picture = Pixels::new(600, 392);
+    view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    view.set_size(PhysicalSize::new(600, 392));
+    view.draw_if_needed(|renderer| _ = renderer.render(picture.make_mut_slice(), 600));
+    let film = a_page(picture, "Office move", (2, 5), dark);
+    film.settle();
+    film.mouse_is_at(200.0 + 41.0, 30.0 + 196.0 - 19.0);
+    film.still("page");
+}
+
+/// A text looks like a note on paper.
+fn note(dark: bool) {
+    let text =
+        "Site visit, Monday 10am\n\nBring:\n  - ID, for the guard\n  - the list of rooms\n  - the camera";
+    let note = Note::new(text, newest_view).unwrap();
+    let film = a_page(note.draw(0, 2.0), "Site visit", (1, 1), dark);
+    film.still("note");
 }
 
 /// Small pins at the side, one of them under the mouse.
@@ -613,10 +659,8 @@ fn guide(dark: bool) {
 }
 
 fn settings(dark: bool) {
-    let film = alone(888.0, dark);
+    let film = alone(822.0, dark);
     film.ui.set_screen_h(900.0);
-    // Something was finished before, so there's something to clear.
-    film.tick("submit the form");
     let settings = film.ui.global::<Settings>();
     settings.invoke_set_cat(Cat::Calico);
     settings.set_cat_name("Mochi".into());
@@ -628,7 +672,7 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     std::fs::create_dir_all("docs/pictures").unwrap();
     let only = std::env::args().nth(1);
-    let all: [(&str, Scene); 25] = [
+    let all: [(&str, Scene); 27] = [
         ("snap", snap),
         ("pin", pin),
         ("pins", pins),
@@ -647,7 +691,9 @@ fn main() {
         ("things", things),
         ("text", text),
         ("crop", crop),
-        ("menu", menu),
+        ("colours", colours),
+        ("page", page),
+        ("note", note),
         ("small-cat", small_cat),
         ("small-paw", small_paw),
         ("sounds", sounds),

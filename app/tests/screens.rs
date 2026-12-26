@@ -2128,7 +2128,7 @@ fn letter_case() {
 }
 
 /// How many pages every topic of the guide has.
-const PAGES: [i32; 9] = [3, 4, 3, 4, 4, 2, 2, 4, 4];
+const PAGES: [i32; 9] = [3, 4, 3, 5, 4, 2, 2, 4, 4];
 
 #[test]
 fn how_to_use() {

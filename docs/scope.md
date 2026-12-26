@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 26, 2026
-Status: `v0.1.0` is out since Dec 25, with all 9 features (D4 to D9). Everything Pau asked for after that is built, see "After v0.1.0". Next is the release `v0.1.2`.
+Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3", and waits for Pau's test.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -279,7 +279,7 @@ As built in D5:
 - If Windows can't read the text at all, the card still comes up, so the picture can be pinned or used for a reminder.
 
 As built in D6:
-- **Pin** on the card of a snap closes the card, and the picture stays on the screen right where the box was. Pin as many as you like.
+- **Pin** on the card of a snap closes the card, and the picture stays on the screen right where the box was. There can be ten at a time (since `v0.1.3`).
 - Drag the picture to move it, and drag any side or corner to resize it. It keeps its shape, and the opposite side stays where it is (every side since Pau's test, Dec 24). It never takes the keyboard from the app in use.
 - A very large snap starts smaller, at three quarters of the screen at most.
 - **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
@@ -290,19 +290,29 @@ As built in D6:
 As built for pins on Dec 26 (asked by Pau):
 - **A name:** at first the one on the card of the snap. A click on it changes it, up to 80 letters. Without anything in it, the old name stays.
 - **Crop:** the whole snap comes back with a box on it. Its sides, its corners and all of it can be pulled, and it never gets outside of the picture or too small to hold. What's cut off isn't lost, so it can be changed again.
-- **Draw:** red, black, white, and a yellow marker. The arrow or Ctrl + Z takes back one line at a time. A line that goes over the edge of the picture just ends there.
+- **Draw:** red, black, white, and a yellow marker, or any other colours (see below). The arrow or Ctrl + Z takes back one line at a time. A line that goes over the edge of the picture just ends there.
 - **Small:** with the arrow, or by pulling the pin against the left or the right side of the screen. It keeps clear of the other small ones. A click opens it where it was, and pulling it off the side opens it under the mouse. If a monitor is unplugged, it goes to the one that is left.
 - **Right-click:** Copy picture (as it looks, with the drawing), Copy text, Crop, Draw, Rename, Make it small, Keep on the shelf, Unpin.
 - **On the shelf:** drop a pin on the cat, or pick Keep on the shelf. Its row says Pin, and a click brings it back the way it was. Undo puts it back on the screen. A pin that is on the screen and on the shelf at the same time is only updated, never listed twice.
 - **What is saved for that:** the picture as it looks, and next to it the whole snap, if it was cropped or drawn on. Copying, or pulling it off the shelf, only ever gives the first one, so nobody gets to see what was cut off by accident. Removing it from the shelf puts both files in the Recycle Bin.
 - **The keyboard:** a pin only takes it for a name, a crop, a drawing or its list, and gives it back to the app from before.
 
+As built for `v0.1.3` (Dec 26, asked by Pau):
+- **From the shelf:** Pin on the row puts a picture, a PDF or a text on the screen, and it stays on the shelf, too. A picture works like a snap. Of a moving GIF, the first picture shows. A PDF shows one page at a time. A text is a page of paper with up to 20 lines, and a long one has more pages. Links, folders and other files have no Pin. Word and Excel files can be converted to PDF, and that can be pinned.
+- **Pages:** the arrows on the page or the mouse wheel turn them. Every page keeps its own crop and its own lines while it's pinned. If a taller page has to move the pin up, the next one goes back to the old place.
+- **The file never changes.** Cropping, drawing and a new name only change the pin. Keep on the shelf makes a pin of what shows, next to the file: "Report, page 2".
+- **Sharp at any size:** when a small part of a page is made larger than it is, TaDock opens the file again and makes that page larger, up to 8 million pixels.
+- **Light:** a second copy of TaDock opens the file and hands over one page. It closes 20 seconds after the last page was turned. So a pinned page takes 4 to 5 MB, and nothing runs in between. A PDF of 100 pages takes as much as one with a single page.
+- **Clicking Pin again** brings the pin that is there to the front. If the file can't be opened, the row says why: "It has a password", "Not found".
+- **Ten at a time,** open and small ones together. At the next one, Pin says "10 pins already. Unpin one first." Nothing is taken off by itself, Keep still works, and Undo can always bring one back.
+- **Colours:** a click on the pen that is already picked opens twelve colours, and Any colour. The new one takes the place of the old one, on every pin, until it's changed again. The marker has lighter ones and never hides what is below it, whatever its colour. Lines that are drawn already keep theirs, also on a pin that was kept with an older TaDock.
+
 ## How many snippets and shelf items (as designed in look F)
 - **No limit on either.** Both lists show about five rows, then scroll, and both can be searched.
 - **Keeping it light:** snippets are only text, and files on the shelf are only links, so they take almost no space. Draw only the rows on screen. Test with 1,000 snippets (D7) and 500 shelf items (D9) and check the memory target still holds.
 - **Screenshots that exist only on the shelf are real pictures**, so they do take space. They clear after 7 days unless kept. If the kept ones pass 500 MB in total, TaDock says so and lets the user choose what to remove. It never deletes them by itself. (Proposed)
 - **Snippets:** click to copy, pencil to change or delete. Typing a new name and pressing Add starts a new one. The add screen stays open while the user copies text from another window. With no name, the first words of the text become the name.
-- **Shelf:** Add opens the Windows file picker, same result as dragging a file in. Click a row to copy the file itself, ready to paste into an email or a folder. The pencil renames it. Pointing at a row shows Open and Remove. Remove only takes it off the shelf and never touches the real file. Adding the same file twice moves it to the top instead of listing it twice.
+- **Shelf:** Add opens the Windows file picker, same result as dragging a file in. Click a row to copy the file itself, ready to paste into an email or a folder. The pencil renames it. Pointing at a row shows Pin, Open and an x. The x only takes it off the shelf and never touches the real file. Adding the same file twice moves it to the top instead of listing it twice.
 - Delete and Remove can be undone for 5 seconds.
 
 As built in D9 (the shelf):
@@ -355,7 +365,7 @@ As built in D7:
 - **Copy week** copies the last 7 days as plain text, ready to paste into a report. One day can be copied on its own, and after a search it copies only the matches.
 - **Put back** returns a reminder ticked by mistake while its time is still ahead. **Do again** makes a new reminder from an old one and asks for a new time; the old entry stays in the history.
 - **A click on its name** opens the same screen as Do again, so its note can be read there too.
-- **How long it stays:** until the user removes it, one by one or all at once. It is only text and stays on the laptop. Settings has a Clear button for it, with Undo for 5 seconds.
+- **How long it stays:** until the user removes it, one by one or all at once. It is only text and stays on the laptop. Clear all is at the bottom of the page itself, with Undo for 5 seconds (it moved there from the settings on Dec 26).
 - Tested with 10,000 of them: every step takes a few milliseconds.
 - **Left out on purpose:** streaks, points and charts.
 - A reminder ticked just before adding another one must still reach the history.
@@ -385,10 +395,10 @@ As built in D7:
 | Save new files in | Same folder as the original; or Downloads, or a folder of the user's own |
 | Shelf clears after | 7 days; or 1 day, or Never |
 | Picking a case also copies it | Off |
-| Finished reminders | Clear, with Undo |
+| Colours of the four pens | Red, black, white and a yellow marker. Changed on the pin itself, and not in the settings |
 
-- They are in five groups (asked by Pau, Dec 25): Your cat (the six cats, Name, Small pins), General (Start with Windows, Look, Hide from screen sharing), Reminders (Notifications, which opens a page of its own, and Finished reminders), Files and text (Save new files in, Shelf clears after, Picking a case also copies it), and Shortcuts.
-- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in nine topics: the basics, Reminders, Snap, Pins, Convert, Snippets, Case, Shelf, and Make it yours. Each has two to four short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
+- They are in four groups (agreed with Pau, Dec 26): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts (Open TaDock, Snap), and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). Notifications and Save new files in open a page of their own.
+- **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in nine topics: the basics, Reminders, Snap, Pins, Convert, Snippets, Case, Shelf, and Make it yours. Each has two to five short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
 - **Hide from screen sharing** (built Dec 26) leaves TaDock and its pins out of everything that shares or records the screen, and only the user sees them. That includes screenshots, so it's off at first. It needs Windows 10 version 2004 or newer. An older one would show a black box instead, so there the switch stays off and says why.
@@ -404,13 +414,13 @@ In this order, one patch each:
 7. **The part of an own sound that plays, and a real meow.** Built (`d17.patch`)
 8. **A folder for a text, right where it's saved:** "Save in" is on the page of a text from the shelf too. A folder can be taken off the list, and the page says that it keeps the last three. Built (`d18.patch`)
 
-## For v0.1.3 (agreed with Pau on Dec 26, not built yet)
-1. **Pin files from the shelf:** a Pin button on the row, if there is something to show. A picture works like a snap. A PDF shows one page at a time, with arrows on the page to turn it. A note or a text file is a sticky note to read. Word and Excel go to PDF first, and that can be pinned. Cropping and drawing only change the pin, never the file, and the file stays on the shelf.
-2. **10 pins at a time**, open and small ones together. At the 11th, Pin says to take one off first. Nothing is ever taken off by itself, and Keep still works, so no snap gets lost. Measured in Wine: a snap of about a third of Pau's screen takes 4 MB, ten of them 44 MB, and twenty 85 MB.
-3. **Own pen colours:** a click on the pen that is already picked opens 12 colours and Any colour. The new one takes the place of the old one and stays, until it's changed again. There are always four, because a narrow pin has no room for more. The last one stays a see-through marker. This is on the pin and not in the settings, because it's changed while drawing.
-4. **Settings in four groups:** Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts, and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). A tool that needs more than one row gets a page of its own. Before, a 1080p laptop at 125% zoom had to scroll to see the shortcuts.
-5. **Clear all** moves from the settings to the page with the finished reminders: a line at the bottom, "Kept until you clear them", with a small grey button. After a click the names stay crossed out for 5 seconds, with "Cleared" and Undo. The line is hidden while searching, so nobody clears everything when they only see a few.
-6. **Two small fixes:** a link that is saved as TXT keeps its words apart in the name ("github.com btokne-auth"), and a name that is cut in the middle has no gap after the dots.
+## For v0.1.3 (agreed with Pau on Dec 26, built the same day)
+1. **Pin files from the shelf:** pictures, PDFs and texts. Built (`d19.patch`)
+2. **10 pins at a time**, open and small ones together. Built (`d19.patch`). Measured in Wine: a snap of about a third of Pau's screen takes 4 MB, and ten of them 44 MB.
+3. **Own pen colours:** always four pens, because a narrow pin has no room for more. They're changed on the pin and not in the settings, because that's where they're needed. Built (`d19.patch`)
+4. **Settings in four groups.** Before, a 1080p laptop at 125% zoom had to scroll to see the shortcuts. Built (`d19.patch`)
+5. **Clear all** on the page with the finished reminders, because clearing isn't a setting. Built (`d19.patch`)
+6. **Two small fixes:** a link that is saved as TXT keeps its words apart in the name ("github.com btokne-auth"), and a name that is cut in the middle has no gap after the dots. Built (`d19.patch`)
 
 ## Before the repo goes public
 - Choose a licence for TaDock.

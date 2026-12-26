@@ -87,13 +87,16 @@ Point at a pin for its four buttons:
 | Button | What it does |
 |---|---|
 | Crop | Shows the whole snap, with a box. Pull its sides to choose what stays. The rest isn't lost, so you can change it later |
-| Pencil | Draws in red, black or white, or marks words in yellow |
+| Pencil | Draws in red, black or white, or marks words in yellow. Click the pen you're using for any other colour |
 | Arrow | Makes the pin small, at the side of your screen |
 | x | Takes it off. **Undo** brings it back |
 
-| Crop it | Right-click it for more |
+| Crop it | Draw on it, in any colour |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/crop-dark.png"><img src="docs/pictures/crop-light.png" width="400" alt="A pin with a box around the first message. The rest of the snap is dimmed, with Show all and Done below"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/menu-dark.png"><img src="docs/pictures/menu-light.png" width="400" alt="The list of a pin: Copy picture, Copy text, Crop, Draw, Rename, Make it small, Keep on the shelf and Unpin"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/crop-dark.png"><img src="docs/pictures/crop-light.png" width="400" alt="A pin with a box around the first message. The rest of the snap is dimmed, with Show all and Done below"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/colours-dark.png"><img src="docs/pictures/colours-light.png" width="400" alt="A time in a pinned chat has a blue circle. Below the pin are twelve colours for the pen, and Any colour"></picture> |
+
+Right-click a pin for everything it can do, like copying the picture or the text
+in it.
 
 A small pin is half see-through, so it isn't in your way. Point at it to see
 what it is, and click it to open it. It's a cat, or a paw that holds the
@@ -105,6 +108,18 @@ picture: you choose that at **Small pins** in the settings.
 
 Done with it for now? Drag it onto the cat, and it goes on your shelf. Click it
 there, and it's back the way it was, with everything you drew on it.
+
+You can pin more than snaps. Put a picture, a PDF or a text on your
+[shelf](#shelf), point at it there, and press **Pin**.
+
+| A PDF, one page at a time | A text, like a note on paper |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-dark.png"><img src="docs/pictures/page-light.png" width="400" alt="The second page of a PDF about an office move, pinned. Two arrows and 2 of 5 are on the page"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/note-dark.png"><img src="docs/pictures/note-light.png" width="400" alt="A pinned text on cream paper: what to bring to a site visit"></picture> |
+
+* The arrows on the page turn it, and so does the mouse wheel.
+* Drawing, cropping and a new name only change the pin, never your file.
+* For a Word or Excel file, [convert it](#convert) to PDF first.
+* There can be ten pins at a time, the small ones too.
 
 ### Reminders
 
@@ -147,7 +162,7 @@ typing.
 
 | What you finished | |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each and a button to copy the week"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text,<br>ready for a report.<br><br>Point at one to put it back, do it again, or remove it. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each, a button to copy the week, and Clear all"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text,<br>ready for a report.<br><br>Point at one to put it back, do it again, or remove it.<br><br>They stay until you press **Clear all**. |
 
 ### Convert
 
@@ -230,13 +245,15 @@ while you do that. A click on a [pin](#pins) puts it back on your screen.
 
 | Point at one for more | Open a text, or the text in a snap |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Pin, Copy text, Open, an x and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> |
 
 * The pencil gives a file a new name. That renames the real file.
+* **Pin** puts a picture, a PDF or a text on your screen, on top of your other
+  windows. See [Pins](#pins).
 * **Open** shows the text of a note, a snap or a text file. You can change it,
   copy it, or make it a snippet or a TXT file. **Save in** below the buttons is
   the folder for that. A real text file only changes in its own app.
-* **Remove** only takes it off the shelf. It never deletes your file.
+* The x only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
 
 ## What the cat's face says
@@ -305,7 +322,7 @@ for an hour, open the settings, or quit.
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name and small pins, General, Reminders, Files and text, and Shortcuts"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with nine topics"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in four groups: your cat with its name, General, Shortcuts, and Tools"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with nine topics"></picture> |
 
 The guide is the first row in the settings. It has short pages with moving
 pictures, and **Try it** opens the real thing.
@@ -341,7 +358,8 @@ folder, too, if you don't need it anymore.
 
 The memory and the processor were measured on a Windows 11 laptop in December
 2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
-text and converting files happen in a second copy that closes right after.
+text, converting files and opening a PDF for a pin happen in a second copy that
+closes after it. A pin takes about 4 MB while it's on your screen.
 
 ## Privacy
 

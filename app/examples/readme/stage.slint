@@ -134,6 +134,31 @@ export component Behind inherits Window {
     }
 }
 
+// A page of a PDF. It's paper, so it's white in the dark, too.
+export component Plan inherits Window {
+    background: #ffffff;
+    default-font-family: "Geist";
+    default-font-size: 11px;
+    Text { x: 22px; y: 16px; text: "Office move, week 2"; color: #1b1c1e; font-size: 17px; font-weight: 600; }
+    Text { x: 22px; y: 40px; text: "Everything goes to the 4th floor. Label each box."; color: #55585e; }
+    for row[i] in [
+        { room: "Room", what: "What", day: "Day" },
+        { room: "Reception", what: "2 desks, 4 chairs", day: "Monday" },
+        { room: "Meeting room", what: "1 table, 8 chairs", day: "Tuesday" },
+        { room: "Pantry", what: "Fridge, 2 shelves", day: "Friday" },
+    ]: Rectangle {
+        x: 22px; y: 66px + i * 23px; width: parent.width - 44px; height: 23px;
+        for cell[k] in [row.room, row.what, row.day]: Text {
+            x: k == 0 ? 0px : k == 1 ? 92px : 206px;
+            text: cell;
+            color: #1b1c1e;
+            font-weight: i == 0 ? 600 : 400;
+            vertical-alignment: center;
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: #d5d8dc; }
+    }
+}
+
 export component Front inherits Window {
     in property <length> mouse-x;
     in property <length> mouse-y;

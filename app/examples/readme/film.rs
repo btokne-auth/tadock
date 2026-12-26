@@ -1,10 +1,10 @@
 //! The camera: the real TaDock in front of a simple desktop, with a mouse and a keyboard.
 
-use crate::pinned::{Fed, Pixels, Sheet};
+use crate::pinned::{Fed, Pixels, Sheet, inks, offer};
 use crate::pretend::{Pretend, newest_view, pass};
 use crate::shelf::Load;
 use crate::turned::turned;
-use crate::{Look, PinList, PinMode, Pinned, Reminders, TaDock, Turned, reminders, stage};
+use crate::{Look, PenColours, PinMode, Pinned, Reminders, TaDock, Turned, reminders, stage};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, VecModel};
@@ -119,7 +119,7 @@ pub struct Film {
     pub aside: Cell<bool>,
     pub pin: RefCell<Option<Held>>,
     pub pulls_pin: Cell<bool>,
-    /// The list of the pin, and where it is.
+    /// The colours of its pen, and where they are.
     pub list: RefCell<Option<(Layer, f32, f32)>>,
     out: RefCell<Option<Child>>,
 }
@@ -371,6 +371,16 @@ impl Film {
     pub fn pin(&self, other: &Film, [left, top, w, h]: [f32; 4], name: &str) {
         let [x, y, w, h] = [left, top, w, h].map(|n| (n * self.scale) as usize);
         let (all, line) = (other.picture(), (other.w * other.scale) as usize);
+        let mut part = Pixels::new(w as u32, h as u32);
+        for (i, pixel) in part.make_mut_slice().iter_mut().enumerate() {
+            let from = 4 * ((y + i / w) * line + x + i % w);
+            *pixel = Rgb8Pixel { r: all[from], g: all[from + 1], b: all[from + 2] };
+        }
+        self.pin_picture(part, (left, top), name);
+    }
+
+    /// Pins any picture, with its top left corner here.
+    pub fn pin_picture(&self, picture: Pixels, at: (f32, f32), name: &str) {
         let ui = Pinned::new().unwrap();
         let view = newest_view();
         ui.show().unwrap();
@@ -379,15 +389,10 @@ impl Film {
         look.set_cat(self.ui.global::<Look>().get_cat());
         ui.global::<Turned>().on_path(|path, way, w, h| turned(&path, way, (w, h)).into());
         ui.set_name(name.into());
-        let mut part = Pixels::new(w as u32, h as u32);
-        for (i, pixel) in part.make_mut_slice().iter_mut().enumerate() {
-            let from = 4 * ((y + i / w) * line + x + i % w);
-            *pixel = Rgb8Pixel { r: all[from], g: all[from + 1], b: all[from + 2] };
-        }
         view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale });
         view.dispatch_event(WindowEvent::WindowActiveChanged(true));
-        let (page, sheet) = (RefCell::default(), RefCell::new(Sheet::new(part)));
-        self.pin.replace(Some(Held { ui, view, page, sheet, at: Cell::new((left, top)) }));
+        let (page, sheet) = (RefCell::default(), RefCell::new(Sheet::new(picture)));
+        self.pin.replace(Some(Held { ui, view, page, sheet, at: Cell::new(at) }));
         self.change_pin(PinMode::Open);
     }
 
@@ -437,7 +442,7 @@ impl Film {
     }
 
     /// Draws a circle on the pin with the mouse. All of it counts in the picture's own pixels at 100%.
-    pub fn circle(&self, (x, y): (f32, f32), (wide, high): (f32, f32), ms: u64) {
+    pub fn circle(&self, pen: Pen, (x, y): (f32, f32), (wide, high): (f32, f32), ms: u64) {
         let (left, top) = self.pin.borrow().as_ref().expect("there is a pin").at.get();
         let steps = (ms / STEP) as i32;
         let spot = |i: i32| {
@@ -455,7 +460,7 @@ impl Film {
                 let sheet = &mut pin.as_ref().expect("there is a pin").sheet.borrow_mut();
                 let at = (x * self.scale, y * self.scale);
                 if i == 0 {
-                    sheet.pen_down(Pen::RED, Pen::RED.wide() * self.scale, at);
+                    sheet.pen_down(pen, pen.wide() * self.scale, at);
                 } else {
                     sheet.pen_to(at);
                 }
@@ -480,19 +485,22 @@ impl Film {
         assert_eq!(self.desk.feed(Some(&fed)), Some(true));
     }
 
-    /// The list for a right-click on the pin, with the mouse on the first line. It's drawn on top of it.
-    pub fn list_at(&self, x: f32, y: f32, names: &[&str], line: i32) -> (Layer, f32, f32) {
-        let list = PinList::new().unwrap();
+    /// The colours for the first pen, right below the pin.
+    pub fn colours(&self, pen: Pen) {
+        let window = PenColours::new().unwrap();
         let view = newest_view();
-        list.show().unwrap();
-        list.global::<Look>().set_dark(self.dark);
-        list.set_names(ModelRc::new(VecModel::from_iter(names.iter().map(|name| (*name).into()))));
-        list.set_line(line);
+        window.show().unwrap();
+        window.global::<Look>().set_dark(self.dark);
         view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scale });
-        let size = [list.get_canvas_w(), list.get_canvas_h()].map(|side| (side * self.scale) as usize);
-        view.set_size(PhysicalSize::new(size[0] as u32, size[1] as u32));
-        view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(70.0, 34.0) });
-        (Layer::of(&view, size[0], size[1]), x - list.get_rim(), y - list.get_rim())
+        offer(&window, pen, |_| {}, |_| {});
+        let size = [window.get_canvas_w(), window.get_canvas_h()].map(|side| (side * self.scale) as usize);
+        let pin = self.pin.borrow();
+        let Held { ui, at, .. } = pin.as_ref().expect("there is a pin");
+        ui.set_inks(inks([pen, Pen::BLACK, Pen::WHITE, Pen::MARKER]));
+        let ((x, y), high) = (at.get(), ui.get_h() / self.scale);
+        let layer = Layer::of(&view, size[0], size[1]);
+        let rim = window.get_rim();
+        self.list.replace(Some((layer, x - 8.0 - rim, y + high + 36.0 + 6.0 - rim)));
     }
 
     // The camera
