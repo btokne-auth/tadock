@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use tadock_core::pinned::Pen;
-use tadock_core::store::{Opened, Store};
+use tadock_core::store::{Opened, Shelved, Store, What};
 use tadock_core::{Keys, Moment};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_OBJECT_0, WPARAM,
@@ -817,23 +817,43 @@ impl Notch {
         self.desk.card_over();
     }
 
+    /// Something from the shelf goes back there, with everything that was done to it. Anything else is gone.
     fn unpin(&self, window: HWND) {
-        let pin = pin::take_off(window);
-        self.unpinned.replace(pin.filter(|pin| self.desk.unpinned(&pin.name())));
+        if !(pin::goes_back(window) && self.feed(window)) {
+            let pin = pin::take_off(window);
+            self.unpinned.replace(pin.filter(|pin| self.desk.unpinned(&pin.name())));
+        }
     }
 
-    /// A pin goes on the shelf, and off the screen.
-    fn feed(&self, window: HWND) {
-        match self.desk.feed(pin::keep(window).as_ref()) {
+    /// A pin goes on the shelf, and off the screen. False if that didn't work, so it's still there.
+    fn feed(&self, window: HWND) -> bool {
+        let fed = self.desk.feed(pin::keep(window).as_ref());
+        match fed {
             Some(undo) => _ = self.unpinned.replace(pin::take_off(window).filter(|_| undo)),
             None => pin::stays(window),
         }
+        fed.is_some()
+    }
+
+    /// TaDock closes, or the laptop does. The same as pressing the x on every pin, but nobody sees it anymore.
+    fn put_all_back(&self) {
+        for window in pin::all() {
+            if pin::goes_back(window)
+                && let Some(feed) = pin::keep(window)
+            {
+                self.desk.feed_quietly(&feed);
+            }
+        }
+        pin::take_all_off();
+        self.unpinned.take();
     }
 
     /// Something from the shelf goes on the screen.
     fn pin_fed(&self) {
-        if let Some(what) = PINNED.take() {
-            pin::add_from_shelf(self.hwnd, what, self.style());
+        if let Some(what) = PINNED.take()
+            && let Some((row, why)) = pin::add_from_shelf(self.hwnd, what, self.style())
+        {
+            self.desk.pinned(row, why);
         }
     }
 
@@ -1047,7 +1067,7 @@ impl Notch {
             READ_DONE => self.read_done(),
             PIN => self.pin_snap(),
             UNPIN => self.unpin(w as HWND),
-            FEED => self.feed(w as HWND),
+            FEED => _ = self.feed(w as HWND),
             PIN_FED => self.pin_fed(),
             MESSAGE_CLOSED if self.in_use.get() => unsafe {
                 SetForegroundWindow(self.hwnd);
@@ -1109,9 +1129,10 @@ impl Notch {
             WM_CLOSE => unsafe {
                 DestroyWindow(self.hwnd);
             },
+            // Windows closes, and ends TaDock right after this.
+            WM_ENDSESSION if w != 0 => self.put_all_back(),
             WM_DESTROY => {
-                pin::take_all_off();
-                self.unpinned.take();
+                self.put_all_back();
                 self.watch_full_screen(ABM_REMOVE);
                 unsafe { PostQuitMessage(0) };
             }
@@ -1207,9 +1228,14 @@ pub fn keep_pens() {
     with_notch(|notch| notch.desk.keep_pens());
 }
 
-/// A pin is dragged, and the mouse is here now. True if the cat would take it.
-pub fn carry(at: POINT) -> bool {
-    with_notch(|notch| !notch.has_to_hide() && notch.desk.carry(|| on_panel(notch, at.x, at.y)))
+/// What something that was pinned from the shelf is there right now. None if it was taken off.
+pub fn on_shelf(id: i64, what: What, value: &str) -> Option<Shelved> {
+    with_notch(|notch| notch.desk.on_shelf(id, what, value))
+}
+
+/// A pin is dragged, and the mouse is here now. True if the cat would take it. `back`: it came from the shelf.
+pub fn carry(at: POINT, back: bool) -> bool {
+    with_notch(|notch| !notch.has_to_hide() && notch.desk.carry(back, || on_panel(notch, at.x, at.y)))
 }
 
 /// It was let go, or the drag stopped and `dropped` is false. True if the cat takes it. Then TaDock gets `FEED`.

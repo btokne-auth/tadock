@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 26, 2026
-Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3", and waits for Pau's test.
+Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". Pau is testing it, and `d20.patch` has the first change after that.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -284,7 +284,7 @@ As built in D6:
 - A very large snap starts smaller, at three quarters of the screen at most.
 - **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
 - It stays on top until Unpin, also over full screen videos and games, and while TaDock is hidden for an hour. (Proposed)
-- A pin on the screen isn't saved. It's gone when TaDock quits or the laptop restarts. The shelf is for keeping it. (Proposed)
+- A pin on the screen isn't saved. It's gone when TaDock quits or the laptop restarts. The shelf is for keeping it. (Proposed) Since `v0.1.3`, what came from the shelf goes back there by itself.
 - "Hide from screen sharing" covers pins too (built Dec 26).
 
 As built for pins on Dec 26 (asked by Pau):
@@ -293,14 +293,16 @@ As built for pins on Dec 26 (asked by Pau):
 - **Draw:** red, black, white, and a yellow marker, or any other colours (see below). The arrow or Ctrl + Z takes back one line at a time. A line that goes over the edge of the picture just ends there.
 - **Small:** with the arrow, or by pulling the pin against the left or the right side of the screen. It keeps clear of the other small ones. A click opens it where it was, and pulling it off the side opens it under the mouse. If a monitor is unplugged, it goes to the one that is left.
 - **Right-click:** Copy picture (as it looks, with the drawing), Copy text, Crop, Draw, Rename, Make it small, Keep on the shelf, Unpin.
-- **On the shelf:** drop a pin on the cat, or pick Keep on the shelf. Its row says Pin, and a click brings it back the way it was. Undo puts it back on the screen. A pin that is on the screen and on the shelf at the same time is only updated, never listed twice.
+- **On the shelf:** drop a pin on the cat, or pick Keep on the shelf. Its row says Pin, and a click brings it back the way it was. Undo puts it back on the screen. A pin that is on the screen and on the shelf at the same time is only updated, never listed twice. Its x also puts it back, with what was drawn on it since then (Dec 26).
 - **What is saved for that:** the picture as it looks, and next to it the whole snap, if it was cropped or drawn on. Copying, or pulling it off the shelf, only ever gives the first one, so nobody gets to see what was cut off by accident. Removing it from the shelf puts both files in the Recycle Bin.
 - **The keyboard:** a pin only takes it for a name, a crop, a drawing or its list, and gives it back to the app from before.
 
 As built for `v0.1.3` (Dec 26, asked by Pau):
 - **From the shelf:** Pin on the row puts a picture, a PDF or a text on the screen, and it stays on the shelf, too. A picture works like a snap. Of a moving GIF, the first picture shows. A PDF shows one page at a time. A text is a page of paper with up to 20 lines, and a long one has more pages. Links, folders and other files have no Pin. Word and Excel files can be converted to PDF, and that can be pinned.
-- **Pages:** the arrows on the page or the mouse wheel turn them. Every page keeps its own crop and its own lines while it's pinned. If a taller page has to move the pin up, the next one goes back to the old place.
-- **The file never changes.** Cropping, drawing and a new name only change the pin. Keep on the shelf makes a pin of what shows, next to the file: "Report, page 2".
+- **Pages:** the arrows on the page or the mouse wheel turn them. Every page keeps its own crop and its own lines. If a taller page has to move the pin up, the next one goes back to the old place.
+- **Back on the shelf** it's the same thing as before, in its own row (changed after Pau's test, Dec 26). Before, only the page that showed went there, as a pin called "Report, page 2", next to the file. Now the row remembers all of it: the crop and the lines of every page, the page that was open, the size, the place, and the name of the pin. Pinned again, it looks like that. Dropping it on the cat, Back to the shelf in its list, and its x all do the same, with Undo. When TaDock quits or the laptop restarts, it also goes back. If its row was taken off meanwhile, the x only closes it, and the cat puts it on the shelf again.
+- **The file never changes.** Cropping, drawing and a new name only change the pin. A click on the row copies the file without them. Copy picture in the list of the pin gives a page with them. Only a text without a file gets its new name from the pin.
+- **A snap from Keep** stays a snap with the drawing of a picture in front of it, and a click copies it. It's TaDock's own picture, so what is drawn on it is in that copy, like for a pin.
 - **Sharp at any size:** when a small part of a page is made larger than it is, TaDock opens the file again and makes that page larger, up to 8 million pixels.
 - **Light:** a second copy of TaDock opens the file and hands over one page. It closes 20 seconds after the last page was turned. So a pinned page takes 4 to 5 MB, and nothing runs in between. A PDF of 100 pages takes as much as one with a single page.
 - **Clicking Pin again** brings the pin that is there to the front. If the file can't be opened, the row says why: "It has a password", "Not found".
@@ -415,7 +417,7 @@ In this order, one patch each:
 8. **A folder for a text, right where it's saved:** "Save in" is on the page of a text from the shelf too. A folder can be taken off the list, and the page says that it keeps the last three. Built (`d18.patch`)
 
 ## For v0.1.3 (agreed with Pau on Dec 26, built the same day)
-1. **Pin files from the shelf:** pictures, PDFs and texts. Built (`d19.patch`)
+1. **Pin files from the shelf:** pictures, PDFs and texts. Built (`d19.patch`). They stay whole when they go back, with the drawings on their pages (`d20.patch`)
 2. **10 pins at a time**, open and small ones together. Built (`d19.patch`). Measured in Wine: a snap of about a third of Pau's screen takes 4 MB, and ten of them 44 MB.
 3. **Own pen colours:** always four pens, because a narrow pin has no room for more. They're changed on the pin and not in the settings, because that's where they're needed. Built (`d19.patch`)
 4. **Settings in four groups.** Before, a 1080p laptop at 125% zoom had to scroll to see the shortcuts. Built (`d19.patch`)

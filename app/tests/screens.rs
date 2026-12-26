@@ -33,7 +33,7 @@ mod turned;
 use book::{Book, Shown, first_width};
 use convert::{News, Why};
 use note::Note;
-use pinned::{Fed, Pinning, Pixels, Sheet, ToPin, offer, tidy_name};
+use pinned::{Fed, Feed, Pinning, Pixels, Sheet, ToPin, offer, tidy_name};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -44,10 +44,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
-use tadock_core::pinned::{Crop, Details, Pen};
+use tadock_core::pinned::{Bookmark, Crop, Details, Pen};
 use tadock_core::snap::Piece;
 use tadock_core::sound::{BARS, Own, Part};
-use tadock_core::store::Store;
+use tadock_core::store::{self, Store, What};
 use tadock_core::{Keys, Moment, Sound};
 
 /// How tall the first groups in the settings are: the cats, General, and Shortcuts.
@@ -82,6 +82,7 @@ struct Pretend {
     copied: Rc<RefCell<String>>,
     idle: Rc<Cell<u64>>,
     pins: Rc<Cell<u32>>,
+    to_pin: Rc<RefCell<Option<ToPin>>>,
     full: Rc<Cell<bool>>,
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
@@ -125,17 +126,18 @@ impl reminders::Computer for Pretend {
         if self.full.get() {
             return Pinning::TooMany;
         }
-        let row = what.row().unwrap_or(0);
-        let (line, how) = match what {
-            ToPin::Kept(Fed { name, words, path, .. }) => {
-                (format!("pin {row}: {name}, {}, {}", path.display(), words.len()), Pinning::Shows)
+        let (line, how) = match &what {
+            ToPin::Kept(Fed { id, name, words, path, .. }) => {
+                let id = id.unwrap_or(0);
+                (format!("pin {id}: {name}, {}, {}", path.display(), words.len()), Pinning::Shows)
             }
-            ToPin::File { name, words, path, .. } => {
-                (format!("open {row}: {name}, {}, {}", path.display(), words.len()), Pinning::Opens)
+            ToPin::File { on, name } => {
+                (format!("open {}: {name}, {}, {}", on.id, on.value, on.words.len()), Pinning::Opens)
             }
-            ToPin::Text { name, text, .. } => (format!("note {row}: {name}, {text}"), Pinning::Shows),
+            ToPin::Text { on, name, text } => (format!("note {}: {name}, {text}", on.id), Pinning::Shows),
         };
         self.asked.borrow_mut().push(line);
+        self.to_pin.replace(Some(what));
         how
     }
     fn choose(&self, wish: Wish) {
@@ -240,6 +242,8 @@ struct Laptop {
     /// How many pictures are pinned.
     pins: Rc<Cell<u32>>,
     /// There can't be more pins.
+    /// The last thing that went from the shelf to the screen.
+    to_pin: Rc<RefCell<Option<ToPin>>>,
     full: Rc<Cell<bool>>,
     /// What TaDock asked the computer to do with files.
     asked: Rc<RefCell<Vec<String>>>,
@@ -262,6 +266,7 @@ impl Laptop {
         let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
         let (new_windows, full) = (Rc::new(Cell::new(true)), Rc::<Cell<bool>>::default());
         let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
+        let to_pin = Rc::<RefCell<Option<ToPin>>>::default();
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
@@ -269,6 +274,7 @@ impl Laptop {
             copied: Rc::clone(&copied),
             idle: Rc::clone(&idle),
             pins: pins.clone(),
+            to_pin: to_pin.clone(),
             full: full.clone(),
             asked: asked.clone(),
             has_word: has_word.clone(),
@@ -287,6 +293,7 @@ impl Laptop {
             copied,
             idle,
             pins,
+            to_pin,
             full,
             asked,
             has_word,
@@ -2897,7 +2904,7 @@ fn another_colour_for_a_pen() {
 }
 
 /// A pin with this name, the way the window hands it over. `id` is its place on the shelf from before.
-fn fed(l: &Laptop, id: Option<i64>, name: &str, whole: &str) -> Fed {
+fn fed(l: &Laptop, id: Option<i64>, name: &str, whole: &str) -> Feed {
     let path = Path::new("/tadock/shelf").join(format!("{name}.png"));
     let crop = if whole.is_empty() { "0 0 640 360" } else { "10 10 300 200" };
     l.pictures.borrow_mut().push(path.clone());
@@ -2905,13 +2912,13 @@ fn fed(l: &Laptop, id: Option<i64>, name: &str, whole: &str) -> Fed {
         l.pictures.borrow_mut().push(Path::new("/tadock/shelf").join(whole));
     }
     let details = format!("pin 640 360 {crop} 20 30 300\nwhole {whole}");
-    Fed { id, name: name.into(), words: "Team lunch bukas 12nn".into(), path, details }
+    Feed::Pin(Fed { id, name: name.into(), words: "Team lunch bukas 12nn".into(), path, details })
 }
 
 /// Drags a pin to a place that is counted from the middle of the screen's top edge, like the window does.
 fn drag_pin(l: &Laptop, x: f32, y: f32) -> bool {
     let ui = &l.ui;
-    let taken = l.desk.carry(|| (x + ui.get_goal_w() / 2.0, y - ui.get_goal_top()));
+    let taken = l.desk.carry(false, || (x + ui.get_goal_w() / 2.0, y - ui.get_goal_top()));
     l.wait(32);
     taken
 }
@@ -3003,7 +3010,7 @@ fn feeding_a_pin_to_the_cat() {
     s.invoke_keep(id as i32);
     let again = fed(&l, Some(id), "Ayala", "");
     assert_eq!(l.desk.feed(Some(&again)), Some(true));
-    assert_eq!(l.pictures.borrow().len(), 3);
+    assert_eq!((l.said().as_str(), l.pictures.borrow().len()), ("Ayala | Back on your shelf", 3));
     l.wait(400);
     l.click(l.ui.get_goal_w() - 33.0, 22.0);
     assert_eq!((l.pins.get(), l.pictures.borrow().len()), (2, 2));
@@ -3024,7 +3031,7 @@ fn feeding_a_pin_to_the_cat() {
     l.ui.invoke_fold();
     assert!(l.pictures.borrow().is_empty());
     let new = fed(&l, Some(id.into()), "Ayala", "");
-    assert_eq!(l.desk.feed(Some(&new)), Some(true));
+    assert_eq!((l.desk.feed(Some(&new)), l.said().as_str()), (Some(true), "Ayala | On your shelf"));
     l.wait(6000);
     open();
     assert_eq!(l.shelf(), ["Ayala | 7 days left | Keep"]);
@@ -3154,6 +3161,308 @@ fn pinning_something_from_the_shelf() {
     assert_eq!(asked(&l), format!("open {}: Team lunch, /tadock/shelf/Team lunch.png, 21", row.id));
 }
 
+/// The pin that was opened last goes back to the shelf, with the third page open and a line on the second one. Its
+/// name on the screen is the last one here.
+fn goes_back(l: &Laptop, called: Option<&str>) -> Feed {
+    let (on, name) = match l.to_pin.take().expect("nothing was pinned") {
+        ToPin::File { on, name } | ToPin::Text { on, name, .. } => (on, name),
+        ToPin::Kept(_) => panic!("that's a picture"),
+    };
+    let mut book = Book::new(on.pin.parse().ok().as_ref());
+    let (mut now, _) = book.show(page(1, 3, 400), 1.0, &sheet(20, 20), 0).unwrap();
+    now.pen_down(Pen::RED, 6.0, (50.0, 50.0));
+    now.pen_up();
+    book.turn(1);
+    let (now, _) = book.show(page(2, 3, 400), 1.0, &now, 500).unwrap();
+    let pin = Bookmark { at: (20, 30), ..book.bookmark(&now, 500) }.to_string();
+    let renamed = called.is_some();
+    Feed::Back { on: store::Shelved { pin, ..on }, name: called.map_or(name, String::from), renamed }
+}
+
+#[test]
+fn a_file_stays_a_file() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let zones = l.ui.global::<Dropped>();
+    let names = || s.get_rows().iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+        l.asked.borrow_mut().clear();
+    };
+    let add = |names: &[&str]| {
+        l.ui.invoke_fold();
+        l.away();
+        l.wait(1000);
+        l.desk.chosen(Wish::Shelf, &home(names));
+        l.wait(400);
+    };
+    add(&["Plans", "Report.pdf", "Photo 1.JPG", "Notes.txt"]);
+    assert_eq!(names(), ["Plans", "Report.pdf", "Photo 1.JPG", "Notes.txt"]);
+
+    // A PDF on the screen. It was drawn on, and then it's dragged onto the cat.
+    let old = s.get_rows().row_data(1).unwrap();
+    l.click_row(1, 256.0);
+    l.desk.pinned(old.id.into(), None);
+    l.wait(400);
+    let on_cat = || (l.ui.get_goal_w() / 2.0, 20.0 - l.ui.get_goal_top());
+    assert!(l.desk.carry(true, on_cat) && zones.get_back());
+    assert!(l.desk.carried(true));
+    let back = goes_back(&l, Some("My report"));
+    assert_eq!(l.desk.feed(Some(&back)), Some(true));
+    assert_eq!(l.said(), "My report | Back on your shelf");
+    l.away();
+    l.wait(6000);
+    // It's still the same file, once, and on top. Its name is the one of the file.
+    open();
+    assert_eq!(names(), ["Report.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.what == Kept::File && row.pins && row.opens && row.file);
+    // A click copies the file, like before.
+    l.click_row(0, 120.0);
+    assert_eq!(asked(&l), "copy /home/ana/Report.pdf");
+    l.wait(1000);
+    // On the screen again, with all of its pages: the one that was open, and the line on the other one.
+    open();
+    l.click_row(0, 256.0);
+    assert_eq!(asked(&l), format!("open {}: Report, /home/ana/Report.pdf, 0", row.id));
+    let mark = |l: &Laptop| match l.to_pin.borrow().as_ref() {
+        Some(ToPin::File { on, .. } | ToPin::Text { on, .. }) => on.pin.parse::<Bookmark>().unwrap(),
+        _ => panic!("that isn't a file"),
+    };
+    let pages = mark(&l);
+    assert_eq!((pages.page, pages.at, pages.wide), (2, (20, 30), 500));
+    assert_eq!((pages.leaves.len(), pages.leaves[&1].marks.strokes.len()), (1, 1));
+    l.desk.pinned(row.id.into(), None);
+    l.wait(400);
+
+    // Undo: it's on the screen again, and the shelf is the way it was before.
+    add(&["Plans"]);
+    assert_eq!(names(), ["Plans", "Report.pdf", "Photo 1.JPG", "Notes.txt"]);
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    let back = goes_back(&l, None);
+    assert_eq!((l.desk.feed(Some(&back)), l.said().as_str()), (Some(true), "Report | Back on your shelf"));
+    l.wait(400);
+    let undo = || l.click(l.ui.get_goal_w() - 33.0, 22.0);
+    undo();
+    assert_eq!(l.pins.get(), 1);
+    open();
+    assert_eq!(names(), ["Plans", "Report.pdf", "Photo 1.JPG", "Notes.txt"]);
+    assert_eq!(s.get_rows().row_data(1).unwrap().id, row.id);
+
+    // The x on a pin while the shelf is open: there's no card, but the list is right.
+    l.click_row(1, 256.0);
+    l.desk.pinned(row.id.into(), Some(Why::Other));
+    let back = goes_back(&l, None);
+    assert_eq!((l.desk.feed(Some(&back)), l.ui.get_mode()), (Some(false), Mode::Shelf));
+    assert_eq!(names(), ["Report.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
+
+    // It gets another name on the shelf, or is put there again, while it's on the screen. It's still the same one.
+    let row = s.get_rows().row_data(0).unwrap();
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, None);
+    s.invoke_start_rename(row.id);
+    s.set_new_name("Final".into());
+    s.invoke_rename(row.id);
+    let now = l.desk.on_shelf(row.id.into(), What::File, "/home/ana/Report.pdf").unwrap();
+    assert_eq!((now.name.as_str(), now.value.as_str()), ("Final.pdf", "/home/ana/Final.pdf"));
+    l.desk.feed(Some(&back));
+    assert_eq!(names(), ["Final.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
+    let row = s.get_rows().row_data(0).unwrap();
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, None);
+    add(&["Final.pdf"]);
+    let now = l.desk.on_shelf(row.id.into(), What::File, "/home/ana/Final.pdf").unwrap();
+    assert!(now.id != i64::from(row.id));
+    l.desk.feed(Some(&back));
+    assert_eq!(names(), ["Final.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
+
+    // It was taken off the shelf. Now it's put there again, and it's still a file.
+    let row = s.get_rows().row_data(0).unwrap();
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, None);
+    s.invoke_remove(row.id);
+    assert!(l.desk.on_shelf(row.id.into(), What::File, "/home/ana/Final.pdf").is_none());
+    l.wait(6000);
+    assert_eq!(names(), ["Plans", "Photo 1.JPG", "Notes.txt"]);
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    assert_eq!((l.desk.feed(Some(&back)), l.said().as_str()), (Some(true), "Final | On your shelf"));
+    l.wait(6000);
+    open();
+    assert_eq!(names(), ["Final.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
+    assert!(s.get_rows().row_data(0).unwrap().what == Kept::File);
+
+    // A photo and a text file are the same.
+    for (name, at) in [("Photo 1.JPG", 256.0), ("Notes.txt", 187.0)] {
+        s.set_find(name.into());
+        s.invoke_search();
+        let row = s.get_rows().row_data(0).unwrap();
+        l.click_row(0, at);
+        let back = goes_back(&l, Some("Mine"));
+        l.desk.feed_quietly(&back);
+        l.ui.invoke_fold();
+        open();
+        assert_eq!((names().len(), names()[0].as_str()), (4, name));
+        let now = s.get_rows().row_data(0).unwrap();
+        assert!(now.what == row.what && now.pins && now.words == row.words, "{name}");
+        l.click_row(0, at);
+        assert_eq!(mark(&l).leaves.len(), 1);
+        l.ui.invoke_fold();
+        open();
+    }
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+
+    // A text from an app has no file, so the new name on the screen is its name.
+    l.desk.dropped(&Load::Text("Good day!\n\nThe notes".into()), 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    open();
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, None);
+    l.desk.feed_quietly(&back);
+    open();
+    assert_eq!(names()[0], "Good day! The notes");
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, Some("For Leo"));
+    l.desk.feed_quietly(&back);
+    open();
+    assert_eq!((names().len(), names()[0].as_str()), (5, "For Leo"));
+    let row = s.get_rows().row_data(0).unwrap();
+    l.click_row(0, 256.0);
+    assert_eq!(asked(&l), format!("note {}: For Leo, Good day!\n\nThe notes", row.id));
+    assert!(row.what == Kept::Text && mark(&l).page == 2);
+
+    // The text is open on the shelf and gets changed while its pin goes back. Nothing gets lost, also with Undo.
+    let back = goes_back(&l, None);
+    open();
+    s.invoke_open(row.id);
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Text);
+    s.set_text("Good evening!".into());
+    assert_eq!((l.desk.feed(Some(&back)), l.ui.get_mode()), (Some(false), Mode::Text));
+    s.invoke_close_text();
+    l.wait(400);
+    assert_eq!(l.shelf()[0], "For Leo | Text changed | Undo");
+    let now = l.desk.on_shelf(row.id.into(), What::Text, "Good evening!").unwrap();
+    assert!(now.id != i64::from(row.id) && now.pin.starts_with("pages 2 "));
+    s.invoke_keep(now.id as i32);
+    assert!(l.desk.on_shelf(now.id, What::Text, "").is_some_and(|on| on.value == "Good day!\n\nThe notes"));
+    // It got another name there, and its pin goes back before there's no Undo anymore.
+    s.invoke_start_rename(now.id as i32);
+    s.set_new_name("For Ana".into());
+    s.invoke_rename(now.id as i32);
+    assert_eq!(l.shelf()[0], "For Ana | Renamed | Undo");
+    l.click_row(0, 256.0);
+    let back = goes_back(&l, None);
+    open();
+    l.desk.feed(Some(&back));
+    assert_eq!(l.shelf()[0], "For Ana | Renamed | Undo");
+    s.invoke_keep(s.get_rows().row_data(0).unwrap().id);
+    assert_eq!((names().len(), l.shelf()[0].as_str()), (5, "For Leo | 7 days left | Keep"));
+}
+
+#[test]
+fn a_kept_snap_stays_a_snap() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.tool(4);
+        l.asked.borrow_mut().clear();
+    };
+    l.snap("Team lunch bukas 12nn");
+    l.ui.global::<Snap>().invoke_keep();
+    l.away();
+    l.wait(6000);
+    open();
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.what == Kept::Picture && row.words && row.pins);
+    l.click_row(0, 187.0);
+    let Some(ToPin::File { on, .. }) = l.to_pin.take() else { panic!("it was never on the screen") };
+    l.desk.pinned(on.id, None);
+    l.wait(400);
+    // It was drawn on, so there are two pictures now, like for a pin.
+    let path = Path::new("/tadock/shelf").join("Team lunch (2).png");
+    l.pictures.borrow_mut().extend([path.clone(), Path::new("/tadock/shelf").join("Team lunch, whole.png")]);
+    let details =
+        "snap 640 360 0 0 640 360 20 30 300\nred 3.5 9.0 9.0\nwhole Team lunch, whole.png".to_string();
+    let back = Fed { id: Some(on.id), name: on.name.clone(), words: on.words.clone(), path, details };
+    assert_eq!(l.desk.feed(Some(&Feed::Pin(back))), Some(true));
+    assert_eq!(l.said(), "Team lunch | Back on your shelf");
+    l.away();
+    l.wait(6000);
+    // The first picture isn't needed anymore. The other two are.
+    let there = |name: &str| l.pictures.borrow().contains(&Path::new("/tadock/shelf").join(name));
+    assert!(!there("Team lunch.png") && there("Team lunch (2).png") && there("Team lunch, whole.png"));
+    // It's still a snap: a click and Enter copy it, and its text can be copied.
+    open();
+    assert_eq!(l.shelf(), ["Team lunch | 7 days left | Keep"]);
+    let row = s.get_rows().row_data(0).unwrap();
+    assert!(row.what == Kept::Picture && row.words && row.pins);
+    l.write("bukas");
+    l.press(Key::Return.into());
+    assert_eq!(asked(&l), "copy /tadock/shelf/Team lunch (2).png");
+    l.wait(1000);
+    // And this time everything that is needed to pin it is there already.
+    open();
+    l.click_row(0, 187.0);
+    assert_eq!(asked(&l), format!("pin {}: Team lunch, /tadock/shelf/Team lunch (2).png, 21", row.id));
+}
+
+#[test]
+fn pages_come_back() {
+    // Three pages: a line on the first one, a part of the second one, and the last one is open.
+    let mut book = Book::new(None);
+    let (mut now, _) = book.show(page(0, 3, 400), 1.0, &sheet(20, 20), 0).unwrap();
+    book.begin(500);
+    now.pen_down(Pen::RED, 6.0, (50.0, 50.0));
+    now.pen_up();
+    book.turn(1);
+    (now, _) = book.show(page(1, 3, 400), 1.0, &now, 500).unwrap();
+    let part = Crop { x: 100, y: 60, w: 200, h: 300 };
+    now.set_crop(part);
+    // From here, the part that shows is as wide as someone made it. That says nothing about the other pages.
+    let mark = book.bookmark(&now, 640);
+    assert_eq!((mark.page, mark.wide, mark.leaves[&1].wide, mark.leaves.len()), (1, 500, Some(640), 2));
+    book.turn(1);
+    (now, _) = book.show(page(2, 3, 400), 1.0, &now, 640).unwrap();
+    let mark = book.bookmark(&now, 480);
+    assert_eq!((mark.page, mark.wide, mark.leaves.len()), (2, 480, 2));
+    // Asking for it changes nothing.
+    assert_eq!(book.bookmark(&now, 480), mark);
+
+    // On the screen again. This screen is larger, so the page has more pixels now.
+    let mark: Bookmark = mark.to_string().parse().unwrap();
+    let mut book = Book::new(Some(&mark));
+    assert!(book.is_empty() && !book.is_new() && book.wanted() == 2);
+    let (now, wide) = book.show(page(2, 3, 800), 1.0, &sheet(20, 20), 0).unwrap();
+    assert_eq!((wide, now.is_changed(), book.turn(1)), (480, false, None));
+    book.turn(-1);
+    let (now, wide) = book.show(page(1, 3, 800), 1.0, &now, wide).unwrap();
+    assert_eq!((wide, now.crop()), (640, Crop { x: 200, y: 120, w: 400, h: 600 }));
+    book.turn(-1);
+    let (mut now, wide) = book.show(page(0, 3, 800), 1.0, &now, wide).unwrap();
+    assert!(wide == 480 && now.can_undo() && !now.is_cropped());
+    // The line can still be taken back. Then there's nothing to remember about this page.
+    now.undo();
+    assert_eq!(book.bookmark(&now, wide).leaves.keys().collect::<Vec<_>>(), [&1]);
+
+    // The file has only one page left. What was on the others stays, in case they come back.
+    let mut book = Book::new(Some(&mark));
+    let (now, wide) = book.show(page(0, 1, 400), 1.0, &sheet(20, 20), 0).unwrap();
+    assert!(book.count() == 1 && now.can_undo());
+    let mark = book.bookmark(&now, wide);
+    assert_eq!((mark.page, mark.leaves.len()), (0, 2));
+}
+
 #[test]
 fn feeding_a_pin_while_tadock_is_open() {
     let l = Laptop::new();
@@ -3245,7 +3554,7 @@ fn drawing_and_cropping() {
     assert!(looks.as_slice().iter().all(|p| p.g > 80 || p.r > 180), "the black corner is still in it");
 
     // The same after it was on the shelf, and still with an Undo.
-    let details = s.details((-5, 20), 80, "Map, whole.png".into()).to_string();
+    let details = s.details(false, (-5, 20), 80, "Map, whole.png".into()).to_string();
     let details: Details = details.parse().unwrap();
     assert_eq!((details.at, details.wide, details.whole.as_str()), ((-5, 20), 80, "Map, whole.png"));
     let mut again = Sheet::from(s.shot().clone(), &details);
@@ -3274,15 +3583,15 @@ fn page(at: usize, count: usize, w: u32) -> Shown {
 
 #[test]
 fn turning_pages() {
-    let mut book = Book::new();
+    let mut book = Book::new(None);
     let empty = sheet(20, 20);
-    assert!(book.is_empty() && book.turn(1).is_none() && book.sharper(3.0).is_none());
+    assert!(book.is_empty() && book.is_new() && book.turn(1).is_none() && book.sharper(3.0).is_none());
     let (mut now, wide) = book.show(page(0, 3, 400), 1.0, &empty, 0).unwrap();
     assert_eq!((book.wanted(), book.count(), wide, now.whole()), (0, 3, 0, (400, 600)));
     // It's 500 wide on the screen now. The next pages take that over, also if this one gets cropped first.
     let mut wide = 500;
     book.begin(wide);
-    let mut cropped = Book::new();
+    let mut cropped = Book::new(None);
     cropped.show(page(0, 3, 400), 1.0, &empty, 0);
     cropped.begin(500);
     now.set_crop(Crop { x: 0, y: 0, w: 100, h: 600 });

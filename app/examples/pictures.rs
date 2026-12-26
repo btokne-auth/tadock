@@ -31,7 +31,7 @@ mod shelf;
 mod turned;
 
 use note::Note;
-use pinned::{Fed, Pixels, Sheet, offer};
+use pinned::{Fed, Feed, Pixels, Sheet, offer};
 use pretend::{Paper, Pretend, made, newest_view, pass, too_many_pins, words};
 use reminders::Wish;
 use shelf::Load;
@@ -780,19 +780,21 @@ fn main() {
 
     // A pin that is dragged onto the cat, and then it's on the shelf.
     let middle = || (ui.get_goal_w() / 2.0, 20.0);
-    desk.carry(|| (ui.get_goal_w() / 2.0 + 160.0, 140.0));
+    desk.carry(false, || (ui.get_goal_w() / 2.0 + 160.0, 140.0));
     pass(700);
     snap("a pin is dragged");
-    desk.carry(middle);
+    desk.carry(false, middle);
     snap("a pin over the cat");
     ui.global::<Look>().set_dark(true);
     snap("a pin over the cat, dark");
     ui.global::<Look>().set_dark(false);
+    desk.carry(true, middle);
+    snap("a pin from the shelf over the cat");
     assert!(desk.carried(true));
     let details = "pin 640 360 0 0 640 360 10 10 640\nwhole ".into();
     let (name, words, path) =
         ("Lunch place".into(), "Team lunch bukas 12nn".into(), "Lunch place.png".into());
-    assert_eq!(desk.feed(Some(&Fed { id: None, name, words, path, details })), Some(true));
+    assert_eq!(desk.feed(Some(&Feed::Pin(Fed { id: None, name, words, path, details }))), Some(true));
     snap("a pin on the shelf");
     pass(6000);
     ui.invoke_open();

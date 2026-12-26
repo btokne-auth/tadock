@@ -4,7 +4,7 @@
 
 use crate::convert::{Why, name, parts};
 use crate::drawer::{COPIED, FRESH, close};
-use crate::pinned::{Fed, Pinning, ToPin};
+use crate::pinned::{Fed, Feed, Pinning, ToPin};
 use crate::reminders::{Computer, Wish, on};
 use crate::rows::{Part, ROWS, show};
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::Kind;
-use tadock_core::pinned::{Details, too_many_pins};
+use tadock_core::pinned::{Details, is_own, is_pin, too_many_pins};
 use tadock_core::store::{Shelved, Store, What};
 use tadock_core::{files, say};
 
@@ -277,27 +277,66 @@ impl Shelf {
         Some(vec![put])
     }
 
-    /// A pin, together with what is needed to pin it again. If it came from here, it takes the place of the old
-    /// one.
-    pub fn put_pin(&self, fed: &Fed) -> Option<Put> {
-        let new = Shelved {
-            id: 0,
-            what: What::Picture,
-            name: fed.name.clone(),
-            value: place(&fed.path),
-            words: fed.words.clone(),
-            pin: fed.details.clone(),
-            since: self.computer.now(),
-            kept: false,
-            gone: false,
+    /// A pin, together with what is needed to pin it again. If it came from here, it goes back to its own row, on
+    /// top of the others. A snap stays a snap there, a file stays that file, and a text stays a text.
+    pub fn put_pin(&self, feed: &Feed) -> Option<Put> {
+        let now = self.computer.now();
+        let put = match feed {
+            Feed::Back { on, name, renamed } => {
+                let name = (on.what == What::Text && *renamed).then_some(name.as_str());
+                self.store.shelve_again(on, name, now)
+            }
+            Feed::Pin(fed) => {
+                let new = Shelved {
+                    id: 0,
+                    what: What::Picture,
+                    name: fed.name.clone(),
+                    value: place(&fed.path),
+                    words: fed.words.clone(),
+                    pin: fed.details.clone(),
+                    since: now,
+                    kept: false,
+                    gone: false,
+                };
+                self.store.shelve_pin(fed.id, new)
+            }
         };
-        Some(vec![self.saved(self.store.shelve_pin(fed.id, new))?])
+        let put = self.saved(put)?;
+        if let Some(before) = &put.1 {
+            self.renumber(before.id, put.0);
+        }
+        // The list is open, and this wasn't done there.
+        if self.ui().get_mode() == Mode::Shelf {
+            self.refresh();
+        }
+        Some(vec![put])
+    }
+
+    /// Whatever goes on top gets a new number. It may be open here right now, or wait for Undo.
+    fn renumber(&self, old: i64, new: i64) {
+        if let Some(on) = self.open.borrow_mut().as_mut().filter(|on| on.id == old) {
+            on.id = new;
+        }
+        if let Some((_, on)) = self.changed.borrow_mut().as_mut().filter(|(_, on)| on.id == old) {
+            on.id = new;
+        }
+        if self.renaming.get() == old {
+            self.renaming.set(new);
+        }
+    }
+
+    /// What this is on the shelf right now, for a pin of it. It may have another name than when it was pinned.
+    pub fn now(&self, id: i64, what: What, value: &str) -> Option<Shelved> {
+        self.saved(self.store.find_shelved(id, what, value))?.filter(|on| !on.gone)
     }
 
     /// Undo for all of them.
     pub fn take_back(&self, put: &Put) {
         for (id, before) in put.iter().rev() {
             self.saved(self.store.unshelve(*id, before.as_ref()));
+            if let Some(before) = before {
+                self.renumber(*id, before.id);
+            }
         }
         self.clean_up();
     }
@@ -443,7 +482,7 @@ impl Shelf {
             kept: button == "Kept",
             gone: on.gone,
             quiet: on.gone || copied || note.is_some(),
-            words: !lost && on.pin.is_empty() && (has_words(&on) || !on.words.is_empty()),
+            words: !lost && !is_pin(&on.pin) && (has_words(&on) || !on.words.is_empty()),
             opens: !lost,
             pins: !lost && self.can_pin(&on),
             renaming: self.renaming.get() == on.id && !on.gone,
@@ -457,7 +496,7 @@ impl Shelf {
         match on.what {
             What::Link => Kept::Link,
             What::Text => Kept::Text,
-            What::Picture if !on.pin.is_empty() => Kept::Pin,
+            What::Picture if is_pin(&on.pin) => Kept::Pin,
             What::Picture => Kept::Picture,
             What::File if Kind::of(&on.value).is_some_and(Kind::is_picture) => Kept::Picture,
             What::File if self.computer.is_folder(Path::new(&on.value)) => Kept::Folder,
@@ -536,22 +575,21 @@ impl Shelf {
         }
     }
 
-    /// On the screen, and it stays on the shelf, too. A pin looks the way it was. A picture, a PDF or a text can be
-    /// cropped and drawn on there, and that doesn't change the file.
+    /// On the screen, and it stays on the shelf, too. It looks the way it was there the last time. A picture, a PDF
+    /// or a text can be cropped and drawn on there, and that doesn't change the file.
     fn pin(&self, id: i64) {
         let Some(on) = self.get(id).filter(|on| self.can_pin(on)) else { return };
-        let what = if !on.pin.is_empty() {
+        let what = if on.what == What::Picture && is_own(&on.pin) {
             let (path, details) = (on.value.into(), on.pin);
             ToPin::Kept(Fed { id: Some(id), name: on.name, words: on.words, path, details })
         } else {
-            let path = PathBuf::from(&on.value);
             // The end of a file's name says nothing about what is on the screen.
-            let name = if on.what == What::File { parts(&path).0 } else { on.name.clone() };
+            let name = if on.what == What::File { parts(Path::new(&on.value)).0 } else { on.name.clone() };
             if on.what == What::Text || has_words(&on) {
                 let Some(text) = self.words(&on) else { return };
-                ToPin::Text { row: id, name, text }
+                ToPin::Text { on, name, text }
             } else {
-                ToPin::File { row: id, name, words: on.words, path }
+                ToPin::File { on, name }
             }
         };
         match self.computer.pin(what) {

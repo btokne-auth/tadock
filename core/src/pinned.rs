@@ -1,9 +1,10 @@
-//! A snap that is pinned on the screen: the part of it that shows, what is drawn on it, where it goes when
-//! it's small, and how all of that is saved on the shelf.
+//! What is pinned on the screen: the part of it that shows, what is drawn on it, where it goes when it's small, and
+//! how all of that is saved on the shelf.
 
 use crate::colour::{Rgb, hex, read_hex};
 use crate::resize::Side;
-use std::fmt::{self, Write};
+use std::collections::BTreeMap;
+use std::fmt;
 use std::str::FromStr;
 
 /// How many pins there can be at a time, the small ones too. Each one takes about 4 MB for a third of a screen,
@@ -317,6 +318,8 @@ pub fn free_spot(taken: &[i32], want: i32, tall: i32, (top, bottom): (i32, i32))
 /// Everything that is needed to pin a snap again the way it was.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Details {
+    /// It was kept as a picture, and it still looks like one on the shelf. False: it was kept as a pin.
+    pub snap: bool,
     /// How large the whole snap is.
     pub size: (i32, i32),
     pub crop: Crop,
@@ -328,15 +331,79 @@ pub struct Details {
     pub whole: String,
 }
 
+/// What was done to one page. If only a part of it shows, this is also how wide that was on the screen.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Leaf {
+    pub marks: Marks,
+    pub wide: Option<i32>,
+}
+
+/// How a file or a text from the shelf looked on the screen, so it comes back with all of its pages and with what
+/// was done to them. The file itself never changes.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Bookmark {
+    /// The page that was open, from 0.
+    pub page: usize,
+    /// Where its top left corner was, and how wide a page is if nothing is cut off.
+    pub at: (i32, i32),
+    pub wide: i32,
+    /// What the user called it on the screen. Empty if that's the same as on the shelf.
+    pub name: String,
+    pub leaves: BTreeMap<usize, Leaf>,
+}
+
+/// What `pin` says about something on the shelf, by its first word: it was kept as a pin.
+pub fn is_pin(text: &str) -> bool {
+    text.starts_with(PIN)
+}
+
+/// The same for a pin and for a snap. Everything about them is in TaDock's own folder.
+pub fn is_own(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with(PAGES)
+}
+
+const PIN: &str = "pin ";
+const SNAP: &str = "snap ";
+const PAGES: &str = "pages ";
+
+impl fmt::Display for Stroke {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        write!(out, "{} {:.1}", self.pen, self.wide)?;
+        self.points.iter().try_for_each(|(x, y)| write!(out, " {x:.1} {y:.1}"))
+    }
+}
+
+impl FromStr for Stroke {
+    type Err = ();
+
+    fn from_str(line: &str) -> Result<Stroke, ()> {
+        let (pen, numbers) = line.split_once(' ').ok_or(())?;
+        let numbers = numbers.split(' ').map(|n| n.parse::<f32>().ok().filter(|n| n.abs() < 1e5));
+        let numbers = numbers.collect::<Option<Vec<f32>>>().ok_or(())?;
+        let (wide, points) = numbers.split_first().ok_or(())?;
+        let points: Vec<Point> = points.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
+        let right = (0.1..1e3).contains(wide) && (1..=MOST_POINTS).contains(&points.len());
+        if right { Ok(Stroke { pen: pen.parse()?, wide: *wide, points }) } else { Err(()) }
+    }
+}
+
+fn numbers<const N: usize>(line: &str) -> Option<[i32; N]> {
+    line.split(' ').map(|n| n.parse().ok()).collect::<Option<Vec<i32>>>()?.try_into().ok()
+}
+
+/// How large a picture is, and the part of it that shows.
+fn part([w, h, x, y, wide, tall]: [i32; 6]) -> Option<((i32, i32), Crop)> {
+    let (size, crop) = ((w, h), Crop { x, y, w: wide, h: tall });
+    let fine = (1..1 << 15).contains(&w) && (1..1 << 15).contains(&h) && crop.fits(size);
+    fine.then_some((size, crop))
+}
+
 impl fmt::Display for Details {
     fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
         let (Crop { x, y, w, h }, (left, top)) = (self.crop, self.at);
-        writeln!(out, "pin {} {} {x} {y} {w} {h} {left} {top} {}", self.size.0, self.size.1, self.wide)?;
-        for stroke in &self.strokes {
-            write!(out, "{} {:.1}", stroke.pen, stroke.wide)?;
-            stroke.points.iter().try_for_each(|(x, y)| write!(out, " {x:.1} {y:.1}"))?;
-            out.write_char('\n')?;
-        }
+        out.write_str(if self.snap { SNAP } else { PIN })?;
+        writeln!(out, "{} {} {x} {y} {w} {h} {left} {top} {}", self.size.0, self.size.1, self.wide)?;
+        self.strokes.iter().try_for_each(|stroke| writeln!(out, "{stroke}"))?;
         write!(out, "whole {}", self.whole)
     }
 }
@@ -348,24 +415,54 @@ impl FromStr for Details {
     fn from_str(text: &str) -> Result<Details, ()> {
         let (lines, whole) = text.split_once("\nwhole ").ok_or(())?;
         let mut lines = lines.lines();
-        let numbers = lines.next().and_then(|line| line.strip_prefix("pin ")).ok_or(())?.split(' ');
-        let numbers = numbers.map(|n| n.parse().map_err(|_| ())).collect::<Result<Vec<i32>, ()>>()?;
-        let [w, h, x, y, cw, ch, left, top, wide] = numbers[..] else { return Err(()) };
-        let (size, crop) = ((w, h), Crop { x, y, w: cw, h: ch });
-        if !(1..1 << 15).contains(&w) || !(1..1 << 15).contains(&h) || !crop.fits(size) || wide < 1 {
-            return Err(());
+        let first = lines.next().ok_or(())?;
+        let snap = first.starts_with(SNAP);
+        let first = first.strip_prefix(if snap { SNAP } else { PIN }).ok_or(())?;
+        let [w, h, x, y, cw, ch, left, top, wide] = numbers(first).ok_or(())?;
+        let (size, crop) = part([w, h, x, y, cw, ch]).filter(|_| wide > 0).ok_or(())?;
+        let strokes = lines.map(str::parse).collect::<Result<Vec<Stroke>, ()>>()?;
+        Ok(Details { snap, size, crop, strokes, at: (left, top), wide, whole: whole.into() })
+    }
+}
+
+impl fmt::Display for Bookmark {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        write!(out, "{PAGES}{} {} {} {}", self.page, self.at.0, self.at.1, self.wide)?;
+        if !self.name.is_empty() {
+            write!(out, "\nname {}", self.name)?;
         }
-        let stroke = |line: &str| {
-            let (pen, numbers) = line.split_once(' ')?;
-            let pen = pen.parse().ok()?;
-            let numbers = numbers.split(' ').map(|n| n.parse::<f32>().ok());
-            let numbers = numbers.map(|n| n.filter(|n| n.abs() < 1e5)).collect::<Option<Vec<f32>>>()?;
-            let (wide, points) = numbers.split_first()?;
-            let points: Vec<Point> = points.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
-            let right = (0.1..1e3).contains(wide) && (1..=MOST_POINTS).contains(&points.len());
-            right.then_some(Stroke { pen, wide: *wide, points })
-        };
-        let strokes = lines.map(|line| stroke(line).ok_or(())).collect::<Result<Vec<Stroke>, ()>>()?;
-        Ok(Details { size, crop, strokes, at: (left, top), wide, whole: whole.into() })
+        for (page, Leaf { marks, wide }) in &self.leaves {
+            let ((w, h), Crop { x, y, w: cw, h: ch }) = (marks.size, marks.crop);
+            write!(out, "\npage {page} {w} {h} {x} {y} {cw} {ch} {}", wide.unwrap_or(0))?;
+            marks.strokes.iter().try_for_each(|stroke| write!(out, "\n{stroke}"))?;
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for Bookmark {
+    type Err = ();
+
+    /// An error if anything is wrong with it. Then it opens as if it was never on the screen.
+    fn from_str(text: &str) -> Result<Bookmark, ()> {
+        let mut lines = text.lines();
+        let first = lines.next().and_then(|line| line.strip_prefix(PAGES)).ok_or(())?;
+        let [page, left, top, wide] = numbers(first).filter(|n: &[i32; 4]| n[0] >= 0 && n[3] > 0).ok_or(())?;
+        let mut mark = Bookmark { page: page as usize, at: (left, top), wide, ..Bookmark::default() };
+        for line in lines {
+            if let Some(name) = line.strip_prefix("name ") {
+                mark.name = name.into();
+            } else if let Some(line) = line.strip_prefix("page ") {
+                let numbers = numbers(line).filter(|n: &[i32; 8]| n[0] >= 0).ok_or(())?;
+                let [page, w, h, x, y, cw, ch, wide] = numbers;
+                let (size, crop) = part([w, h, x, y, cw, ch]).ok_or(())?;
+                let marks = Marks { size, crop, strokes: Vec::new() };
+                mark.leaves.insert(page as usize, Leaf { marks, wide: Some(wide).filter(|wide| *wide > 0) });
+            } else {
+                // The pages are in order, so this line is on the last one.
+                mark.leaves.last_entry().ok_or(())?.get_mut().marks.strokes.push(line.parse()?);
+            }
+        }
+        Ok(mark)
     }
 }

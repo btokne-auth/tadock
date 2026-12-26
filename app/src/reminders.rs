@@ -5,7 +5,7 @@
 use crate::convert::{Converter, News, Why, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
-use crate::pinned::{Fed, Pinning, ToPin};
+use crate::pinned::{Feed, Pinning, ToPin};
 use crate::rows::show;
 use crate::saving::Saving;
 use crate::shelf::{LONGEST_NAME, Load, Put, SORRY, Shelf, in_short as named};
@@ -23,7 +23,7 @@ use tadock_core::convert::{Kind, Way};
 use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::sound::{Hold, Own, Part};
-use tadock_core::store::{Draft, Reminder, Store, Ticked};
+use tadock_core::store::{Draft, Reminder, Shelved, Store, Ticked, What};
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, read, reading, say};
 
 /// What the user picks a file for.
@@ -1979,9 +1979,10 @@ impl Desk {
     }
 
     /// A pin is dragged, and `at` says where the mouse is, counted from the panel's top left corner. The eyes
-    /// follow it. True if the cat would take it here.
-    pub fn carry(&self, at: impl Fn() -> (f32, f32)) -> bool {
+    /// follow it. True if the cat would take it here. `back`: it's from the shelf, and goes back there.
+    pub fn carry(&self, back: bool, at: impl Fn() -> (f32, f32)) -> bool {
         self.watch(Some(at()));
+        Dropped::get(&self.ui()).set_back(back);
         self.converter.carry(at)
     }
 
@@ -1997,15 +1998,27 @@ impl Desk {
         over && dropped
     }
 
-    /// A pin goes on the shelf. None if that couldn't be saved, so it stays on the screen. If not, this says
-    /// the same as `unpinned`.
-    pub fn feed(&self, fed: Option<&Fed>) -> Option<bool> {
-        let Some((fed, put)) = fed.and_then(|fed| Some((fed, self.shelf.put_pin(fed)?))) else {
+    /// What something that was pinned from the shelf is there right now. None if it was taken off.
+    pub fn on_shelf(&self, id: i64, what: What, value: &str) -> Option<Shelved> {
+        self.shelf.now(id, what, value)
+    }
+
+    /// A pin goes on the shelf, or back there. None if that couldn't be saved, so it stays on the screen. If not,
+    /// this says the same as `unpinned`.
+    pub fn feed(&self, feed: Option<&Feed>) -> Option<bool> {
+        let Some((feed, put)) = feed.and_then(|feed| Some((feed, self.shelf.put_pin(feed)?))) else {
             self.converter.left();
             return None;
         };
         self.converter.let_go();
-        Some(self.pin_gone(&fed.name, "On your shelf", Undo::Fed(put)))
+        let back = put.iter().any(|(_, before)| before.is_some());
+        let said = if back { "Back on your shelf" } else { "On your shelf" };
+        Some(self.pin_gone(feed.name(), said, Undo::Fed(put)))
+    }
+
+    /// TaDock closes, so there's no card and no Undo.
+    pub fn feed_quietly(&self, feed: &Feed) {
+        self.shelf.put_pin(feed);
     }
 
     /// Puts the picture on the shelf, together with the text in it.

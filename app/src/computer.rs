@@ -10,6 +10,7 @@ use crate::window::{
 };
 use crate::{office, sound, workshop};
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -33,7 +34,10 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
 use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_TOPMOST, MessageBoxW, PostMessageW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, MB_ICONWARNING, MB_TOPMOST, MessageBoxW, PostMessageW, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN,
+};
 
 /// The apps in this list open when the user signs in to Windows. No admin rights needed.
 const AT_SIGN_IN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -297,12 +301,30 @@ pub fn save_pixels(name: &str, picture: &Pixels) -> Option<PathBuf> {
 
 /// None if it's gone, or not a picture that TaDock saved.
 pub fn read_pixels(path: &Path) -> Option<Pixels> {
+    Picture::from_png(&std::fs::read(path).ok()?).map(pixels_of)
+}
+
+/// The same for a picture that may be from a web page. That one can be see-through, or larger than all screens
+/// together, and then this is None.
+pub fn read_snap(path: &Path) -> Option<Pixels> {
+    let mut head = [0; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]) as u64;
+    let screens =
+        [SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|side| unsafe { GetSystemMetrics(side) } as u64);
+    if side(16).saturating_mul(side(20)) > screens[0] * screens[1] {
+        return None;
+    }
     let picture = Picture::from_png(&std::fs::read(path).ok()?)?;
+    picture.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255).then(|| pixels_of(picture))
+}
+
+fn pixels_of(picture: Picture) -> Pixels {
     let mut pixels = Pixels::new(picture.w as u32, picture.h as u32);
     for (new, old) in pixels.make_mut_bytes().chunks_exact_mut(3).zip(picture.pixels.chunks_exact(4)) {
         new.copy_from_slice(&old[..3]);
     }
-    Some(pixels)
+    pixels
 }
 
 /// Where screenshots are that only exist on the shelf.

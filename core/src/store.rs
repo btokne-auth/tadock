@@ -138,7 +138,8 @@ pub struct Shelved {
     pub value: String,
     /// The text in a screenshot.
     pub words: String,
-    /// How to pin it again, as `pinned::Details`. Empty if it wasn't pinned.
+    /// How it looked on the screen: `pinned::Details` for a pin or a snap, and `pinned::Bookmark` for anything
+    /// else. Empty if it was never there.
     pub pin: String,
     /// Since when its time is counted.
     pub since: Moment,
@@ -617,12 +618,7 @@ impl Store {
     /// its name and text, and stays kept. Gives back its number and how it was before, for Undo.
     pub fn shelve(&self, what: What, name: &str, value: &str, now: Moment) -> Result<(i64, Option<Shelved>)> {
         self.together(|| {
-            // Windows doesn't look at capitals in the name of a file.
-            let same = "WHERE what = ?1 AND value = ?2 COLLATE NOCASE";
-            let before = self
-                .shelf_rows(same, [what.word(), value])?
-                .into_iter()
-                .find(|old| matches!(what, What::File | What::Picture) || old.value == value);
+            let before = self.same_on_shelf(what, value)?;
             let new = match &before {
                 Some(old) => Shelved { value: value.into(), since: now, ..old.clone() },
                 None => Shelved {
@@ -649,6 +645,40 @@ impl Store {
             let kept = before.as_ref().is_some_and(|old| old.kept);
             Ok((self.put_on_top(before.as_ref(), &Shelved { kept, ..new })?, before))
         })
+    }
+
+    /// Something from the shelf was on the screen and goes back, on top of the others. It stays what it is. Only
+    /// `pin` is new, and maybe its name. The rest may have changed on the shelf meanwhile. If it isn't there
+    /// anymore, it's put there again. Gives back the same as `shelve`.
+    pub fn shelve_again(
+        &self,
+        on: &Shelved,
+        name: Option<&str>,
+        now: Moment,
+    ) -> Result<(i64, Option<Shelved>)> {
+        self.together(|| {
+            let before = self.find_shelved(on.id, on.what, &on.value)?;
+            let mut new = before.clone().unwrap_or(Shelved { kept: false, ..on.clone() });
+            (new.pin, new.since) = (on.pin.clone(), now);
+            if let Some(name) = name {
+                new.name = name.into();
+            }
+            Ok((self.put_on_top(before.as_ref(), &new)?, before))
+        })
+    }
+
+    /// Where this is on the shelf now. It has another number if it was put there again meanwhile.
+    pub fn find_shelved(&self, id: i64, what: What, value: &str) -> Result<Option<Shelved>> {
+        Ok(match self.on_shelf(id)? {
+            Some(on) => Some(on),
+            None => self.same_on_shelf(what, value)?,
+        })
+    }
+
+    fn same_on_shelf(&self, what: What, value: &str) -> Result<Option<Shelved>> {
+        // Windows doesn't look at capitals in the name of a file.
+        let same = self.shelf_rows("WHERE what = ?1 AND value = ?2 COLLATE NOCASE", [what.word(), value])?;
+        Ok(same.into_iter().find(|on| matches!(what, What::File | What::Picture) || on.value == value))
     }
 
     /// The highest number is on top.

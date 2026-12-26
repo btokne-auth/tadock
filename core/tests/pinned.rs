@@ -1,4 +1,7 @@
-use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw, free_spot, pens_in_words, read_pens};
+use tadock_core::pinned::{
+    Bookmark, Crop, Details, Leaf, Marks, Pen, Stroke, draw, free_spot, is_own, is_pin, pens_in_words,
+    read_pens,
+};
 use tadock_core::resize::Side;
 
 const SNAP: (i32, i32) = (200, 100);
@@ -227,6 +230,7 @@ fn saving_a_pin() {
     let mut line = Stroke::new(Pen::MARKER, 16.25, (3.12, -2.0));
     line.go((40.0, 20.06));
     let details = Details {
+        snap: false,
         size: SNAP,
         crop: crop(10, 20, 50, 30),
         strokes: vec![
@@ -248,7 +252,12 @@ fn saving_a_pin() {
     assert_eq!(back.to_string(), text);
     // Nothing was changed.
     let plain = Details { strokes: Vec::new(), crop: Crop::whole(SNAP), whole: String::new(), ..details };
-    assert_eq!(plain.to_string().parse(), Ok(plain));
+    assert_eq!(plain.to_string().parse(), Ok(plain.clone()));
+    // The shelf only looks at the first word: a pin, or a snap that still looks like one there.
+    let snap = Details { snap: true, ..plain.clone() }.to_string();
+    assert!(is_pin(&text) && is_own(&text) && !is_pin(&snap) && is_own(&snap));
+    assert!(!is_pin("") && !is_own("") && !is_own(&Bookmark::default().to_string()));
+    assert_eq!(snap.parse(), Ok(Details { snap: true, ..plain }));
     // Damaged.
     for (old, new) in [
         ("pin 200", "pin"),
@@ -273,4 +282,67 @@ fn saving_a_pin() {
         assert_eq!(text[..end].parse::<Details>(), Err(()));
     }
     assert_eq!("".parse::<Details>(), Err(()));
+}
+
+#[test]
+fn putting_a_file_back() {
+    let line = |pen: Pen, wide: f32, points: &[(f32, f32)]| {
+        let mut line = Stroke::new(pen, wide, points[0]);
+        points[1..].iter().for_each(|to| _ = line.go(*to));
+        line
+    };
+    let page = |size, crop, strokes, wide| Leaf { marks: Marks { size, crop, strokes }, wide };
+    let blue = Pen { ink: [37, 99, 235], marker: false };
+    // Drawn on the first page and on page 12. Only a part of page 4 shows.
+    let mark = Bookmark {
+        page: 11,
+        at: (-1200, 300),
+        wide: 640,
+        name: "Page 2 of the plan".into(),
+        leaves: [
+            (0, page((400, 600), Crop::whole((400, 600)), vec![line(Pen::RED, 3.5, &[(9.0, 9.5)])], None)),
+            (3, page((400, 600), crop(20, 30, 100, 50), Vec::new(), Some(700))),
+            (
+                11,
+                page(
+                    (1600, 900),
+                    crop(0, 0, 800, 900),
+                    vec![
+                        line(blue, 7.0, &[(1.0, 2.0), (30.5, 40.0), (60.0, -5.0)]),
+                        line(Pen::MARKER, 32.0, &[(100.0, 100.0), (200.0, 100.5)]),
+                    ],
+                    Some(500),
+                ),
+            ),
+        ]
+        .into(),
+    };
+    let text = mark.to_string();
+    assert_eq!(text.parse(), Ok(mark.clone()));
+    assert!(!is_pin(&text) && !is_own(&text));
+    // Only looked at.
+    let plain = Bookmark { page: 2, at: (5, 6), wide: 7, ..Bookmark::default() };
+    assert_eq!((plain.to_string().as_str(), "pages 2 5 6 7".parse()), ("pages 2 5 6 7", Ok(plain)));
+    // Damaged.
+    for (old, new) in [
+        ("pages 11", "pages -1"),
+        ("pages 11", "pages"),
+        ("pages 11", "pin 11"),
+        ("300 640", "300 0"),
+        ("page 3 400 600", "page 3 0 600"),
+        ("page 3 400 600", "page 3 99999 600"),
+        ("page 3 400", "page -3 400"),
+        ("20 30 100 50", "20 30 400 50"),
+        ("20 30 100 50 700", "20 30 100 50"),
+        ("page 0 400 600 0 0 400 600 0\n", ""), // a line that isn't on any page
+        ("red 3.5", "red"),
+        ("marker 32.0", "crayon 32.0"),
+        ("200.0", "inf"),
+    ] {
+        assert!(text.contains(old), "{old}");
+        assert_eq!(text.replacen(old, new, 1).parse::<Bookmark>(), Err(()), "{old} {new}");
+    }
+    assert!("".parse::<Bookmark>().is_err() && "pages 1 2 3 4 5".parse::<Bookmark>().is_err());
+    // Wherever it's cut off, nothing goes wrong.
+    (0..text.len()).for_each(|end| _ = text[..end].parse::<Bookmark>());
 }

@@ -6,17 +6,17 @@
 
 use crate::book::{Book, Shown, first_width};
 use crate::clipboard::{copy, copy_picture};
-use crate::computer::{or_sorry, read_pixels, save_pixels, say_sorry, shelf_folder, wide};
+use crate::computer::{or_sorry, read_pixels, read_snap, save_pixels, say_sorry, shelf_folder, wide};
 use crate::convert::Why;
 use crate::keyboard::{Keyboard, held};
 use crate::note::Note;
 use crate::picture::Picture;
-use crate::pinned::{Fed, Pinning, Pixels, Sheet, ToPin, inks, offer, tidy_name};
+use crate::pinned::{Fed, Feed, Pinning, Pixels, Sheet, ToPin, inks, offer, tidy_name};
 use crate::reader::Shot;
 use crate::show::{Answer, Shower};
 use crate::turned::turned;
 use crate::window::{
-    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, mouse, newest_view, no_fading, pens,
+    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, mouse, newest_view, no_fading, on_shelf, pens,
     say_when_it_leaves, set_pen,
 };
 use crate::{Cat, Look, PenColours, PinList, PinMode, Pinned, Turned};
@@ -33,8 +33,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tadock_core::convert::Kind;
 use tadock_core::files;
-use tadock_core::pinned::{Crop, Details, MOST_PINS, Pen, free_spot};
+use tadock_core::pinned::{Bookmark, Crop, Details, MOST_PINS, Pen, free_spot};
 use tadock_core::resize::Side;
+use tadock_core::store::{Shelved, What};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -316,6 +317,8 @@ struct Hold {
     size: (i32, i32),
     crop: Crop,
     small: bool,
+    /// It came from the shelf, and can go back there.
+    back: bool,
     moving: bool,
 }
 
@@ -331,7 +334,7 @@ struct Place {
 /// Where a pin comes from.
 enum Origin {
     Snap,
-    /// It was a pin before, and it's on the shelf.
+    /// A snap on the shelf. TaDock has its picture, and what is needed to pin it again.
     Kept(Fed),
     /// A picture, a PDF or a text on the shelf. The pin only shows it.
     Shelf(Pages),
@@ -339,7 +342,9 @@ enum Origin {
 
 /// What a pin from the shelf shows, one page at a time.
 struct Pages {
-    row: i64,
+    /// What it is there, and what it's called if nobody gives the pin another name.
+    on: Shelved,
+    name: SharedString,
     book: RefCell<Book>,
     source: Source,
     /// The last page that was asked for: which question that was, and how many times larger than usual.
@@ -407,40 +412,58 @@ pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: 
     }
 }
 
-/// Pins something from the shelf. If it's still on the screen, that one opens.
-pub fn add_from_shelf(owner: HWND, what: ToPin, style: Style) {
-    if let Some(pin) = from_shelf(what.row()) {
+/// How it went with something from the shelf: its row, and why it can't be opened.
+type Went = (i64, Option<Why>);
+
+/// Pins something from the shelf, the way it was there the last time. If it's still on the screen, that one opens.
+/// None if it takes a moment. Then `shown` says how it went.
+pub fn add_from_shelf(owner: HWND, what: ToPin, style: Style) -> Option<Went> {
+    if let Some(pin) = from_shelf(&what) {
         if !pin.waits() {
             pin.open();
         }
-        return;
+        return None;
     }
-    let (row, name, words, source) = match what {
-        ToPin::Kept(fed) => return add_kept(owner, fed, style),
-        ToPin::Text { row, name, text } => {
-            let Some(note) = Note::new(&text, newest_view) else { return };
-            (row, name, text, Source::Text(note))
+    let (on, name, words, source) = match what {
+        ToPin::Kept(fed) => {
+            add_kept(owner, fed, style);
+            return None;
         }
-        ToPin::File { row, name, words, path } => {
-            let is_pdf = Kind::of(&path.to_string_lossy()) == Some(Kind::Pdf);
+        ToPin::Text { on, name, text } => {
+            let note = Note::new(&text, newest_view)?;
+            (on, name, text, Source::Text(note))
+        }
+        // A snap is TaDock's own picture. So it stays one with everything that is drawn on it.
+        ToPin::File { on, .. } if add_snap(owner, &on, style) => return Some((on.id, None)),
+        ToPin::File { on, name } => {
+            let is_pdf = Kind::of(&on.value) == Some(Kind::Pdf);
             let kind = if is_pdf { Source::Pdf } else { Source::Picture };
-            (row, name, words, kind(Shower::new(path)))
+            (on.clone(), name, on.words, kind(Shower::new()))
         }
     };
-    let (asked, wheel) = (Cell::new((0, 1.0)), Cell::new((0, None, None)));
-    let (book, moved) = (RefCell::new(Book::new()), Cell::new(None));
-    let origin = Origin::Shelf(Pages { row, book, source, asked, moved, wheel });
+    let before = on.pin.parse::<Bookmark>().ok();
+    let own = before.as_ref().map(|before| before.name.clone()).filter(|own| !own.is_empty());
+    let (page, at) = before.as_ref().map_or((0, mouse()), |b| (b.page, POINT { x: b.at.0, y: b.at.1 }));
+    let origin = Origin::Shelf(Pages {
+        on,
+        name: name_of(&name),
+        book: RefCell::new(Book::new(before.as_ref())),
+        source,
+        asked: Cell::new((0, 1.0)),
+        moved: Cell::new(None),
+        wheel: Cell::new((0, None, None)),
+    });
     // Nobody sees it until its first page is there.
-    if let Some(pin) = Pin::new(owner, Sheet::new(Pixels::new(1, 1)), mouse(), &name, &words, origin) {
-        PINS.with_borrow_mut(|pins| pins.push(pin.clone()));
-        pin.ask(0, 1.0);
-        pin.draw(style);
-    }
+    let nothing = Sheet::new(Pixels::new(1, 1));
+    let pin = Pin::new(owner, nothing, at, own.as_deref().unwrap_or(&name), &words, origin)?;
+    PINS.with_borrow_mut(|pins| pins.push(pin.clone()));
+    pin.ask(page, 1.0);
+    pin.draw(style);
+    None
 }
 
-/// A page is here, or why it isn't. The shelf wants to know how it went with the first one: this returns its row,
-/// and what went wrong.
-pub fn shown(number: u32, answer: Answer) -> Option<(i64, Option<Why>)> {
+/// A page is here, or why it isn't. The shelf wants to know how it went with the first one.
+pub fn shown(number: u32, answer: Answer) -> Option<Went> {
     let its = |pin: &Rc<Pin>| match &pin.origin {
         Origin::Shelf(Pages { source: Source::Picture(shower) | Source::Pdf(shower), .. }) => {
             shower.number == number
@@ -453,7 +476,7 @@ pub fn shown(number: u32, answer: Answer) -> Option<(i64, Option<Why>)> {
     if question != answer.number {
         return None; // someone turned another page meanwhile
     }
-    let first = pin.waits().then_some(pages.row);
+    let first = pin.waits().then_some(pages.on.id);
     let why = answer.page.map(|page| pin.show_page(page, zoom)).err();
     match (first, why) {
         (Some(_), Some(_)) => PINS.with_borrow_mut(|pins| pins.retain(|other| !Rc::ptr_eq(other, &pin))),
@@ -466,7 +489,28 @@ pub fn shown(number: u32, answer: Answer) -> Option<(i64, Option<Why>)> {
     first.map(|row| (row, why))
 }
 
-/// Pins something again, the way it was.
+/// A snap that was kept, and that wasn't on the screen since then. False if it isn't one: a picture from a web page
+/// is any kind of file.
+fn add_snap(owner: HWND, on: &Shelved, style: Style) -> bool {
+    let path = PathBuf::from(&on.value);
+    let shot = if on.what == What::Picture { read_snap(&path) } else { None };
+    let Some(shot) = shot else { return false };
+    let sheet = Sheet::new(shot.clone());
+    let (w, h) = sheet.whole();
+    let page = Shown { at: 0, count: 1, picture: shot, own: (w as f32, h as f32), most: true };
+    let details = sheet.details(true, (0, 0), w, String::new()).to_string();
+    let fed = Fed { id: Some(on.id), name: on.name.clone(), words: on.words.clone(), path, details };
+    let Some(pin) = Pin::new(owner, sheet, mouse(), &on.name, &on.words, Origin::Kept(fed)) else {
+        return true;
+    };
+    pin.set_width(first_width(&page, true, pin.room_size(), 1.0));
+    pin.go_to_middle();
+    pin.draw(style);
+    put_back(pin);
+    true
+}
+
+/// Pins a snap again, the way it was.
 fn add_kept(owner: HWND, fed: Fed, style: Style) {
     let details = fed.details.parse::<Details>().ok();
     // The whole snap, or the picture on the shelf if that one is gone.
@@ -491,11 +535,22 @@ fn add_kept(owner: HWND, fed: Fed, style: Style) {
     }
 }
 
-/// Saves the pictures of a pin for the shelf. None if that didn't work. The user already knows then.
-pub fn keep(window: HWND) -> Option<Fed> {
+/// What a pin takes along to the shelf. The pictures of a snap get saved for that. None if that didn't work. The
+/// user already knows then.
+pub fn keep(window: HWND) -> Option<Feed> {
     let pin = find(window)?;
     pin.finish();
     pin.keep()
+}
+
+/// It came from the shelf and is still there, so that's where it goes when it's closed.
+pub fn goes_back(window: HWND) -> bool {
+    find(window).is_some_and(|pin| pin.on_shelf().is_some())
+}
+
+/// The windows of all pins, the oldest first.
+pub fn all() -> Vec<HWND> {
+    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.pane.hwnd).collect())
 }
 
 /// It couldn't be saved, so it's still there.
@@ -554,19 +609,23 @@ pub fn is_full() -> bool {
     PINS.with_borrow(|pins| pins.len() >= MOST_PINS)
 }
 
-/// The one that shows this row of the shelf, if it's still on the screen.
-fn from_shelf(row: Option<i64>) -> Option<Rc<Pin>> {
-    let its = |pin: &Rc<Pin>| match &pin.origin {
-        Origin::Snap => None,
-        Origin::Kept(fed) => fed.id,
-        Origin::Shelf(pages) => Some(pages.row),
+/// The one that shows this, if it's still on the screen. A file that was put on the shelf again meanwhile has another
+/// number there.
+fn from_shelf(what: &ToPin) -> Option<Rc<Pin>> {
+    let its = |pin: &Rc<Pin>| match (&pin.origin, what) {
+        (Origin::Kept(its), ToPin::Kept(fed)) => its.id.is_some() && its.id == fed.id,
+        (Origin::Kept(its), ToPin::File { on, .. }) => its.id == Some(on.id),
+        (Origin::Shelf(Pages { on: its, .. }), ToPin::File { on, .. } | ToPin::Text { on, .. }) => {
+            its.id == on.id || (its.what, &its.value) == (on.what, &on.value)
+        }
+        _ => false,
     };
-    PINS.with_borrow(|pins| pins.iter().find(|pin| row.is_some() && its(pin) == row).cloned())
+    PINS.with_borrow(|pins| pins.iter().find(|pin| its(pin)).cloned())
 }
 
 /// What will happen when this gets pinned.
 pub fn how(what: &ToPin) -> Pinning {
-    match (from_shelf(what.row()), what) {
+    match (from_shelf(what), what) {
         (Some(pin), _) if pin.waits() => Pinning::Opens,
         (Some(_), _) => Pinning::Shows,
         (None, _) if is_full() => Pinning::TooMany,
@@ -587,6 +646,11 @@ pub fn draw_all(style: Style) {
     }
 }
 
+/// What a pin is called. A snap without any text in it has no name of its own.
+fn name_of(name: &str) -> SharedString {
+    tidy_name(name).unwrap_or("Screenshot".into()).into()
+}
+
 fn find(window: HWND) -> Option<Rc<Pin>> {
     PINS.with_borrow(|pins| pins.iter().find(|pin| pin.pane.hwnd == window).cloned())
 }
@@ -596,8 +660,7 @@ impl Pin {
         let ui = Pinned::new().ok()?;
         let pane = Pane::new(NAME, on_message, WS_EX_NOACTIVATE, at)?;
         let (hwnd, crop) = (pane.hwnd, sheet.crop());
-        let name = tidy_name(name).unwrap_or("Screenshot".into());
-        ui.set_name(name.into());
+        ui.set_name(name_of(name));
         let pin = Rc::new(Pin {
             pane,
             owner,
@@ -732,6 +795,11 @@ impl Pin {
         room_at(self.middle())
     }
 
+    fn room_size(&self) -> (f32, f32) {
+        let room = self.room();
+        ((room.right - room.left) as f32, (room.bottom - room.top) as f32)
+    }
+
     /// The left side of the screen is closer.
     fn is_left(&self) -> bool {
         let (room, at) = (self.room(), self.middle());
@@ -859,12 +927,14 @@ impl Pin {
         match &pages.source {
             // Usually it's made as large as the screen, so there's more to see when someone crops it.
             Source::Picture(shower) | Source::Pdf(shower) => {
-                let room = self.room();
-                let side = |from: i32, to: i32| (to - from) as f32 * zoom;
-                let room = (side(room.left, room.right), side(room.top, room.bottom));
-                pages.asked.set((shower.ask(page, room), zoom));
+                let (w, h) = self.room_size();
+                // The user may have given it another name on the shelf meanwhile.
+                let file = || self.on_shelf().map_or(pages.on.value.clone(), |on| on.value).into();
+                pages.asked.set((shower.ask(page, (w * zoom, h * zoom), file), zoom));
             }
             Source::Text(note) => {
+                // It may have been longer the last time.
+                let page = page.min(note.count() - 1);
                 let scale = self.pane.scale.get();
                 let picture = note.draw(page, scale * zoom);
                 let own = |side: u32| side as f32 / (scale * zoom);
@@ -885,23 +955,28 @@ impl Pin {
         if matches!(self.mode.get(), PinMode::Crop | PinMode::Draw) {
             return;
         }
-        let first = self.waits().then(|| {
-            let room = self.room();
-            let room = ((room.right - room.left) as f32, (room.bottom - room.top) as f32);
-            first_width(&page, matches!(pages.source, Source::Picture(_)), room, self.pane.scale.get())
+        let first = self.waits();
+        // None: it was on the screen before, so it gets as large as it was there.
+        let new_width = pages.book.borrow().is_new().then(|| {
+            let is_picture = matches!(pages.source, Source::Picture(_));
+            first_width(&page, is_picture, self.room_size(), self.pane.scale.get())
         });
         let turned = pages.book.borrow().turns();
         let new = pages.book.borrow_mut().show(page, zoom, &self.sheet.borrow(), self.size.get().0);
         let Some((sheet, wide)) = new else { return };
         self.sheet.replace(sheet);
         self.stale.set(true);
-        self.set_width(first.unwrap_or(wide as f32));
+        self.set_width(new_width.unwrap_or(wide as f32));
         self.show_size();
         self.show_number();
-        if first.is_some() {
-            pages.book.borrow_mut().begin(self.size.get().0);
-            self.go_to_middle();
+        if first {
+            if new_width.is_some() {
+                pages.book.borrow_mut().begin(self.size.get().0);
+                self.go_to_middle();
+            }
+            self.move_inside();
             self.raise();
+            self.sharpen();
         } else if turned && self.mode.get() == PinMode::Open {
             // A taller page may have to move it. The next one goes back to where it was, unless someone moved it.
             let place = || (self.at.get().x, self.at.get().y);
@@ -1192,9 +1267,11 @@ impl Pin {
             true => [Act::Open].into_iter().chain(copies.into_iter().flatten()).collect(),
             false => copies.into_iter().flatten().chain([Act::Crop, Act::Draw, Act::Rename]).collect(),
         };
-        let last: &[Act] =
-            if small { &[Act::Keep, Act::Unpin] } else { &[Act::Small, Act::Keep, Act::Unpin] };
-        List::open(self.pane.hwnd, self.owner, &first, last);
+        // Taking off something from the shelf, or putting it back there, is the same.
+        let back = self.on_shelf().is_some();
+        let away: &[Act] = if back { &[Act::Back] } else { &[Act::Keep, Act::Unpin] };
+        let last: Vec<Act> = (!small).then_some(&Act::Small).into_iter().chain(away).copied().collect();
+        List::open(self.pane.hwnd, self.owner, &first, &last);
     }
 
     fn act(&self, act: Act) {
@@ -1214,7 +1291,7 @@ impl Pin {
             Act::Draw => self.start_draw(),
             Act::Rename => self.start_name(),
             Act::Small => self.make_small(self.is_left(), self.middle().y),
-            Act::Keep => unsafe {
+            Act::Keep | Act::Back => unsafe {
                 PostMessageW(self.owner, FEED, self.pane.hwnd as WPARAM, 0);
             },
             Act::Unpin => unsafe {
@@ -1238,28 +1315,64 @@ impl Pin {
 
     // The shelf
 
+    /// What it is on the shelf right now. None if it never was there, or if someone took it off.
+    fn on_shelf(&self) -> Option<Shelved> {
+        match &self.origin {
+            Origin::Snap => None,
+            Origin::Kept(fed) => on_shelf(fed.id?, What::Picture, &fed.path.to_string_lossy()),
+            Origin::Shelf(Pages { on, .. }) => on_shelf(on.id, on.what, &on.value),
+        }
+    }
+
+    fn keep(&self) -> Option<Feed> {
+        let Origin::Shelf(pages) = &self.origin else { return self.keep_picture().map(Feed::Pin) };
+        self.keep_pages(pages)
+    }
+
+    /// All of its pages, and what was done to them. None if its first page isn't here yet.
+    fn keep_pages(&self, pages: &Pages) -> Option<Feed> {
+        if self.waits() {
+            return None;
+        }
+        let (at, name, renamed) = (self.at.get(), self.name(), self.name() != pages.name);
+        let mut mark = pages.book.borrow().bookmark(&self.sheet.borrow(), self.size.get().0);
+        mark.at = (at.x, at.y);
+        // The row of a text gets the new name itself.
+        if renamed && pages.on.what != What::Text {
+            mark.name = name.to_string();
+        }
+        let on = Shelved { pin: mark.to_string(), ..pages.on.clone() };
+        Some(Feed::Back { on, name: name.into(), renamed })
+    }
+
     /// Saves its picture as it looks, and what is needed to pin it again. The part that was cropped away is
     /// only in a second file. That one is never copied or pulled off the shelf.
-    fn keep(&self) -> Option<Fed> {
-        let (mut name, sheet) = (self.name().to_string(), self.sheet.borrow());
-        // Something else from the shelf stays there, and this becomes a pin next to it.
-        let old = match &self.origin {
-            Origin::Kept(fed) => Some(fed),
+    fn keep_picture(&self) -> Option<Fed> {
+        let (mut name, sheet, row) = (self.name().to_string(), self.sheet.borrow(), self.on_shelf());
+        let (at, wide, id) = (self.at.get(), self.size.get().0, row.as_ref().map(|on| on.id));
+        let before = match &self.origin {
+            Origin::Kept(fed) => Some((name_of(&fed.name), fed.details.parse::<Details>().ok())),
             _ => None,
         };
-        if let Some(book) = self.pages().map(|pages| pages.book.borrow()).filter(|book| book.count() > 1) {
-            name = format!("{name}, page {}", book.wanted() + 1);
+        let (old_name, details) = before.unwrap_or_default();
+        let snap = details.as_ref().is_some_and(|details| details.snap);
+        let mut words = self.words.clone();
+        let mut path = None;
+        if let Some(on) = row {
+            // Its text or its name may have changed on the shelf meanwhile. A name from the screen is newer.
+            words = on.words;
+            if name == old_name.as_str() {
+                name = on.name;
+                // If nothing about the picture is new, its files stay.
+                path = Some(PathBuf::from(on.value)).filter(|path| !self.changed.get() && path.exists());
+            }
         }
-        let (id, at, wide) = (old.and_then(|fed| fed.id), self.at.get(), self.size.get().0);
-        let done = |path: PathBuf, whole: String| {
-            let details = sheet.details((at.x, at.y), wide, whole).to_string();
-            Some(Fed { id, name: name.clone(), words: self.words.clone(), path, details })
+        let done = |name: String, path: PathBuf, whole: String| {
+            let details = sheet.details(snap, (at.x, at.y), wide, whole).to_string();
+            Some(Fed { id, name, words, path, details })
         };
-        // Nothing about the pictures is new, so the files stay.
-        let old = old.filter(|old| old.name == name && !self.changed.get());
-        let whole = old.and_then(|old| Some(old.details.parse::<Details>().ok()?.whole));
-        if let (Some(old), Some(whole)) = (old.filter(|old| old.path.exists()), whole) {
-            return done(old.path.clone(), whole);
+        if let (Some(path), Some(details)) = (path, details) {
+            return done(name, path, details.whole);
         }
         let file = files::from_text(&name).unwrap_or("Screenshot".into());
         let path = save_pixels(&file, &sheet.looks())?;
@@ -1268,7 +1381,7 @@ impl Pin {
             let file = save_pixels(&format!("{file}, whole"), sheet.shot())?;
             whole = file.file_name()?.to_string_lossy().into_owned();
         }
-        done(path, whole)
+        done(name, path, whole)
     }
 
     // The mouse
@@ -1314,6 +1427,7 @@ impl Pin {
             size: self.size.get(),
             crop: self.crop.get(),
             small: self.mode.get() == PinMode::Small,
+            back: matches!(grab, Grab::Move) && self.on_shelf().is_some(),
             moving: matches!(grab, Grab::Pen | Grab::Box(_)),
         }));
     }
@@ -1357,7 +1471,7 @@ impl Pin {
             }
             Grab::Move => {
                 // Over the cat, and when it was small, it's a card in the hand.
-                let fed = carry(now);
+                let fed = carry(now, hold.back);
                 self.set_mode(if fed || hold.small { PinMode::Held } else { PinMode::Open });
                 self.at.set(match hold.small {
                     true => hold.at,
@@ -1647,11 +1761,12 @@ enum Act {
     Rename,
     Small,
     Keep,
+    Back,
     Unpin,
 }
 
 impl Act {
-    const ALL: [Act; 9] = [
+    const ALL: [Act; 10] = [
         Act::Open,
         Act::CopyPicture,
         Act::CopyText,
@@ -1660,6 +1775,7 @@ impl Act {
         Act::Rename,
         Act::Small,
         Act::Keep,
+        Act::Back,
         Act::Unpin,
     ];
 
@@ -1673,6 +1789,7 @@ impl Act {
             Act::Rename => "Rename",
             Act::Small => "Make it small",
             Act::Keep => "Keep on the shelf",
+            Act::Back => "Back to the shelf",
             Act::Unpin => "Unpin",
         }
     }

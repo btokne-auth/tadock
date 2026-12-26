@@ -9,6 +9,7 @@ use std::rc::Rc;
 use tadock_core::colour::{Rgb, Shade};
 use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw};
 use tadock_core::resize::resize;
+use tadock_core::store::Shelved;
 
 pub type Pixels = SharedPixelBuffer<Rgb8Pixel>;
 
@@ -31,30 +32,31 @@ pub struct Fed {
     pub details: String,
 }
 
-/// Something from the shelf that goes on the screen. `row` is where it is on the shelf.
+/// Something from the shelf that goes on the screen. `name` is what it's called there.
 #[derive(Debug)]
 pub enum ToPin {
-    /// A pin that was kept.
+    /// A pin or a snap that was kept. Its picture is TaDock's own.
     Kept(Fed),
-    /// A picture or a PDF. TaDock never changes the file. `words` is the text that was found in a picture.
-    File {
-        row: i64,
-        name: String,
-        words: String,
-        path: PathBuf,
-    },
-    Text {
-        row: i64,
-        name: String,
-        text: String,
-    },
+    /// A picture or a PDF. TaDock never changes the file.
+    File { on: Shelved, name: String },
+    /// `text` is what is in it, also if it's a file.
+    Text { on: Shelved, name: String, text: String },
 }
 
-impl ToPin {
-    pub fn row(&self) -> Option<i64> {
+/// What goes on the shelf when a pin leaves the screen.
+#[derive(Debug)]
+pub enum Feed {
+    /// A snap, as a picture.
+    Pin(Fed),
+    /// A file or a text goes back to its row, and stays what it is. It also remembers how it looked on the screen.
+    /// `name` is what it was called there, and only a text gets that as its new name.
+    Back { on: Shelved, name: String, renamed: bool },
+}
+
+impl Feed {
+    pub fn name(&self) -> &str {
         match self {
-            ToPin::Kept(fed) => fed.id,
-            ToPin::File { row, .. } | ToPin::Text { row, .. } => Some(*row),
+            Feed::Pin(Fed { name, .. }) | Feed::Back { name, .. } => name,
         }
     }
 }
@@ -159,9 +161,10 @@ impl Sheet {
         self.is_cropped() || !self.strokes.is_empty()
     }
 
-    /// What is needed to pin it again: where it is, how wide, and the file with the whole snap.
-    pub fn details(&self, at: (i32, i32), wide: i32, whole: String) -> Details {
-        Details { size: self.whole(), crop: self.crop, strokes: self.strokes.clone(), at, wide, whole }
+    /// What is needed to pin it again: where it is, how wide, and the file with the whole snap. `snap`: on the
+    /// shelf it's a picture, and not a pin.
+    pub fn details(&self, snap: bool, at: (i32, i32), wide: i32, whole: String) -> Details {
+        Details { snap, size: self.whole(), crop: self.crop, strokes: self.strokes.clone(), at, wide, whole }
     }
 
     // Drawing

@@ -1,6 +1,6 @@
 //! The camera: the real TaDock in front of a simple desktop, with a mouse and a keyboard.
 
-use crate::pinned::{Fed, Pixels, Sheet, inks, offer};
+use crate::pinned::{Fed, Feed, Pixels, Sheet, inks, offer};
 use crate::pretend::{Pretend, newest_view, pass};
 use crate::shelf::Load;
 use crate::turned::turned;
@@ -231,7 +231,7 @@ impl Film {
             let at = pin.at.get();
             pin.at.set((at.0 + by_x, at.1 + by_y));
             let on_panel = || (x - (self.w - self.ui.get_goal_w()) / 2.0, y - self.ui.get_goal_top());
-            pin.ui.set_mode(if self.desk.carry(on_panel) { PinMode::Held } else { PinMode::Open });
+            pin.ui.set_mode(if self.desk.carry(false, on_panel) { PinMode::Held } else { PinMode::Open });
             return true;
         }
         let ((left, top), page) = (pin.place(self), pin.page.borrow());
@@ -482,7 +482,7 @@ impl Film {
         assert!(self.desk.carried(true));
         let (name, details) = (pin.ui.get_name().into(), "pin 1 1 0 0 1 1 0 0 1\nwhole ".into());
         let fed = Fed { id: None, name, words: String::new(), path: "Pin.png".into(), details };
-        assert_eq!(self.desk.feed(Some(&fed)), Some(true));
+        assert_eq!(self.desk.feed(Some(&Feed::Pin(fed))), Some(true));
     }
 
     /// The colours for the first pen, right below the pin.

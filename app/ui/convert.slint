@@ -143,7 +143,7 @@ export component DropCard inherits Rectangle {
             alignment: center;
             spacing: 9px;
             VerticalLayout { alignment: center; Icon { size: 21px; commands: Drawings.shelf; tint: ink; } }
-            Text { text: "Keep on the shelf"; color: ink; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+            Text { text: Dropped.back ? "Back to the shelf" : "Keep on the shelf"; color: ink; font-size: 15px; font-weight: 500; vertical-alignment: center; }
         }
     }
     if !Dropped.pin: Rectangle { for zone[i] in [

@@ -1,9 +1,9 @@
 //! What a pin shows that isn't a snap: a picture, a PDF or a text from the shelf, one page at a time. Every page
-//! keeps its own crop and its own lines. The file itself never changes.
+//! keeps its own crop and its own lines, also while it's back on the shelf. The file itself never changes.
 
 use crate::pinned::{Pixels, Sheet};
-use std::collections::HashMap;
-use tadock_core::pinned::Marks;
+use std::collections::BTreeMap;
+use tadock_core::pinned::{Bookmark, Leaf};
 
 /// How much of the screen the first page takes at most. The rest is for the work next to it.
 const PICTURE: f32 = 0.5;
@@ -24,19 +24,14 @@ pub struct Shown {
     pub most: bool,
 }
 
-/// What was done to a page that isn't on the screen right now. A part of a page also keeps how wide it was.
-struct Leaf {
-    marks: Marks,
-    wide: Option<i32>,
-}
-
 pub struct Book {
     /// The page that shows, and the one that should.
     at: usize,
     wanted: usize,
     count: usize,
-    leaves: HashMap<usize, Leaf>,
-    /// How wide a page is if nothing is cut off.
+    /// What was done to the pages that aren't on the screen right now.
+    leaves: BTreeMap<usize, Leaf>,
+    /// How wide a page is if nothing is cut off. 0 until that's known.
     wide: i32,
     /// How many times larger than usual the one that shows was made, and if that's the most there is.
     zoom: f32,
@@ -50,10 +45,16 @@ pub fn first_width(page: &Shown, is_picture: bool, room: (f32, f32), zoom: f32) 
     own.min(room.0 * part).min(room.1 * part * w / h).max(1.0)
 }
 
+/// None if nothing was done to it.
+fn leaf(now: &Sheet, wide: i32) -> Option<Leaf> {
+    now.is_changed().then(|| Leaf { marks: now.marks(), wide: now.is_cropped().then_some(wide) })
+}
+
 impl Book {
-    /// Nothing is there yet. The first page was asked for.
-    pub fn new() -> Book {
-        Book { at: 0, wanted: 0, count: 0, leaves: HashMap::new(), wide: 0, zoom: 1.0, most: false }
+    /// Nothing is there yet. `before` is how it looked the last time.
+    pub fn new(before: Option<&Bookmark>) -> Book {
+        let Bookmark { page, wide, leaves, .. } = before.cloned().unwrap_or_default();
+        Book { at: page, wanted: page, count: 0, leaves, wide, zoom: 1.0, most: false }
     }
 
     /// There's no page yet.
@@ -119,6 +120,11 @@ impl Book {
         })
     }
 
+    /// It was never on the screen, so nobody knows how wide it should be.
+    pub fn is_new(&self) -> bool {
+        self.wide == 0
+    }
+
     /// The first page is this wide, and so are the others until someone changes that.
     pub fn begin(&mut self, wide: i32) {
         self.wide = wide;
@@ -126,12 +132,20 @@ impl Book {
 
     /// Remembers what was done to the page that goes away.
     fn put_away(&mut self, now: &Sheet, wide: i32) {
-        let cropped = now.is_cropped();
-        if !cropped {
+        if !now.is_cropped() {
             self.wide = wide;
         }
-        if now.is_changed() {
-            self.leaves.insert(self.at, Leaf { marks: now.marks(), wide: cropped.then_some(wide) });
+        if let Some(leaf) = leaf(now, wide) {
+            self.leaves.insert(self.at, leaf);
         }
+    }
+
+    /// For the shelf: all pages, with `now` for the one that shows. Where it is on the screen, and its name there,
+    /// is up to the pin.
+    pub fn bookmark(&self, now: &Sheet, wide: i32) -> Bookmark {
+        let mut leaves = self.leaves.clone();
+        leaves.extend(leaf(now, wide).map(|leaf| (self.at, leaf)));
+        let wide = if now.is_cropped() { self.wide } else { wide };
+        Bookmark { page: self.at, wide, leaves, ..Bookmark::default() }
     }
 }

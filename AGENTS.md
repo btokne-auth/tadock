@@ -75,7 +75,7 @@ cargo run --release --example dragging
 - `app/src/full_screen.rs`: knows when an app really uses the whole screen, so TaDock hides only then.
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/pin.rs`: the window of a pin: moving, resizing, cropping, drawing, naming, making it small, turning its pages, its list, and the colours of its pens.
-- `app/src/pinned.rs`: what is in that window: the picture, the part that shows, what was drawn, and picking a colour. `app/src/book.rs`: the pages of something from the shelf, each with its own crop and lines. `app/src/note.rs`: a text as pages of paper. No Windows code in these three. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
+- `app/src/pinned.rs`: what is in that window: the picture, the part that shows, what was drawn, and picking a colour. `app/src/book.rs`: the pages of something from the shelf, each with its own crop and lines, and what the shelf remembers of them. `app/src/note.rs`: a text as pages of paper. No Windows code in these three. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
 - `app/src/show.rs`: opens a picture or a PDF for a pin in a second copy of TaDock, which hands over one page at a time and closes a little later.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows.
@@ -94,7 +94,7 @@ cargo run --release --example dragging
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
 - `core/src/sound.rs`: TaDock's own sounds, how loud a sound is, and the part of the user's own that plays. The chime and the bell are made by code. The meow is in `core/sounds/`, with where it's from.
 - `core/src/keys.rs`: which keys can be a shortcut, and what they're called.
-- `core/src/pinned.rs`: the numbers behind a pin: the box, the lines that are drawn, a free place at the side of the screen, and what the shelf keeps of it.
+- `core/src/pinned.rs`: the numbers behind a pin: the box, the lines that are drawn, a free place at the side of the screen, and what the shelf keeps of it: `Details` for a snap, `Bookmark` for a file or a text.
 - `core/src/colour.rs`: a colour as a hue, how strong and how light it is.
 - `core/src/letters.rs`: how wide the letters of Geist are, to cut a long name in the middle and to break a text into lines.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
@@ -129,7 +129,8 @@ cargo run --release --example dragging
 - **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
 - **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
 - **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Not heard yet: pulling a file off the shelf into another app, and hiding from screen sharing
-- **Built, waits for Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`
+- **In Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. Works on her laptop so far: pinning a PDF, turning its pages, and drawing on them
+- **Built, waits for Pau's test:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`)
 - **Next:** Pau tests it, then releases `v0.1.3`. Then Android
 
 ## Project rules
@@ -143,6 +144,7 @@ cargo run --release --example dragging
 - Never save a reminder from a screenshot without the user confirming it.
 - Never overwrite the original file when converting.
 - Clearing the shelf never deletes or moves the user's original files.
+- What comes from the shelf goes back to its own row and stays what it was. Never make a new row out of it (asked by Pau, Dec 26).
 - Snippets are not for passwords. Say so in the app.
 - The cat is neutral: "the cat", "it", or the name the user gave it. Never she or he, also not in comments (asked by Pau, Dec 25).
 - Reminders about pending work cover this project only.

@@ -651,6 +651,42 @@ fn the_shelf() {
     assert!(before.is_none() && !store.on_shelf(new).unwrap().unwrap().kept);
     store.unshelve(new, None).unwrap();
 
+    // A file that was on the screen goes back to its row, on top. It's still that file, with the name it has now.
+    let on = store.on_shelf(report).unwrap().unwrap();
+    let old_name =
+        Shelved { name: "Report.docx".into(), kept: false, pin: "pages 3 0 0 500".into(), ..on.clone() };
+    let (back, before) = store.shelve_again(&old_name, None, at("2026-12-24 11:00")).unwrap();
+    assert_eq!((&before, shelf(&store, "")[0].as_str()), (&Some(on.clone()), "Final.docx"));
+    let now_there = store.on_shelf(back).unwrap().unwrap();
+    let pin = "pages 3 0 0 500".to_string();
+    assert_eq!(
+        now_there,
+        Shelved { id: back, pin: pin.clone(), since: at("2026-12-24 11:00"), ..on.clone() }
+    );
+    // It has another number there, and is found by what it is.
+    assert_eq!(
+        store.find_shelved(report, What::File, r"c:\WORK\final.docx").unwrap(),
+        Some(now_there.clone())
+    );
+    assert_eq!(store.find_shelved(back, What::File, "something else").unwrap(), Some(now_there));
+    assert_eq!(store.find_shelved(report, What::File, r"C:\Work\Other.docx").unwrap(), None);
+    let (again, before) = store.shelve_again(&old_name, Some("New"), now()).unwrap();
+    assert_eq!((before.unwrap().id, store.on_shelf(again).unwrap().unwrap().name.as_str()), (back, "New"));
+    store.unshelve(again, Some(&on)).unwrap();
+    assert_eq!((store.on_shelf(report).unwrap(), store.count_shelf("").unwrap()), (Some(on), 5));
+    // Someone took it off meanwhile, so it's put there again, and isn't kept.
+    let gone = Shelved {
+        id: 9999,
+        value: r"C:\Work\Plan.pdf".into(),
+        name: "Plan.pdf".into(),
+        kept: true,
+        ..old_name
+    };
+    let (new, before) = store.shelve_again(&gone, None, now()).unwrap();
+    let there = store.on_shelf(new).unwrap().unwrap();
+    assert_eq!((before, there.kept, there.name.as_str(), there.pin), (None, false, "Plan.pdf", pin));
+    store.unshelve(new, None).unwrap();
+
     // Off the shelf, with a moment to undo it.
     store.take_off(link, true).unwrap();
     assert!(store.on_shelf(link).unwrap().unwrap().gone);

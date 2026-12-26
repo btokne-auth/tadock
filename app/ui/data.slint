@@ -354,7 +354,8 @@ export global Dropped {
     in property <int> zone: -1; // 0: Convert or Snippet, 1: Remind me, 2: Keep
     in property <bool> can-convert;
     in property <bool> text; // it's text, so the first place is for a snippet
-    in property <bool> pin; // it's a pinned snap, which can only go on the shelf
+    in property <bool> pin; // it's a pin, which can only go on the shelf
+    in property <bool> back; // and that's where it came from
 }
 
 // "How to use": which topic is open, and which page of it. -1 is the list of topics.

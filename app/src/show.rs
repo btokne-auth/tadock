@@ -44,7 +44,6 @@ pub struct Answer {
 /// The pages of one file.
 pub struct Shower {
     pub number: u32,
-    file: PathBuf,
     /// The last question.
     asked: Cell<u32>,
     helper: Rc<RefCell<Option<Helper>>>,
@@ -73,20 +72,20 @@ impl Helper {
 thread_local!(static LAST: Cell<u32> = const { Cell::new(0) });
 
 impl Shower {
-    pub fn new(file: PathBuf) -> Shower {
+    pub fn new() -> Shower {
         let number = LAST.get() + 1;
         LAST.set(number);
-        Shower { number, file, asked: Cell::default(), helper: Rc::default(), rest: Timer::default() }
+        Shower { number, asked: Cell::default(), helper: Rc::default(), rest: Timer::default() }
     }
 
     /// Asks for a page, as large as possible inside of this. The answer comes as `SHOWN`, with the number that
-    /// this returns.
-    pub fn ask(&self, page: usize, (w, h): (f32, f32)) -> u32 {
+    /// this returns. `file` says where the file is now, if it has to be opened again.
+    pub fn ask(&self, page: usize, (w, h): (f32, f32), file: impl FnOnce() -> PathBuf) -> u32 {
         let number = self.asked.get() + 1;
         self.asked.set(number);
         let line = format!("{number} {page} {} {}\n", w.round(), h.round());
         let tell = || self.helper.borrow_mut().as_mut().is_some_and(|helper| helper.ask(number, &line));
-        if !tell() && !(self.start().is_ok() && tell()) {
+        if !tell() && !(self.start(&file()).is_ok() && tell()) {
             send(our_window() as usize, SHOWN, self.number, Answer { number, page: Err(Why::Other) });
         }
         let helper = self.helper.clone();
@@ -94,8 +93,8 @@ impl Shower {
         number
     }
 
-    fn start(&self) -> std::io::Result<()> {
-        let mut helper = second_copy(SHOW)?.arg(&self.file).stdin(Stdio::piped()).spawn()?;
+    fn start(&self, file: &Path) -> std::io::Result<()> {
+        let mut helper = second_copy(SHOW)?.arg(file).stdin(Stdio::piped()).spawn()?;
         let asked = Arc::<AtomicU32>::default();
         *self.helper.borrow_mut() = helper.stdin.take().map(|way_in| Helper { way_in, asked: asked.clone() });
         let (window, to) = (our_window() as usize, self.number);

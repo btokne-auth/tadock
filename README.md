@@ -89,7 +89,7 @@ Point at a pin for its four buttons:
 | Crop | Shows the whole snap, with a box. Pull its sides to choose what stays. The rest isn't lost, so you can change it later |
 | Pencil | Draws in red, black or white, or marks words in yellow. Click the pen you're using for any other colour |
 | Arrow | Makes the pin small, at the side of your screen |
-| x | Takes it off. **Undo** brings it back |
+| x | Takes it off. **Undo** brings it back. What came from your [shelf](#shelf) goes back there |
 
 | Crop it | Draw on it, in any colour |
 |---|---|
@@ -117,7 +117,11 @@ You can pin more than snaps. Put a picture, a PDF or a text on your
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/page-dark.png"><img src="docs/pictures/page-light.png" width="400" alt="The second page of a PDF about an office move, pinned. Two arrows and 2 of 5 are on the page"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/note-dark.png"><img src="docs/pictures/note-light.png" width="400" alt="A pinned text on cream paper: what to bring to a site visit"></picture> |
 
 * The arrows on the page turn it, and so does the mouse wheel.
-* Drawing, cropping and a new name only change the pin, never your file.
+* Press the x or drag it onto the cat, and it's back on your shelf. A PDF is
+  still one PDF there. Pin it again, and it opens where you stopped, with your
+  drawings on their pages. The same happens when you restart your laptop.
+* Your drawings stay in TaDock. The file itself never changes, so they aren't in
+  the file when you send it to someone.
 * For a Word or Excel file, [convert it](#convert) to PDF first.
 * There can be ten pins at a time, the small ones too.
 
