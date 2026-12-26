@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
-Last updated: Dec 25, 2026
-Status: almost done. Look F is locked. All 9 features (D4 to D9) work on Pau's laptop. Left: a last test, and the first release, `v0.1.0` (D10).
+Last updated: Dec 26, 2026
+Status: `v0.1.0` is out since Dec 25, with all 9 features (D4 to D9). Now: what Pau asked for after that, see "After v0.1.0". Only the pinned snaps are left.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -9,7 +9,7 @@ TaDock = Taurus + dock, and it sounds like "ta-da!".
 ## What it is
 A very light Windows desktop widget for daily use. It turns a screenshot into a reminder, converts files, and keeps quick actions within reach. Mobile (Android) comes later.
 
-For Pau's own use first, in a private repo.
+For Pau's own use first. The repo is public since Dec 25.
 
 ## One-day build
 Pau has one day and is aiming for all 9 features. Build in this order, so whatever is finished always works. Each step must work before the next one starts.
@@ -158,7 +158,7 @@ The app's logic goes in its own Rust core, separate from the UI, so the UI can b
 - **See-through window:** the space around the cat must be see-through and let clicks reach the app behind it. D2 uses our own window for this. The see-through part works on Pau's laptop. Clicks beside the cat are still to confirm there.
 - **Where things are saved:** `%LOCALAPPDATA%\TaDock` on the laptop, with one backup a day beside it.
 - **Windows warnings:** the app isn't signed, so Windows may warn the first time it opens, and a laptop with Smart App Control on may block it. It opens on Pau's laptop.
-- **Drag and drop:** works on Pau's laptop, from a folder and from Opera (Dec 25). GitHub also drags a file onto the cat with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Dragging files out is moved to later.
+- **Drag and drop:** works on Pau's laptop, from a folder and from Opera (Dec 25). GitHub also drags a file onto the cat with a real mouse on a real Windows after every build, and says how it went. Google Drive keeps its files inside the page, so those can't be dragged to any app. Windows 11 has a bar of its own for dragged files at the top of the screen (Settings, System, Nearby sharing, Drag Tray), which could sit in the way. Pulling things off the shelf into other apps is built since Dec 26, and still to confirm on Pau's laptop.
 - **Office conversions:** they depend on the Word or Excel version on the laptop. Both work on Pau's laptop (Dec 25). Hard cases, like a password or a question from Word, were only tested with a pretend Word and Excel.
 - **Notch:** it stays on screen, so it must stay light and keep out of the way of full-screen apps.
 
@@ -220,7 +220,7 @@ Stages 2 to 5 each end with a version Pau can install and use.
 ## The notch (chosen)
 A small notch at the top edge of the screen instead of a normal window. It grows and shrinks like a phone's dynamic island, with TaDock's own look.
 
-Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen)
+Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, and for pinned snaps G. Pinned snaps, try it and G. Pinned snaps)
 
 - Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The cat always goes back to that by itself, however soon the next reminder is (changed after Pau's test, Dec 24). The pill with the next reminder shows while the mouse is on the cat. Ten minutes before something is due it also comes out for 8 seconds, without a sound
 - Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
@@ -284,7 +284,7 @@ As built in D6:
 - **Unpin** takes it off, with Undo for 5 seconds. There's no Undo while TaDock is busy with something else or hidden.
 - It stays on top until Unpin, also over full screen videos and games, and while TaDock is hidden for an hour. (Proposed)
 - Pins aren't saved. They're gone when TaDock quits or the laptop restarts. The shelf (D9) is for keeping a picture. (Proposed)
-- "Hide when I share my screen" has to cover pins too, once it's built.
+- "Hide from screen sharing" covers pins too (built Dec 26).
 
 ## How many snippets and shelf items (as designed in look F)
 - **No limit on either.** Both lists show about five rows, then scroll, and both can be searched.
