@@ -32,6 +32,8 @@ pub struct History {
     copied: Cell<Option<i32>>,
     /// Removed, but they can still come back. Each time has its own number.
     leaving: RefCell<Vec<(u32, i64)>>,
+    /// All of it was just cleared, and can still come back. The number says which time that was.
+    cleared: Cell<Option<u32>>,
     count: Cell<u32>,
 }
 
@@ -59,6 +61,7 @@ impl History {
             part: Part::of(ROWS),
             copied: Cell::new(None),
             leaving: RefCell::default(),
+            cleared: Cell::new(None),
             count: Cell::new(0),
         });
         on!(history, ui.global::<Screen>(),
@@ -68,9 +71,9 @@ impl History {
             on_scroll => |history, above| history.scroll(above as usize);
             on_point => |history, row| history.point(row);
             on_copy => |history| history.copy();
+            on_clear => |history| history.clear();
             on_remove => |history, id| history.remove(id as i64);
             on_undo_remove => |history, id| history.undo_remove(id as i64);
-            on_back => |history| history.ui().invoke_open_list();
         );
         ui.global::<Screen>().set_rows(ModelRc::from(history.rows.clone()));
         history
@@ -124,19 +127,26 @@ impl History {
         screen.set_all(all as i32);
         screen.set_found(found as i32);
         screen.set_above(above as i32);
-        screen.set_hint(match self.store.count_finished("", now).unwrap_or(0) {
-            0 => "Nothing here yet".into(),
-            done => format!("Find in {done} done").into(),
-        });
+        let done = self.store.count_finished("", now).unwrap_or(0);
+        let cleared = self.cleared.get().is_some();
+        screen.set_cleared(cleared);
+        screen.set_can_clear(done > 0 && find.is_empty());
+        // Everything stays as it was until the time for Undo is over.
+        if !cleared {
+            screen.set_hint(match done {
+                0 => "Nothing here yet".into(),
+                done => format!("Find in {done} done").into(),
+            });
+            screen.set_button(match find {
+                "" if self.done_this_week(now.day()) > 0 => "Copy week".into(),
+                "" => "Copy all".into(),
+                _ => "Copy these".into(),
+            });
+        }
         screen.set_none(if all == 0 {
             "Tick something off and it shows up here".into()
         } else {
             format!("Nothing done called “{find}”").into()
-        });
-        screen.set_button(match find {
-            "" if self.done_this_week(now.day()) > 0 => "Copy week".into(),
-            "" => "Copy all".into(),
-            _ => "Copy these".into(),
         });
         screen.set_can_copy(self.store.count_finished(find, now).unwrap_or(0) > 0);
         screen.set_copied(self.copied.get() == Some(BUTTON));
@@ -233,12 +243,43 @@ impl History {
 
     // Removing
 
+    fn next_number(&self) -> u32 {
+        self.count.set(self.count.get() + 1);
+        self.count.get()
+    }
+
+    /// All of it, or bring it back.
+    fn clear(&self) {
+        if self.cleared.take().is_some() {
+            self.saved(self.store.undo_clear());
+        } else if self.store.count_finished("", self.computer.now()).unwrap_or(0) > 0
+            && self.saved(self.store.clear_history()).is_some()
+        {
+            // What was removed before this is gone for good.
+            self.leaving.take();
+            let number = self.next_number();
+            self.cleared.set(Some(number));
+            self.later(UNDO, move |history| {
+                if history.cleared.get() == Some(number) {
+                    history.cleared_for_good();
+                    history.refresh();
+                }
+            });
+        }
+        self.refresh();
+    }
+
+    fn cleared_for_good(&self) {
+        if self.cleared.take().is_some() {
+            self.saved(self.store.clear_for_good());
+        }
+    }
+
     fn remove(&self, id: i64) {
         if self.saved(self.store.remove_finished(id, true)).is_none() {
             return;
         }
-        let number = self.count.get() + 1;
-        self.count.set(number);
+        let number = self.next_number();
         self.leaving.borrow_mut().push((number, id));
         self.refresh();
         self.later(UNDO, move |history| {
@@ -265,7 +306,7 @@ impl History {
             return false;
         }
         if Screen::get(&ui).get_find().is_empty() {
-            ui.invoke_open_list()
+            Screen::get(&ui).invoke_back()
         } else {
             self.begin()
         }
@@ -277,6 +318,7 @@ impl History {
         for (_, id) in self.leaving.take() {
             self.saved(self.store.forget_finished(id));
         }
+        self.cleared_for_good();
         self.copied.set(None);
     }
 }

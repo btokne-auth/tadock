@@ -72,6 +72,7 @@ export component Button {
     in property <string> icon; // sits after the text
     in property <length> radius: 10px;
     in property <length> pad: 14px;
+    in property <length> size: 14px;
     out property <bool> has-hover: area.has-hover;
     callback clicked();
     callback pulled <=> area.pulled;
@@ -91,7 +92,7 @@ export component Button {
         width: icon == "" ? parent.width : self.preferred-width;
         text: root.text;
         color: off ? Look.muted : link || good ? Look.accent-text : main ? Look.on-accent : Look.text;
-        font-size: 14px;
+        font-size: size;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -466,7 +467,9 @@ export component Finder inherits Rectangle {
     in property <string> none; // what it says when nothing was found
     in-out property <string> text <=> input.text;
     out property <bool> on-text: input.has-hover;
-    out property <length> full-h: 62px + 40px * rows + 9px + 67px;
+    in property <length> foot: 9px; // the room between the rows and the tools
+    out property <length> list-h: 40px * rows;
+    out property <length> full-h: 62px + list-h + foot + 67px;
     out property <length> row-w: 412px - (found > most ? 6px : 0px); // room for the bar
     callback back();
     callback search();
@@ -552,24 +555,17 @@ export component FileName inherits Rectangle {
     in property <color> ink: crossed ? Look.muted : Look.text;
     in property <bool> crossed;
     in property <bool> whole: true; // false: it isn't a file, so its end isn't special
-    out property <length> needs: start.preferred-width + end.preferred-width;
-    out property <length> used: min(self.width, needs);
-    start := Text {
-        x: 0px; width: min(self.preferred-width, root.width - end.preferred-width); height: parent.height;
-        text: whole ? Names.start(root.text) : root.text;
+    out property <length> needs: all.preferred-width;
+    out property <length> used: min(self.width, shown.preferred-width);
+    all := Text { visible: false; text: root.text; font-size: size; font-weight: weight; }
+    shown := Text {
+        x: 0px; width: parent.width; height: parent.height;
+        text: whole && needs > self.width ? Names.fit(root.text, self.width / 1px, size / 1px, weight) : root.text;
         color: root.ink;
         font-size: size;
         font-weight: weight;
         vertical-alignment: center;
-        overflow: elide;
-    }
-    end := Text {
-        x: start.width; height: parent.height;
-        text: whole ? Names.end(root.text) : "";
-        color: root.ink;
-        font-size: size;
-        font-weight: weight;
-        vertical-alignment: center;
+        overflow: whole ? clip : elide;
     }
     if crossed: Rectangle { x: 0px; y: parent.height / 2 + 1px; width: used; height: 1px; background: Look.muted; }
 }

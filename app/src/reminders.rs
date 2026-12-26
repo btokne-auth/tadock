@@ -275,8 +275,6 @@ pub struct Desk {
     changed: Cell<bool>,
     /// Which sample is in the empty field.
     sample: Cell<usize>,
-    /// The history was just cleared, and can still come back. The number says which time that was.
-    cleared: Cell<Option<u32>>,
     /// The user's own sound, with the part that is picked on the screen.
     own: RefCell<Option<Own>>,
     /// The part that is being kept right now.
@@ -351,7 +349,6 @@ impl Desk {
             snapped: RefCell::default(),
             changed: Cell::new(true),
             sample: Cell::new(0),
-            cleared: Cell::new(None),
             own: RefCell::default(),
             cutting: Cell::new(None),
         });
@@ -434,6 +431,10 @@ impl Desk {
             on_use => |desk, id| desk.use_finished(id);
             on_enter => |desk| if let Some(id) = desk.history.picked() { desk.use_finished(id) };
             on_open => |desk, id| desk.do_again(id as i64);
+            on_back => |desk| {
+                desk.refresh(); // how many are done
+                desk.ui().invoke_open_list();
+            };
         );
         // From the shelf to the snippets, or to a file of its own.
         on!(self, ui.global::<Screen>(),
@@ -477,7 +478,6 @@ impl Desk {
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
             on_set_hides => |desk, on| desk.set_hides(on);
-            on_clear_finished => |desk| desk.clear_finished();
             on_learn => |desk, which| desk.learn(which);
             on_shortcut_off => |desk, which| desk.new_shortcut(which, None);
         );
@@ -845,29 +845,6 @@ impl Desk {
         }
     }
 
-    /// Clears everything that was finished, and brings it back when it's pressed again right after.
-    fn clear_finished(&self) {
-        if self.cleared.take().is_some() {
-            self.saved(self.store.undo_clear());
-        } else if self.saved(self.store.clear_history()).is_some() {
-            let number = self.next_number();
-            self.cleared.set(Some(number));
-            self.later(UNDO, move |desk| {
-                if desk.cleared.get() == Some(number) {
-                    desk.cleared_for_good();
-                    desk.refresh();
-                }
-            });
-        }
-        self.refresh();
-    }
-
-    fn cleared_for_good(&self) {
-        if self.cleared.take().is_some() {
-            self.saved(self.store.clear_for_good());
-        }
-    }
-
     /// Where the cat sits along the top of the screen, counted from the middle.
     pub fn place(&self) -> i32 {
         self.setting("place", "0").parse().unwrap_or(0)
@@ -1017,8 +994,6 @@ impl Desk {
             0 => "What you finished".into(),
             week => format!("{week} done this week").into(),
         });
-        Settings::get(&ui).set_finished(all as i32);
-        Settings::get(&ui).set_cleared(self.cleared.get().is_some());
 
         let leaving = self.leaving.borrow();
         let here = waiting.iter().filter(|r| !leaving.iter().any(|l| l.reminder().id == r.id));
@@ -1548,7 +1523,6 @@ impl Desk {
         self.shelf.folded();
         self.history.folded();
         self.converter.closed();
-        self.cleared_for_good();
         self.leaving.take();
         self.next_sample();
         self.refresh();

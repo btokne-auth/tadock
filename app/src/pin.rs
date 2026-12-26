@@ -900,7 +900,7 @@ impl Pin {
         if let (Some(old), Some(whole)) = (old.filter(|old| old.path.exists()), whole) {
             return done(old.path.clone(), whole);
         }
-        let file = files::tidy(&name).unwrap_or("Screenshot".into());
+        let file = files::from_text(&name).unwrap_or("Screenshot".into());
         let path = save_pixels(&file, &sheet.looks())?;
         let mut whole = String::new();
         if sheet.is_changed() {

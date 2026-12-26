@@ -69,6 +69,8 @@ export global History {
     in property <string> button; // "Copy week", "Copy all" or "Copy these"
     in property <bool> can-copy;
     in property <bool> copied;
+    in property <bool> can-clear; // not while searching, when only a few of them show
+    in property <bool> cleared; // all of them. They're crossed out for as long as Undo can bring them back
     in-out property <string> find;
     callback begin();
     callback search();
@@ -77,6 +79,7 @@ export global History {
     callback scroll(int); // to this many rows above
     callback point(int); // the mouse is on this row, counted from the top one that shows. -1: on none
     callback copy(); // the button beside the field
+    callback clear(); // or bring them back
     callback use(int); // the button on a row
     callback open(int); // to look at it, and do it again
     callback remove(int);
@@ -339,10 +342,9 @@ export global Convert {
     callback close();
 }
 
-// The two pieces of a file name. The second one, with the ending, shows even if there's not much room.
+// Shortens a file name for this much room. It loses its middle, so its ending always shows.
 export global Names {
-    pure callback start(string) -> string;
-    pure callback end(string) -> string;
+    pure callback fit(string, float, float, int) -> string; // the room, the size of the letters, and their weight
 }
 
 // A file, a link or text is being dragged over the cat.
@@ -401,8 +403,6 @@ export global Settings {
     in property <bool> paw; // a small pin is a paw, and not a cat
     in property <bool> hides; // nobody sees TaDock when the screen is shared
     in property <string> hides-note; // why that doesn't work
-    in property <int> finished; // how many finished reminders are saved
-    in property <bool> cleared; // they were just cleared, but they can still come back
     in property <string> shortcut: "Ctrl + Alt + Q"; // empty when it's off
     in property <string> snap-shortcut: "Ctrl + Alt + W";
     in property <[string]> shortcut-keys: ["Ctrl", "Alt", "Q"];
@@ -428,7 +428,6 @@ export global Settings {
     callback set-shelf(int);
     callback set-case-copies(bool);
     callback set-hides(bool);
-    callback clear-finished(); // or bring them back
     callback learn(int); // 0 stops it
     callback shortcut-off(int);
 }

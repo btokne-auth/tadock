@@ -7,7 +7,7 @@ mod colours;
 mod doc;
 mod docx_in;
 mod docx_out;
-mod font;
+pub(crate) mod font;
 mod gif;
 mod md_in;
 mod pack;

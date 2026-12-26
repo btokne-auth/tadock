@@ -12,7 +12,7 @@ component DayRow inherits Rectangle {
     Text { x: 12px; y: 13px; height: 22px; text: item.name; color: Look.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
     Text {
         x: parent.width - self.width - 14px; y: 13px; height: 22px;
-        visible: !hot;
+        visible: !hot && !History.cleared;
         text: item.line;
         color: item.copied ? Look.accent-text : Look.muted;
         font-size: 13px;
@@ -26,7 +26,8 @@ component DayRow inherits Rectangle {
 component PastRow inherits Rectangle {
     in property <Past> item;
     property <bool> hot: item.picked && !item.gone;
-    property <length> free: self.width - 44px - (hot ? 136px : item.gone ? 134px : line.width + 28px) - (item.noted ? 20px : 0px); // for the name
+    property <bool> undo: item.gone && !History.cleared; // this one alone was removed
+    property <length> free: self.width - 44px - (hot ? 136px : undo ? 134px : line.width + 28px) - (item.noted ? 20px : 0px); // for the name
     height: 40px;
     Rectangle {
         border-radius: 10px;
@@ -38,12 +39,12 @@ component PastRow inherits Rectangle {
     if !item.gone: TouchArea { x: 0px; width: 40px; clicked => { History.use(item.id); } }
     name := RowText { x: 44px; width: min(self.preferred-width, free); text: item.name; crossed: item.gone; font-size: 15px; }
     if item.noted: Icon { x: 50px + name.width; y: 13px; size: 14px; tint: Look.muted; commands: Drawings.note; }
-    line := Text { x: parent.width - self.width - (item.gone ? 70px : 14px); visible: !hot; text: item.line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+    line := Text { x: parent.width - self.width - (undo ? 70px : 14px); visible: !hot && !History.cleared; text: item.line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     if hot: Rectangle {
         remove := Small { x: parent.width - self.width - 4px; text: "Remove"; clicked => { History.remove(item.id); } }
         Small { x: remove.x - self.width; text: item.button; clicked => { History.use(item.id); } }
     }
-    if item.gone: Button {
+    if undo: Button {
         x: parent.width - 62px; y: 4px; width: 58px; height: 32px;
         radius: 8px;
         pad: 10px;
@@ -59,6 +60,7 @@ export component HistoryScreen inherits Rectangle {
     public function start() { finder.start(); }
     finder := Finder {
         most: 6; // a day, and five things under it
+        foot: History.all > 0 ? 43px : 9px;
         goes-back: true;
         hint: History.hint;
         label: "Find something you finished";
@@ -81,6 +83,20 @@ export component HistoryScreen inherits Rectangle {
             x: 0px; y: 40px * i; width: finder.row-w; height: 40px;
             if item.id < 0: DayRow { item: item; }
             if item.id >= 0: PastRow { item: item; }
+        }
+    }
+    // In the same place as "3 done today" on the list before.
+    if History.can-clear || History.cleared: Rectangle {
+        x: 6px; y: 62px + finder.list-h + 5px; width: parent.width - 12px; height: 32px;
+        Text { x: 12px; text: History.cleared ? "Cleared" : "Kept until you clear them"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+        Button {
+            x: parent.width - self.width - 10px; y: 2px; width: self.min-width; height: 28px;
+            radius: 8px;
+            pad: History.cleared ? 10px : 12px;
+            size: 13px;
+            link: History.cleared;
+            text: History.cleared ? "Undo" : "Clear all";
+            clicked => { History.clear(); }
         }
     }
 }

@@ -265,7 +265,7 @@ impl Shelf {
 
     /// The last snap. Its picture gets saved in TaDock's own folder, and the text in it stays with it.
     pub fn put_snap(&self, name: &str, text: &str) -> Option<Put> {
-        let name = files::tidy(name).unwrap_or("Screenshot".into());
+        let name = files::from_text(name).unwrap_or("Screenshot".into());
         let path = self.computer.save_snap(&name)?;
         let (what, now) = (What::Picture, self.computer.now());
         let put = self.saved(self.store.shelve(what, &shown(what, &path), &place(&path), now))?;
@@ -657,7 +657,8 @@ impl Shelf {
     /// Makes a TXT file of it, and says where that is.
     pub fn save_text(&self, folder: &Path) -> Option<PathBuf> {
         let (name, text) = self.opened_text();
-        let name = files::tidy(&name).or_else(|| files::tidy(&in_short(&text))).unwrap_or("Text".into());
+        let name = files::from_text(&name).or_else(|| files::from_text(&in_short(&text)));
+        let name = name.unwrap_or("Text".into());
         self.computer.save_text(&name, &text, folder)
     }
 

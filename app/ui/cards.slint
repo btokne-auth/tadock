@@ -192,26 +192,25 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <[int]> rows: [4, 3, 2, 3, 2]; // how many every group has
+    property <[int]> rows: [3, 3, 2, 5]; // how many every group has. The six cats are as tall as two
     property <length> space: room - 136px;
     property <length> pulled; // how far down it was scrolled
     property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
     property <int> end: root.end-from(above); // the first one that doesn't fit anymore
     // How far down it goes: until the last group shows.
-    property <int> last: root.between(0, 5) <= space ? 0 : root.between(1, 5) <= space ? 1 : root.between(2, 5) <= space ? 2 : root.between(3, 5) <= space ? 3 : 4;
+    property <int> last: root.between(0, 4) <= space ? 0 : root.between(1, 4) <= space ? 1 : root.between(2, 4) <= space ? 2 : 3;
     // The same size wherever it is scrolled to.
-    property <length> groups-h: max(root.fits(0), root.fits(1), root.fits(2), root.fits(3), root.fits(4));
+    property <length> groups-h: max(root.fits(0), root.fits(1), root.fits(2), root.fits(3));
     out property <length> full-h: 136px + groups-h;
     pure function tall(group: int) -> length { return 30px + rows[group] * 36px; }
     // From the top of one group to the top of another one.
     pure function between(from: int, to: int) -> length {
         return (from <= 0 && to > 0 ? root.tall(0) : 0px) + (from <= 1 && to > 1 ? root.tall(1) : 0px)
-            + (from <= 2 && to > 2 ? root.tall(2) : 0px) + (from <= 3 && to > 3 ? root.tall(3) : 0px)
-            + (from <= 4 && to > 4 ? root.tall(4) : 0px);
+            + (from <= 2 && to > 2 ? root.tall(2) : 0px) + (from <= 3 && to > 3 ? root.tall(3) : 0px);
     }
     pure function end-from(from: int) -> int {
-        return root.between(from, 5) <= space ? 5 : root.between(from, 4) <= space && from < 4 ? 4
-            : root.between(from, 3) <= space && from < 3 ? 3 : root.between(from, 2) <= space && from < 2 ? 2 : from + 1;
+        return root.between(from, 4) <= space ? 4 : root.between(from, 3) <= space && from < 3 ? 3
+            : root.between(from, 2) <= space && from < 2 ? 2 : from + 1;
     }
     pure function fits(from: int) -> length { return from > last ? 0px : root.between(from, root.end-from(from)); }
     callback back();
@@ -241,7 +240,7 @@ export component SettingsScreen inherits Rectangle {
         }
         Group {
             y: 0px; visible: above == 0;
-            rows: 4;
+            rows: 3;
             name: "Your cat";
             Text { x: parent.width - self.width - 14px; y: 0px; height: 22px; text: cats.kind; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
             cats := Cats { y: 24px; height: 72px; pick(cat) => { Settings.set-cat(cat); root.wag(); } }
@@ -260,17 +259,6 @@ export component SettingsScreen inherits Rectangle {
                         edited(text) => { Settings.name-cat(text); }
                         accepted => { if (Settings.cat-name != "") { root.wag(); } }
                     }
-                }
-            }
-            Setting {
-                y: 132px; name: "Small pins";
-                Choices {
-                    x: parent.width - self.width - 6px; y: 4px; height: 28px;
-                    names: ["Cat", "Paw"];
-                    each: 52px;
-                    size: 13px;
-                    picked: Settings.paw ? 1 : 0;
-                    pick(i) => { Settings.set-paw(i == 1); }
                 }
             }
         }
@@ -301,29 +289,35 @@ export component SettingsScreen inherits Rectangle {
         }
         Group {
             y: root.between(above, 2); visible: above <= 2 && end > 2;
-            name: "Reminders";
+            name: "Shortcuts";
+            Shortcut { y: 24px; first: true; which: 1; name: "Open TaDock"; keys: Settings.shortcut; note: Settings.shortcut-note; }
+            Shortcut { y: 60px; which: 2; name: "Snap"; keys: Settings.snap-shortcut; note: Settings.snap-note; }
+        }
+        // One row for every tool, in the order of the buttons along the bottom. A tool that needs more gets a page
+        // of its own, like the first one, so this never gets longer than the screen.
+        Group {
+            y: root.between(above, 3); visible: end > 3;
+            rows: 5;
+            name: "Tools";
             Page { y: 24px; first: true; name: "Notifications"; picked: Settings.sound-line; open => { root.notices(); } }
             Setting {
-                y: 60px; name: "Finished reminders";
-                Text { x: clear.x - self.width - 4px; visible: Settings.cleared; text: "Cleared"; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-                clear := Button {
-                    x: parent.width - self.width - 6px; y: 4px; width: self.min-width; height: 28px;
-                    radius: 8px;
-                    pad: 12px;
-                    off: !Settings.cleared && Settings.finished == 0;
-                    link: Settings.cleared;
-                    text: Settings.cleared ? "Undo" : "Clear";
-                    clicked => { Settings.clear-finished(); }
+                y: 60px; name: "Small pins";
+                Choices {
+                    x: parent.width - self.width - 6px; y: 4px; height: 28px;
+                    names: ["Cat", "Paw"];
+                    each: 52px;
+                    size: 13px;
+                    picked: Settings.paw ? 1 : 0;
+                    pick(i) => { Settings.set-paw(i == 1); }
                 }
             }
-        }
-        Group {
-            y: root.between(above, 3); visible: above <= 3 && end > 3;
-            rows: 3;
-            name: "Files and text";
-            Page { y: 24px; first: true; name: "Save new files in"; picked: Saving.picked; open => { Saving.open(); } }
+            Page { y: 96px; name: "Save new files in"; picked: Saving.picked; open => { Saving.open(); } }
             Setting {
-                y: 60px; name: "Shelf clears after";
+                y: 132px; name: "Picking a case also copies it";
+                Switch { x: parent.width - 46px; y: 7px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
+            }
+            Setting {
+                y: 168px; name: "Shelf clears after";
                 Choices {
                     x: parent.width - self.width - 6px; y: 4px; height: 28px;
                     names: ["1 day", "7 days", "Never"];
@@ -333,19 +327,9 @@ export component SettingsScreen inherits Rectangle {
                     pick(i) => { Settings.set-shelf(i); }
                 }
             }
-            Setting {
-                y: 96px; name: "Picking a case also copies it";
-                Switch { x: parent.width - 46px; y: 7px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
-            }
-        }
-        Group {
-            y: root.between(above, 4); visible: end > 4;
-            name: "Shortcuts";
-            Shortcut { y: 24px; first: true; which: 1; name: "Open TaDock"; keys: Settings.shortcut; note: Settings.shortcut-note; }
-            Shortcut { y: 60px; which: 2; name: "Snap"; keys: Settings.snap-shortcut; note: Settings.snap-note; }
         }
     }
-    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: end - above; above: root.above; }
+    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 4; shown: end - above; above: root.above; }
     Text { x: 26px; y: full-h - 38px; height: 28px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
     MadeWithSlint { x: parent.width - self.width - 14px; y: full-h - 38px; }
 }

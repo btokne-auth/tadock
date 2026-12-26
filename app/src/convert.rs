@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 use tadock_core::convert::{Kind, Trouble, Way};
-use tadock_core::files;
+use tadock_core::{files, letters};
 
 /// "Making Report.pdf" shows at least this long, so it doesn't only flash.
 const LEAST: Duration = Duration::from_millis(700);
@@ -249,12 +249,12 @@ pub fn parts(path: &Path) -> (String, String) {
     }
 }
 
-/// The name of a file in two pieces. The first one can lose its end when there's no room, so what is in the
-/// second one always shows: "Screenshot 2026-12-25 002" and "105.txt".
-fn cut(name: &str) -> (&str, &str) {
+/// A long name of a file, for this much room. Its middle is left out, so its ending and the three letters before
+/// that always show: "Screenshot 2026…105.txt".
+fn fit(name: &str, room: f32, size: f32, weight: i32) -> String {
     let ending = name.rfind('.').filter(|at| *at > 0 && name.len() - at < 8).unwrap_or(name.len());
     let last = name[..ending].char_indices().rev().nth(2).map_or(0, |(at, _)| at);
-    if name.chars().count() < 14 { (name, "") } else { name.split_at(last) }
+    letters::fit(name, last, (room - 2.0) / size, weight)
 }
 
 /// One file of a kind that TaDock knows, or a few pictures.
@@ -304,8 +304,7 @@ impl Converter {
             on_use_instead => |me| me.use_instead();
             on_close => |me| me.close();
         );
-        ui.global::<Names>().on_start(|name| cut(&name).0.into());
-        ui.global::<Names>().on_end(|name| cut(&name).1.into());
+        ui.global::<Names>().on_fit(|name, room, size, weight| fit(&name, room, size, weight).into());
         converter
     }
 

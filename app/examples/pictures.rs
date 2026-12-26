@@ -141,6 +141,9 @@ fn main() {
     snap("finished, removed");
     ui.global::<History>().invoke_scroll(9);
     snap("finished, scrolled");
+    ui.global::<History>().invoke_clear();
+    snap("finished, cleared");
+    ui.global::<History>().invoke_clear();
     write("yesterday");
     snap("finished, a search");
     write(" zzz");
@@ -252,9 +255,6 @@ fn main() {
     ui.set_menu(false);
     ui.set_mode(Mode::Settings);
     snap("settings");
-    ui.global::<Settings>().invoke_clear_finished();
-    snap("settings, cleared");
-    ui.global::<Settings>().invoke_clear_finished();
     // The cats: the picked one, another one under the mouse, and a name.
     ui.global::<Settings>().invoke_set_cat(Cat::Calico);
     call("Mochi");

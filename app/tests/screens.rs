@@ -44,10 +44,15 @@ use tadock_core::sound::{BARS, Own, Part};
 use tadock_core::store::Store;
 use tadock_core::{Keys, Moment, Sound};
 
-/// How tall the groups in the settings are: the cats, one with three rows, and one with two.
-const CATS: f32 = 174.0;
-const THREE: f32 = 138.0;
-const TWO: f32 = 102.0;
+/// How tall the first groups in the settings are: the cats, General, and Shortcuts.
+const CATS: f32 = 138.0;
+const GENERAL: f32 = 138.0;
+const KEYS: f32 = 102.0;
+
+/// The middle of a row under Tools, if nothing is scrolled away.
+fn tools_row(row: u32) -> f32 {
+    96.0 + CATS + GENERAL + KEYS + 42.0 + 36.0 * row as f32
+}
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static VIEWS: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) });
@@ -1406,22 +1411,86 @@ fn what_was_finished() {
     l.ui.invoke_fold();
     l.wait(400);
     assert!(!l.pill().contains("What you finished"), "{}", l.pill());
+}
 
-    // Settings can clear all of it, with Undo.
-    let s = l.ui.global::<Settings>();
-    l.ui.set_mode(Mode::Settings);
+#[test]
+fn clearing_what_was_finished() {
+    let l = Laptop::new();
+    let (r, h) = (l.ui.global::<Reminders>(), l.ui.global::<History>());
+    let row = |i: u32| 82.0 + 40.0 * i as f32;
+    // The button is right above the tools.
+    let clear = || {
+        l.click(384.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 67.0 - 22.0);
+        l.away();
+    };
+    l.ui.invoke_open();
     l.wait(400);
-    let clear = || l.click(380.0, 96.0 + CATS + THREE + 78.0);
-    assert_eq!(s.get_finished(), 4);
+    for line in ["send the invoice 3pm", "team update 4pm", "call the supplier 5pm"] {
+        l.add(line);
+        r.invoke_tick(r.get_items().row_data(0).unwrap().id);
+        l.wait(6000);
+    }
+    let open = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.click(360.0, 62.0 + 28.0);
+        assert_eq!(l.ui.get_mode(), Mode::History);
+        l.away();
+    };
+    open();
+    assert!(h.get_can_clear() && !h.get_cleared());
+    let tall = l.ui.get_canvas_h();
+    // Not while searching, when only a few of them show. The place for it stays, so nothing jumps.
+    l.write("team");
+    assert!(!h.get_can_clear() && l.ui.get_canvas_h() == tall);
     clear();
-    assert!(s.get_cleared() && s.get_finished() == 0);
+    assert!(!h.get_cleared() && h.get_can_copy());
+    l.ui.invoke_escaped();
+    l.wait(50);
+    let before = l.finished();
+    assert_eq!(before.len(), 4);
     clear();
-    assert!(!s.get_cleared() && s.get_finished() == 4);
+    // They stay until the time for Undo is over, and a click on one does nothing.
+    assert!(h.get_cleared() && !h.get_can_copy());
+    assert_eq!((l.ui.get_canvas_h(), h.get_hint().as_str()), (tall, "Find in 3 done"));
+    assert!(l.finished()[1..].iter().all(|row| row.contains("| Removed |")), "{:?}", l.finished());
+    l.click(100.0, row(1));
+    l.click(30.0, row(1));
+    assert_eq!(l.ui.get_mode(), Mode::History);
     clear();
+    assert_eq!((h.get_cleared(), l.finished()), (false, before));
+    // One that was removed right before stays away, also after Undo.
+    l.point(100.0, row(1));
+    l.click(390.0, row(1));
+    clear();
+    clear();
+    assert_eq!((h.get_cleared(), h.get_hint().as_str()), (false, "Find in 2 done"));
+    // Going back in between doesn't change anything. The list knows it right away.
+    clear();
+    l.click(30.0, 32.0);
+    assert_eq!((l.ui.get_mode(), r.get_finished().as_str()), (Mode::Open, ""));
     l.wait(5100);
-    assert!(!s.get_cleared() && s.get_finished() == 0);
+    h.invoke_begin();
+    l.ui.invoke_open_history();
+    l.wait(400);
+    assert_eq!((h.get_all(), h.get_hint().as_str()), (0, "Nothing here yet"));
+    assert!(!h.get_can_clear() && !h.get_cleared() && l.ui.get_canvas_h() < tall);
     clear(); // there's nothing left, so this does nothing
-    assert!(!s.get_cleared());
+    assert!(!h.get_cleared());
+    // Closed in between: they're gone.
+    l.ui.invoke_open_list();
+    l.wait(400);
+    l.add("pay the bill 6pm");
+    r.invoke_tick(r.get_items().row_data(0).unwrap().id);
+    l.wait(6000);
+    open();
+    clear();
+    assert!(h.get_cleared());
+    l.ui.invoke_fold();
+    l.wait(400);
+    l.ui.invoke_open();
+    l.wait(400);
+    assert_eq!(r.get_finished(), "");
 }
 
 /// Whatever people type, it says what's wrong, and nothing gets lost or saved by accident.
@@ -1637,7 +1706,7 @@ fn settings_on_a_small_screen() {
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
     // On a small one they scroll, one whole group at a time.
     let sizes =
-        [(900.0, 790.0), (768.0, 688.0), (720.0, 616.0), (614.0, 550.0), (540.0, 478.0), (400.0, 310.0)];
+        [(900.0, 724.0), (816.0, 724.0), (768.0, 586.0), (614.0, 514.0), (540.0, 448.0), (400.0, 346.0)];
     for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
         l.wait(400);
@@ -1662,16 +1731,15 @@ fn settings_on_a_small_screen() {
         l.view.dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: by });
         l.wait(100);
     };
-    // The cats are first, and they need a little more room than the others.
+    // The cats are first.
     assert_eq!(first_switch(96.0 + CATS + 42.0), (true, false));
     scroll(-120.0);
     assert_eq!(first_switch(96.0 + 42.0), (true, false));
-    scroll(-120.0);
-    assert_eq!(first_switch(96.0 + 42.0), (false, true));
     // There's nothing below the last one.
-    scroll(-120.0);
-    scroll(-120.0);
-    assert_eq!(first_switch(96.0 + 42.0), (false, true));
+    for _ in 0..4 {
+        scroll(-120.0);
+    }
+    assert_eq!(first_switch(96.0 + KEYS + 42.0), (false, true));
     for _ in 0..3 {
         scroll(120.0);
     }
@@ -2140,7 +2208,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, 96.0 + CATS + THREE + TWO + 24.0 + 90.0);
+    l.click(390.0, tools_row(3));
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -3144,7 +3212,7 @@ fn choosing_a_sound() {
     assert_eq!((s.get_sound(), s.get_volume(), s.get_sound_line().as_str()), (1, 100, "Windows sound"));
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(200.0, 96.0 + CATS + THREE + 42.0);
+    l.click(200.0, tools_row(0));
     assert_eq!(l.ui.get_mode(), Mode::Notices);
     // A click plays it, so nobody has to wait for a reminder to know how it sounds.
     let pick = |i: i32| l.click(12.0 + 8.0 + 32.0 + 64.0 * i as f32, 52.0 + 42.0);
@@ -3460,7 +3528,7 @@ fn where_new_files_go() {
     // The same page from the settings, and back there.
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    let from_settings = || l.click(200.0, 96.0 + CATS + THREE + TWO + 42.0);
+    let from_settings = || l.click(200.0, tools_row(2));
     from_settings();
     assert_eq!(l.ui.get_mode(), Mode::Saving);
     l.desk_escape();
@@ -3768,7 +3836,7 @@ fn own_shortcuts() {
     let press = |keys: &str| l.desk.heard_keys(Keys::read(keys));
     l.ui.set_screen_h(900.0);
     l.wait(400);
-    let shortcuts = 96.0 + CATS + 2.0 * THREE + TWO + 24.0;
+    let shortcuts = 96.0 + CATS + GENERAL + 24.0;
     let (open, snap) = (shortcuts + 18.0, shortcuts + 54.0);
     assert_eq!(
         (s.get_shortcut().as_str(), s.get_snap_shortcut().as_str()),

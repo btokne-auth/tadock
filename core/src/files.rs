@@ -56,9 +56,31 @@ pub fn why_not(name: &str) -> &'static str {
     if name.trim().is_empty() { "It needs a name" } else { "Windows can’t use that name" }
 }
 
+fn is_refused(c: char) -> bool {
+    c.is_control() || r#"<>:"/\|?*"#.contains(c)
+}
+
+/// A file name out of some text. What Windows doesn't take becomes a space here, so words never stick together:
+/// "https://github.com/ana" gives "github.com ana", and "Lunch 12:30" gives "Lunch 12.30".
+pub fn from_text(text: &str) -> Option<String> {
+    let mut name = String::new();
+    for word in text.split_whitespace() {
+        let link = word.split_once("://").map(|(_, rest)| rest.strip_prefix("www.").unwrap_or(rest));
+        let letters: Vec<char> = link.unwrap_or(word).chars().collect();
+        let digit = |i: usize| letters.get(i).is_some_and(char::is_ascii_digit);
+        name.extend(letters.iter().enumerate().map(|(i, c)| match c {
+            ':' if i > 0 && digit(i - 1) && digit(i + 1) => '.',
+            c if is_refused(*c) => ' ',
+            c => *c,
+        }));
+        name.push(' ');
+    }
+    tidy(&name.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// Makes a typed name into one that Windows takes. None if nothing is left of it.
 pub fn tidy(name: &str) -> Option<String> {
-    let kept: String = name.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).collect();
+    let kept: String = name.chars().filter(|c| !is_refused(*c)).collect();
     // Windows leaves out dots and spaces at the end, so two names would become the same.
     let kept = kept.trim().trim_end_matches(['.', ' ']);
     let first = kept.split('.').next().unwrap_or("").trim_end().to_uppercase();
@@ -155,6 +177,22 @@ mod tests {
         assert_eq!(tidy("console").as_deref(), Some("console"));
         for bad in ["", "  ", "???", "...", "con", "NUL.txt", "Com3"] {
             assert_eq!(tidy(bad), None, "{bad}");
+            assert_eq!(from_text(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn names_out_of_text() {
+        for (text, name) in [
+            ("https://github.com/btokne-auth", "github.com btokne-auth"),
+            ("https://www.example.com/a/b/?q=1&page=2#top", "example.com a b q=1&page=2#top"),
+            ("Slides: http://example.com/deck.", "Slides example.com deck"),
+            ("Lunch 12:30 PM w/ Ana", "Lunch 12.30 PM w Ana"),
+            ("AC/DC or \"both\"?", "AC DC or both"),
+            ("Good day!  See   you", "Good day! See you"),
+            ("a:b 1:", "a b 1"),
+        ] {
+            assert_eq!(from_text(text).as_deref(), Some(name), "{text}");
         }
     }
 }
