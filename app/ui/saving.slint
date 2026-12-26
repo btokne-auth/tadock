@@ -1,7 +1,16 @@
 // Where new files go: next to the first file, in Downloads, or in a folder that the user picked.
 import { Look } from "look.slint";
-import { Button, Drawings, Icon, IconButton, Line } from "parts.slint";
+import { Button, Drawings, Icon, IconButton, Line, Spot } from "parts.slint";
 import { Saving } from "data.slint";
+
+// Says where the new file goes, and opens the page to change that.
+export component SaveIn inherits Spot {
+    in property <string> place;
+    height: 32px;
+    Text { x: 8px; text: "Save in"; color: Look.muted; font-size: 14px; vertical-alignment: center; }
+    Text { x: 76px; width: parent.width - 106px; text: place; color: Look.text; font-size: 14px; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+    Icon { x: parent.width - 26px; y: 7px; size: 18px; commands: Drawings.right; tint: Look.muted; }
+}
 
 export component SavingScreen inherits Rectangle {
     property <int> count: Saving.folders.length;
@@ -9,6 +18,12 @@ export component SavingScreen inherits Rectangle {
     callback back();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Save new files in"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    Text {
+        x: parent.width - self.width - (Saving.removed ? undo.width + 10px : 16px); y: 10px; height: 36px;
+        text: Saving.removed ? "Off the list" : "Keeps your last 3 folders";
+        color: Look.muted; font-size: 13px; vertical-alignment: center;
+    }
+    undo := Button { x: parent.width - self.width - 8px; y: 12px; width: 58px; height: 32px; visible: Saving.removed; link: true; pad: 8px; text: "Undo"; clicked => { Saving.undo(); } }
     Rectangle {
         x: 12px; y: 54px; width: 400px; height: 48px * count;
         border-radius: 14px;
@@ -21,11 +36,21 @@ export component SavingScreen inherits Rectangle {
             height: 48px;
             background: area.has-hover ? Look.hover : transparent;
             if i > 0: Line { x: 14px; y: 0px; width: parent.width - 22px; }
-            Icon { x: 14px; y: 14px; size: 20px; tint: Look.muted; commands: i == 0 ? Drawings.file : i == 1 ? Drawings.down-here : Drawings.folder; }
-            Text { x: 44px; y: 6px; height: 20px; width: parent.width - 84px; text: folder.name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
-            Text { x: 44px; y: 25px; height: 17px; width: parent.width - 84px; text: folder.line; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
-            if folder.picked: Icon { x: parent.width - 32px; y: 15px; size: 18px; stroke-width: 1.7px; commands: Drawings.check; tint: Look.accent-text; }
-            area := TouchArea { clicked => { Saving.pick(i); } }
+            Icon { x: 14px; y: 14px; size: 20px; tint: Look.muted; commands: folder.kind == 0 ? Drawings.file : folder.kind == 1 ? Drawings.down-here : Drawings.folder; }
+            Text { x: 44px; y: 6px; height: 20px; width: parent.width - 84px - (off.visible ? 34px : 0px); text: folder.name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+            Text { x: 44px; y: 25px; height: 17px; width: parent.width - 84px - (off.visible ? 34px : 0px); text: off.has-hover ? "Take it off this list. The folder itself stays." : folder.line; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+            if folder.picked: Icon { x: parent.width - (off.visible ? 66px : 32px); y: 15px; size: 18px; stroke-width: 1.7px; commands: Drawings.check; tint: Look.accent-text; }
+            area := TouchArea {
+                clicked => { Saving.pick(i); }
+                off := IconButton {
+                    x: parent.width - 39px; y: 8px; width: 32px; height: 32px;
+                    visible: area.has-hover && folder.kind == 2;
+                    icon: Drawings.clear;
+                    size: 18px;
+                    tint: Look.muted;
+                    clicked => { Saving.remove(i); }
+                }
+            }
         }
     }
     Button { x: 12px; y: full-h - 48px; width: 400px; text: "Choose another folder"; clicked => { Saving.choose(); } }

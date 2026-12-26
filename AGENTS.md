@@ -130,7 +130,8 @@ cargo run --release --example dragging
 - **Built, waits for Pau's test:** picking the folder for converted files and saved texts, on the Convert screen and in the settings (`d15.patch`)
 - **Built, waits for Pau's test:** pulling things off the shelf into other apps, and hiding from screen sharing (`d16.patch`)
 - **Built, waits for Pau's test:** everything for pins: crop, draw, a name, small as a cat or a paw, the list for a right-click, and onto the cat to keep it on the shelf. Also picking the part of an own sound that plays, a real meow, and the guide and the README for all of it (`d17.patch`, version 0.1.2)
-- **Next:** the release `v0.1.2`. After that Android, see `docs/scope.md`
+- **Built, waits for Pau's test:** "Save in" for a text from the shelf, and taking a folder off that list (`d18.patch`)
+- **Next:** the release `v0.1.2`, when Pau has confirmed everything in it. After that Android, see `docs/scope.md`
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.

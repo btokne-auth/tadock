@@ -441,6 +441,11 @@ impl Desk {
                 let (name, text) = desk.shelf.opened_text();
                 desk.drawer.add_text(&name, &text);
             };
+            on_save_in => |desk| {
+                if let Some(id) = desk.shelf.leave_text() {
+                    desk.saving.open_for(id);
+                }
+            };
             on_save_text => |desk| {
                 let folder = desk.saving.folder_for_text().unwrap_or_default();
                 if let Some(path) = desk.shelf.save_text(&folder) {

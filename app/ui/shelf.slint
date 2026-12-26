@@ -1,7 +1,8 @@
 // The shelf: files, links, text and screenshots to copy again later.
 import { Look } from "look.slint";
 import { Box, Button, Drawings, FileName, Finder, Grip, Icon, IconButton, Line, Note, Small, Typing } from "parts.slint";
-import { Kept, Shelf, Shelved, Snippets } from "data.slint";
+import { SaveIn } from "saving.slint";
+import { Kept, Saving, Shelf, Shelved, Snippets } from "data.slint";
 
 component ShelfRow inherits Rectangle {
     in property <Shelved> item;
@@ -129,7 +130,9 @@ export component TextScreen inherits Rectangle {
     property <bool> blank: Snippets.blank(Shelf.text);
     // A text without a name of its own doesn't show its first words twice.
     property <length> top: Shelf.text-name == "" ? 0px : 42px;
-    out property <length> full-h: 72px + top + text.full-h;
+    // Where a TXT file of it would go. A real file already is somewhere.
+    property <length> below: of-file ? 0px : 34px;
+    out property <length> full-h: 72px + below + top + text.full-h;
     out property <bool> on-text: text.has-hover;
     // A file is only changed in its own app, so there's nothing to type here.
     public function start() { if (of-file) { text.to-top(); } else { text.start(false); } }
@@ -158,16 +161,21 @@ export component TextScreen inherits Rectangle {
             label: top > 0px ? Shelf.text-name : "Text";
             read-only: of-file;
             least: 3;
-            most: max(3, min(12, floor((room - 92px - top) / self.line)));
+            most: max(3, min(12, floor((room - 92px - below - top) / self.line)));
             text <=> Shelf.text;
         }
     }
     HorizontalLayout {
-        x: 12px; y: full-h - 48px; width: parent.width - 24px; height: 36px;
+        x: 12px; y: full-h - 48px - below; width: parent.width - 24px; height: 36px;
         spacing: 8px;
         Button { text: "Back"; pad: 11px; horizontal-stretch: 0; clicked => { Shelf.close-text(); } }
         if !of-file: Button { text: "Save as TXT"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.save-text(); } }
         Button { text: "Add to snippets"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.to-snippets(); } }
         Button { text: Shelf.text-copied ? "Copied" : "Copy text"; pad: 11px; main: !Shelf.text-copied; good: Shelf.text-copied; off: blank; horizontal-stretch: 1; clicked => { Shelf.copy-text(); } }
+    }
+    if !of-file: SaveIn {
+        x: 6px; y: full-h - 42px; width: parent.width - 12px;
+        place: Saving.for-text;
+        clicked => { Shelf.save-in(); }
     }
 }

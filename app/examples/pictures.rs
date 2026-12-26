@@ -536,6 +536,13 @@ fn main() {
     let position = at(&ui, 150.0, 48.0 + 54.0 + 48.0 * 2.0 + 20.0);
     view.dispatch_event(WindowEvent::PointerMoved { position });
     snap("save new files in, mouse on one, dark");
+    let position = at(&ui, 389.0, 48.0 + 54.0 + 48.0 * 3.0 + 24.0);
+    view.dispatch_event(WindowEvent::PointerMoved { position });
+    snap("save new files in, mouse on the x, dark");
+    saving.invoke_remove(3);
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("save new files in, one off the list, dark");
+    saving.invoke_undo();
     view.dispatch_event(WindowEvent::PointerExited);
     ui.global::<Look>().set_dark(false);
     saving.invoke_pick(0);

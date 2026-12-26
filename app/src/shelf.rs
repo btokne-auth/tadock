@@ -638,6 +638,12 @@ impl Shelf {
         }
     }
 
+    /// Another page opens in front of the text for a moment. What was changed in it is saved.
+    pub fn leave_text(&self) -> Option<i64> {
+        self.save_change();
+        self.open.take().map(|on| on.id)
+    }
+
     /// A name for a snippet or a file, and the text.
     pub fn opened_text(&self) -> (String, String) {
         self.save_change();

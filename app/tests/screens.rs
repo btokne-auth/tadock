@@ -1190,9 +1190,10 @@ fn a_snap_keeps_its_text() {
     assert_eq!(made.get_made_ending(), ".txt");
 }
 
-/// The middle of the buttons below a text from the shelf.
+/// The middle of the buttons below a text from the shelf. "Save in" is under them, but not for a real file.
 fn s_bottom(l: &Laptop) -> f32 {
-    l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0
+    let save_in = if l.ui.global::<Shelf>().get_text_of() == Kept::File { 0.0 } else { 34.0 };
+    l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0 - save_in
 }
 
 #[test]
@@ -3512,6 +3513,143 @@ fn where_new_files_go() {
     shelf.invoke_save_text();
     l.wait(400);
     assert_eq!((s.get_picked().as_str(), c.get_where().as_str()), ("Same folder", "In your Downloads"));
+}
+
+#[test]
+fn a_folder_for_a_text() {
+    let l = Laptop::new();
+    let (s, shelf) = (l.ui.global::<Saving>(), l.ui.global::<Shelf>());
+    let folders = || -> Vec<String> {
+        s.get_folders().iter().map(|f| format!("{}{}", if f.picked { "* " } else { "" }, f.name)).collect()
+    };
+    let save_in = || l.click(200.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 26.0);
+    let another = || l.click(200.0, l.ui.get_canvas_h() - 48.0 - 56.0 - 30.0);
+    let row = |i: u32| l.click(150.0, 54.0 + 24.0 + 48.0 * i as f32);
+    l.desk.dropped(&Load::Text("Good day!".into()), 320.0, 50.0);
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 272.0);
+    // Without a folder of the user's own, a text goes to Downloads. "Same folder" makes no sense for it.
+    assert_eq!((s.get_picked().as_str(), s.get_for_text().as_str()), ("Same folder", "Downloads"));
+    l.write(" See you");
+    save_in();
+    assert_eq!((l.ui.get_mode(), folders()), (Mode::Saving, vec!["* Downloads".to_string()]));
+    // Back to the text, with what was typed.
+    l.desk_escape();
+    assert_eq!((l.ui.get_mode(), shelf.get_text().as_str()), (Mode::Text, "Good day! See you"));
+    // A new folder, made in the window of Windows. The panel is closed while that is open.
+    l.write(" at 3");
+    save_in();
+    another();
+    assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("choose a folder", true));
+    l.desk.chosen(Wish::Folder, &[]); // changed their mind
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Saving);
+    another();
+    l.desk.chosen(Wish::Folder, &["/work/Letters".into()]);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), shelf.get_text().as_str()), (Mode::Text, "Good day! See you at 3"));
+    assert_eq!(s.get_for_text(), "Letters");
+    l.write("pm");
+    l.click(130.0, s_bottom(&l));
+    assert!(asked(&l).ends_with("Good day! See you at 3pm"), "{}", asked(&l));
+    let made = l.ui.global::<Convert>();
+    assert_eq!((l.ui.get_mode(), made.get_where().as_str()), (Mode::Made, "In Letters"));
+    made.invoke_close();
+    // One that is there already: one click, and back at the text.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.tool(4);
+    l.click_row(0, 272.0);
+    save_in();
+    assert_eq!(folders(), ["Downloads", "* Letters"]);
+    row(0);
+    assert_eq!((l.ui.get_mode(), s.get_for_text().as_str()), (Mode::Text, "Downloads"));
+    // It's one setting for everything.
+    assert_eq!(s.get_picked(), "Downloads");
+    // If the text left the shelf in the meantime, the shelf opens instead.
+    save_in();
+    shelf.invoke_remove(1);
+    l.wait(60_000);
+    s.invoke_back();
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Shelf);
+}
+
+#[test]
+fn a_folder_off_the_list() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Saving>();
+    let folders = || -> Vec<String> {
+        s.get_folders().iter().map(|f| format!("{}{}", if f.picked { "* " } else { "" }, f.name)).collect()
+    };
+    let y = |i: u32| 54.0 + 24.0 + 48.0 * i as f32;
+    let off = |i: u32| {
+        l.point(150.0, y(i));
+        l.click(389.0, y(i));
+    };
+    let undo = || l.click(385.0, 28.0);
+    let start = || {
+        l.ui.invoke_open();
+        l.wait(400);
+        l.ui.set_mode(Mode::Settings);
+        l.wait(400);
+        s.invoke_open();
+        l.wait(400);
+    };
+    for folder in ["/work/School", "/work/Photos", "/work/Reports"] {
+        start();
+        s.invoke_choose();
+        l.desk.chosen(Wish::Folder, &[folder.into()]);
+        l.wait(400);
+    }
+    start();
+    assert_eq!(folders(), ["Same folder", "Downloads", "* Reports", "Photos", "School"]);
+    // The first two always stay. A click there picks them, also where the x would be.
+    off(1);
+    assert_eq!((l.ui.get_mode(), s.get_picked().as_str()), (Mode::Settings, "Downloads"));
+    start();
+    l.click(150.0, y(2));
+    start();
+    // One that isn't used: only the list gets shorter.
+    let before = l.ui.get_canvas_h();
+    off(3);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), s.get_removed()), (Mode::Saving, true));
+    assert_eq!(folders(), ["Same folder", "Downloads", "* Reports", "School"]);
+    assert_eq!(l.ui.get_canvas_h(), before - 48.0);
+    undo();
+    l.wait(400);
+    assert_eq!(folders(), ["Same folder", "Downloads", "* Reports", "Photos", "School"]);
+    assert!(!s.get_removed());
+    // The one that new files go to: back to how it was at first. Undo brings that back, too.
+    off(2);
+    assert_eq!((folders()[0].as_str(), s.get_picked().as_str()), ("* Same folder", "Same folder"));
+    undo();
+    assert_eq!(s.get_picked(), "Reports");
+    // All of them, one after the other. Undo is for the last one, and only while the page is open.
+    off(4);
+    off(3);
+    off(2);
+    assert_eq!(folders(), ["* Same folder", "Downloads"]);
+    undo();
+    assert_eq!(folders(), ["Same folder", "Downloads", "* Reports"]);
+    off(2);
+    l.desk_escape();
+    assert_eq!(l.ui.get_mode(), Mode::Settings);
+    s.invoke_open();
+    l.wait(400);
+    assert_eq!((folders().len(), s.get_removed()), (2, false));
+    // A long path loses its middle. Its end says which folder it is.
+    s.invoke_choose();
+    l.desk.chosen(Wish::Folder, &["/home/ana/Documents/school/2026/second term/papers/drafts".into()]);
+    l.wait(400);
+    start();
+    let line = s.get_folders().row_data(2).unwrap().line;
+    assert_eq!(line, "/…/school/2026/second term/papers/drafts");
 }
 
 #[test]

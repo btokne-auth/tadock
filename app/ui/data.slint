@@ -281,6 +281,7 @@ export global Shelf {
     in property <bool> text-copied;
     callback copy-text();
     callback save-text(); // as a TXT file
+    callback save-in(); // pick the folder for it first
     callback to-snippets();
     callback open-file(); // the file or the picture, in its own app
     callback close-text();
@@ -363,14 +364,19 @@ export struct Folder {
     name: string, // "Downloads"
     line: string, // the whole path, or that it isn't there
     picked: bool,
+    kind: int, // 0: next to the original, 1: Downloads, 2: one that the user picked
 }
 
 // Where converted files and saved texts go.
 export global Saving {
     in property <[Folder]> folders;
     in property <string> picked: "Same folder"; // in short
-    callback open(); // from Convert or from the settings, and Back goes there again
+    in property <string> for-text: "Downloads"; // the same for a text, which has no original to be next to
+    in property <bool> removed; // one was just taken off the list, and Undo brings it back
+    callback open(); // from Convert, a text or the settings, and Back goes there again
     callback pick(int);
+    callback remove(int); // off the list. The folder itself stays where it is
+    callback undo();
     callback choose(); // the window of Windows to pick a folder
     callback back();
 }

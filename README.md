@@ -230,12 +230,12 @@ while you do that. A click on a [pin](#pins) puts it back on your screen.
 
 | Point at one for more | Open a text, or the text in a snap |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Open, Remove and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> |
 
 * The pencil gives a file a new name. That renames the real file.
 * **Open** shows the text of a note, a snap or a text file. You can change it,
-  copy it, or make it a snippet or a TXT file. A real text file only changes in
-  its own app.
+  copy it, or make it a snippet or a TXT file. **Save in** below the buttons is
+  the folder for that. A real text file only changes in its own app.
 * **Remove** only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
 

@@ -1,7 +1,8 @@
 // Convert: choosing a file and a type, the card for a file that is dropped on the cat, and the cards
 // while a new file is being made and after.
 import { Look } from "look.slint";
-import { Box, Button, Choices, Drawings, FileName, Icon, Spot, Typing } from "parts.slint";
+import { Box, Button, Choices, Drawings, FileName, Icon, Typing } from "parts.slint";
+import { SaveIn } from "saving.slint";
 import { Convert, Dropped, Saving } from "data.slint";
 
 component Part inherits Path {
@@ -121,12 +122,10 @@ export component ConvertScreen inherits Rectangle {
             picked: Convert.speed;
             pick(i) => { Convert.speed = i; }
         }
-        Spot {
-            x: 6px; y: Convert.moving ? 144px : 102px; width: parent.width - 12px; height: 32px;
+        SaveIn {
+            x: 6px; y: Convert.moving ? 144px : 102px; width: parent.width - 12px;
+            place: Saving.picked;
             clicked => { Saving.open(); }
-            Text { x: 8px; text: "Save in"; color: Look.muted; font-size: 14px; vertical-alignment: center; }
-            Text { x: 76px; width: parent.width - 106px; text: Saving.picked; color: Look.text; font-size: 14px; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
-            Icon { x: parent.width - 26px; y: 7px; size: 18px; commands: Drawings.right; tint: Look.muted; }
         }
     }
 }
