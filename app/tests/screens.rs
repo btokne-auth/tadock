@@ -33,6 +33,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
+use tadock_core::sound::{BARS, Own, Part};
 use tadock_core::store::Store;
 use tadock_core::{Keys, Moment, Sound};
 
@@ -100,10 +101,13 @@ impl reminders::Computer for Pretend {
         let what = match wish {
             Wish::Convert => "choose",
             Wish::Shelf => "choose for the shelf",
-            Wish::Sound => "choose a sound",
+            Wish::Sound | Wish::Part => "choose a sound",
             Wish::Folder => "choose a folder",
         };
         self.asked.borrow_mut().push(what.into());
+    }
+    fn cut_sound(&self, file: &Path, part: Part) {
+        self.asked.borrow_mut().push(format!("{} to {} of {}", part.from, part.to, file.display()));
     }
     fn has(&self, way: Way) -> bool {
         way != Way::Word || self.has_word.get()
@@ -2892,7 +2896,11 @@ fn choosing_a_sound() {
     assert_eq!((l.ui.get_mode(), s.get_sound()), (Mode::Notices, 0));
     assert_eq!(s.get_sound_note(), "Windows can’t play that one");
     l.click(370.0, 52.0 + 96.0 + 18.0);
-    l.desk.chosen(Wish::Sound, &["/home/ana/doorbell.mp3".into(), reminders::PLAYS.into()]);
+    l.desk.chosen(Wish::Sound, &["/home/ana/silence.wav".into(), reminders::PLAYS.into()]);
+    l.wait(400);
+    assert_eq!((s.get_sound(), s.get_sound_note().as_str()), (0, "There’s nothing to hear in it"));
+    l.click(370.0, 52.0 + 96.0 + 18.0);
+    l.desk.chosen(Wish::Sound, &["/home/ana/doorbell.mp3".into(), own(30_000, 1_000, 6_000).into()]);
     l.wait(400);
     assert_eq!((s.get_sound(), s.get_own_sound().as_str()), (5, "doorbell.mp3"));
     assert_eq!((s.get_sound_note().as_str(), l.played.get()), ("", Some((Sound::Mine, 100))));
@@ -2913,6 +2921,136 @@ fn choosing_a_sound() {
     // Escape goes back to the settings.
     l.desk_escape();
     assert_eq!(l.ui.get_mode(), Mode::Settings);
+}
+
+/// What the second copy says about a sound file, in milliseconds.
+fn own(long: u32, from: u32, to: u32) -> String {
+    let bars = (0..BARS as u32).map(|i| i * 7 % 36).collect();
+    reminders::PLAYS.to_string() + &Own { long, part: Part { from, to }, bars }.to_string()
+}
+
+#[test]
+fn the_part_of_a_sound_that_plays() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Settings>();
+    let (file, other) = ("/home/ana/song.mp3", "/home/ana/other.mp3");
+    let chosen = |wish, file: &str, line: String| l.desk.chosen(wish, &[file.into(), line.into()]);
+    l.ui.set_mode(Mode::Notices);
+    l.wait(400);
+    let low = l.ui.get_canvas_h();
+    chosen(Wish::Sound, file, own(93_000, 0, 5_000));
+    l.wait(400);
+    assert_eq!((s.get_part_line().as_str(), s.get_wave().row_count()), ("The first 5 s", BARS));
+    assert!(l.ui.get_canvas_h() > low + 80.0, "there's room for it");
+    let sounds = l.sounds.get();
+
+    // Every bar is a second here, and four pixels wide.
+    let at = |second: f32| l.point(12.0 + 14.0 + 4.0 * second, 52.0 + 132.0 + 36.0 + 20.0);
+    let button = PointerEventButton::Left;
+    let press = |second| l.view.dispatch_event(WindowEvent::PointerPressed { position: at(second), button });
+    let go = |second| l.view.dispatch_event(WindowEvent::PointerMoved { position: at(second) });
+    let let_go = |second| {
+        l.view.dispatch_event(WindowEvent::PointerReleased { position: at(second), button });
+        l.wait(50);
+    };
+    // Its end, on the white handle.
+    press(6.0);
+    go(9.0);
+    assert_eq!(s.get_part_line(), "The first 8 s");
+    go(12.0);
+    assert_eq!((s.get_part_line().as_str(), asked(&l).as_str()), ("The first 11 s", ""));
+    let_go(12.0);
+    assert_eq!((asked(&l), l.sounds.get()), ("0 to 11000 of /home/ana/song.mp3".into(), sounds));
+    // It plays once it's kept.
+    chosen(Wish::Part, file, own(93_000, 0, 11_000));
+    assert_eq!((l.sounds.get(), l.played.get()), (sounds + 1, Some((Sound::Mine, 100))));
+    // Its start, and past fifteen seconds the end comes along.
+    press(-1.0);
+    go(29.0);
+    assert_eq!(s.get_part_line(), "0.3 s, from 0:30");
+    go(19.0);
+    assert_eq!(s.get_part_line(), "10.3 s, from 0:20");
+    go(4.0);
+    assert_eq!(s.get_part_line(), "15 s, from 0:05");
+    // Let go, and pulled again before that part is there: only the last one is kept after it.
+    l.asked.take();
+    let_go(4.0);
+    press(10.0);
+    go(30.0);
+    let_go(30.0);
+    press(30.0);
+    go(50.0);
+    let_go(50.0);
+    assert_eq!(
+        (s.get_part_line().as_str(), asked(&l).as_str()),
+        ("15 s, from 0:45", "5000 to 20000 of /home/ana/song.mp3")
+    );
+    l.asked.take();
+    chosen(Wish::Part, file, own(93_000, 5_000, 20_000));
+    assert_eq!(
+        (s.get_part_line().as_str(), asked(&l).as_str()),
+        ("15 s, from 0:45", "45000 to 60000 of /home/ana/song.mp3")
+    );
+    assert_eq!(l.sounds.get(), sounds + 1);
+    chosen(Wish::Part, file, own(93_000, 45_000, 60_000));
+    assert_eq!(l.sounds.get(), sounds + 2);
+    // A click beside it jumps there. Past the end is the end.
+    l.asked.take();
+    press(10.0);
+    let_go(10.0);
+    assert_eq!(
+        (s.get_part_line().as_str(), asked(&l).as_str()),
+        ("15 s, from 0:02", "2500 to 17500 of /home/ana/song.mp3")
+    );
+    chosen(Wish::Part, file, own(93_000, 2_500, 17_500));
+    press(10.0);
+    go(500.0);
+    assert_eq!(s.get_part_line(), "15 s, from 1:18");
+    go(10.0);
+    let_go(10.0);
+    assert_eq!((s.get_part_line().as_str(), l.sounds.get()), ("15 s, from 0:02", sounds + 4)); // the same one, so it only plays
+    // The wheel is for a tenth of a second.
+    l.asked.take();
+    let wheel = |delta_y| {
+        l.view.dispatch_event(WindowEvent::PointerScrolled { position: at(10.0), delta_x: 0.0, delta_y })
+    };
+    wheel(60.0);
+    assert_eq!(asked(&l), "2600 to 17600 of /home/ana/song.mp3");
+    wheel(60.0);
+    wheel(-60.0);
+    wheel(60.0);
+    chosen(Wish::Part, file, own(93_000, 2_600, 17_600));
+    assert_eq!(asked(&l).lines().last(), Some("2700 to 17700 of /home/ana/song.mp3"));
+
+    // Another file is picked meanwhile. The part of the old one came later, and took its place.
+    chosen(Wish::Sound, other, own(3_000, 0, 3_000));
+    l.asked.take();
+    chosen(Wish::Part, file, own(93_000, 2_700, 17_700));
+    assert_eq!(
+        (s.get_part_line().as_str(), asked(&l).as_str()),
+        ("All of it, 3 s", "0 to 3000 of /home/ana/other.mp3")
+    );
+    chosen(Wish::Part, other, own(3_000, 0, 3_000));
+    assert_eq!(s.get_part_line(), "All of it, 3 s");
+    // The file is damaged now. The old part stays.
+    press(50.0);
+    let_go(50.0);
+    l.desk.chosen(Wish::Part, &[other.into()]);
+    assert_eq!(s.get_part_line(), "All of it, 3 s");
+
+    // Only the user's own sound has parts.
+    l.click(12.0 + 8.0 + 32.0 + 64.0 * 2.0, 52.0 + 42.0);
+    l.wait(400);
+    assert_eq!((s.get_sound(), l.ui.get_canvas_h()), (2, low));
+    // A file that was moved away still plays, but another part can't be picked.
+    chosen(Wish::Sound, "/home/ana/lost.mp3", own(93_000, 0, 5_000));
+    l.wait(400);
+    assert_eq!((s.get_part_line().as_str(), s.get_part_off()), ("The file isn’t there anymore", true));
+    l.asked.take();
+    press(3.0);
+    go(30.0);
+    let_go(30.0);
+    assert_eq!((asked(&l).as_str(), s.get_part_from()), ("", 0.0));
 }
 
 #[test]

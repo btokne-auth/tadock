@@ -26,6 +26,7 @@ use tadock_core::convert::{
     Album, Block, Fonts, Gif, Inside, Kind, Moving, Paper, Picture, Trouble, Way, check, read, to_docx,
     to_md, to_pdf, to_txt,
 };
+use tadock_core::sound::Part;
 use tadock_core::{files, snap};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
@@ -153,7 +154,7 @@ pub fn choose(wish: Wish) {
     let what = match wish {
         Wish::Convert => "convert",
         Wish::Shelf => "shelf",
-        Wish::Sound => "sound",
+        Wish::Sound | Wish::Part => "sound",
         Wish::Folder => "folder",
     };
     let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.arg(what).spawn()) else {
@@ -166,6 +167,20 @@ pub fn choose(wish: Wish) {
         CHOOSING.store(0, Ordering::Relaxed);
         let files: Vec<PathBuf> = String::from_utf8_lossy(&answer).lines().map(PathBuf::from).collect();
         send(window, CHOSEN, wish as u32, files);
+    });
+}
+
+/// Keeps another part of the user's own sound. The answer comes as `CHOSEN`, too.
+pub fn cut_sound(file: &Path, part: Part) {
+    let window = our_window() as usize;
+    let helper = second_copy(CHOOSE).and_then(|mut command| {
+        command.arg("sound").arg(file).arg(part.from.to_string()).arg(part.to.to_string()).spawn()
+    });
+    std::thread::spawn(move || {
+        let answer = helper.and_then(|helper| helper.wait_with_output()).map(|out| out.stdout);
+        let answer =
+            String::from_utf8_lossy(&answer.unwrap_or_default()).lines().map(PathBuf::from).collect();
+        send::<Vec<PathBuf>>(window, CHOSEN, Wish::Part as u32, answer);
     });
 }
 
@@ -580,9 +595,17 @@ pub fn serve_choose() {
         None => ask(&what),
     };
     files.iter().for_each(|file| println!("{}", file.display()));
-    if what == "sound" && files.first().is_some_and(|file| sound::take(file)) {
-        println!("{PLAYS}");
+    if what == "sound"
+        && let Some(own) = files.first().and_then(|file| sound::take(file, part()))
+    {
+        println!("{PLAYS}{}", own.map(|own| own.to_string()).unwrap_or_default());
     }
+}
+
+/// The part of a sound that was picked, after the name of its file.
+fn part() -> Option<Part> {
+    let mut numbers = std::env::args().skip(4).map(|n| n.parse().ok());
+    Some(Part { from: numbers.next()??, to: numbers.next()?? })
 }
 
 /// Shows a window of Windows on top of everything and in the middle of the screen. After that, the app from

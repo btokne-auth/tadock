@@ -44,8 +44,71 @@ export component Banner inherits Rectangle {
     Rectangle { border-radius: 18px; border-width: 1px; border-color: Look.panel-edge; }
 }
 
+// The user's own sound, piece by piece, and the part of it that plays. Its two ends can be pulled, and all of
+// it can be moved.
+component Wave inherits Rectangle {
+    in property <bool> off;
+    property <int> count: Settings.wave.length;
+    property <length> step: self.width / max(1, count);
+    property <length> x0: Settings.part-from * self.width;
+    property <length> x1: Settings.part-to * self.width;
+    property <int> held; // what the mouse holds: -1 is the start, 0 is all of it, 1 is the end
+    property <length> off-by; // how far the mouse was from it
+    height: 40px;
+    // Behind the part that plays.
+    Rectangle { x: x0; y: 0px; width: x1 - x0; border-radius: 6px; background: Look.chip; }
+    for loud[i] in Settings.wave: Rectangle {
+        property <float> spot: (i + 0.5) / count;
+        x: step * i + (step - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: max(2px, 32px * loud / 35);
+        border-radius: 1px;
+        background: off ? Look.off : spot >= Settings.part-from && spot <= Settings.part-to ? Look.accent-text : Look.scroll;
+    }
+    if !off: Rectangle {
+        for place in [x0 - 8px, x1]: Rectangle {
+            x: place; width: 8px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: Look.bar-line;
+            background: Look.knob;
+            Rectangle { x: 3px; y: 13px; width: 2px; height: 14px; border-radius: 1px; background: Look.grip; }
+        }
+    }
+    area := TouchArea {
+        x: -12px; width: parent.width + 24px;
+        enabled: !off;
+        property <length> at: self.mouse-x - 12px;
+        function pull() { Settings.pull-part(held, (self.at - off-by) / root.width); }
+        pointer-event(e) => {
+            if (e.button != PointerEventButton.left) { return; }
+            if (e.kind == PointerEventKind.down) {
+                held = self.at < x0 + min(3px, (x1 - x0) / 2) ? -1 : self.at > x1 - min(3px, (x1 - x0) / 2) ? 1 : 0;
+                // Beside the part, all of it jumps to the mouse.
+                if (self.at < x0 - 14px || self.at > x1 + 14px) {
+                    held = 0;
+                    off-by = (x1 - x0) / 2;
+                    self.pull();
+                } else {
+                    off-by = self.at - (held == 1 ? x1 : x0);
+                }
+            }
+            if (e.kind == PointerEventKind.up) { Settings.part-picked(); }
+        }
+        moved => { self.pull(); }
+        scroll-event(e) => {
+            Settings.nudge-part(e.delta-y > 0px ? 1 : -1);
+            accept
+        }
+    }
+}
+
 export component NoticesScreen inherits Rectangle {
-    out property <length> full-h: 298px;
+    // The part that plays only matters for a sound of the user's own.
+    property <bool> own: Settings.own-sound != "" && Settings.sound == 5;
+    property <length> more: own ? (Settings.wave.length > 0 ? 84px : 36px) : 0px;
+    out property <length> full-h: 298px + more;
     callback back();
     IconButton { x: 10px; y: 12px; width: 32px; height: 32px; icon: Drawings.left; clicked => { root.back(); } }
     Text { x: 46px; y: 10px; height: 36px; text: "Notifications"; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
@@ -59,6 +122,7 @@ export component NoticesScreen inherits Rectangle {
     Group {
         x: 12px; y: 52px;
         rows: 3;
+        extra: more;
         name: "Sound";
         Choices {
             x: 6px; y: 28px; height: 28px;
@@ -104,9 +168,14 @@ export component NoticesScreen inherits Rectangle {
                 clicked => { Settings.choose-sound(); }
             }
         }
+        if own: Setting {
+            y: 132px; height: more; name-h: 36px; name: "Part that plays";
+            Text { x: parent.width - self.width - 14px; y: 0px; height: 36px; text: Settings.part-line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+            if Settings.wave.length > 0: Wave { x: 14px; y: 36px; width: 372px; off: Settings.part-off; }
+        }
     }
     Group {
-        x: 12px; y: 190px;
+        x: 12px; y: 190px + more;
         name: "Timing";
         Setting {
             y: 24px; first: true; name: "Heads-up before";

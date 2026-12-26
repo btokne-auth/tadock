@@ -378,6 +378,11 @@ export global Settings {
     in-out property <int> volume: 100;
     in property <string> own-sound; // the name of that file
     in property <string> sound-note; // why it can't be used
+    in property <[int]> wave; // how loud every piece of it is, from 0 to 35. Empty: nothing is known about it
+    in property <float> part-from; // the part that plays, from 0 (its start) to 1 (its end)
+    in property <float> part-to: 1;
+    in property <string> part-line; // "5 s, from 0:12", or why another part can't be picked
+    in property <bool> part-off; // the file is gone, so the part stays as it is
     in property <string> sound-line: "Windows sound"; // what is picked, in short
     in property <int> heads-up: 2; // 0: off, then 5, 10 and 30 minutes before
     in property <int> again; // 0: never, then every 5 and 15 minutes
@@ -400,6 +405,9 @@ export global Settings {
     callback set-sound(int);
     callback set-volume(int);
     callback choose-sound();
+    callback pull-part(int, float); // -1: its start, 0: all of it, 1: its end. Pulled to here, from 0 to 1
+    callback nudge-part(int); // a tenth of a second
+    callback part-picked(); // the mouse button was let go
     callback set-heads-up(int);
     callback set-again(int);
     callback try-banner();

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::{cell::Cell, rc::Rc, time::Duration};
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::Piece;
+use tadock_core::sound::{self, Listener, Own, Part};
 use tadock_core::{Keys, Moment, Sound};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
@@ -82,6 +83,7 @@ impl reminders::Computer for Pretend {
     }
     fn pin_again(&self) {}
     fn choose(&self, _wish: Wish) {}
+    fn cut_sound(&self, _file: &Path, _part: Part) {}
     fn has(&self, _way: Way) -> bool {
         true
     }
@@ -138,4 +140,17 @@ pub fn words(lines: &[&str]) -> Vec<Vec<Piece>> {
 /// A file that was just made.
 pub fn made(name: &str, count: usize) -> convert::News {
     convert::News::Made { path: name.into(), count, beside: true }
+}
+
+/// A ringtone of half a minute, for the drawing of a sound.
+pub fn ringtone() -> Own {
+    let wav = Sound::Chime.wav().unwrap_or_default();
+    let (form, chime) = sound::open(&wav).expect("the chime is a sound");
+    let mut listener = Listener::new(form).expect("the chime is a sound");
+    for i in 0..20 {
+        // Twice, and then a pause.
+        listener.hear(&chime[..form.place(if i % 4 == 3 { 700 } else { 1_100 })]);
+        listener.hear(&vec![0; form.place(if i % 2 == 1 { 900 } else { 90 })]);
+    }
+    listener.done().expect("the chime is a sound")
 }

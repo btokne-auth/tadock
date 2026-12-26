@@ -1,11 +1,24 @@
-//! TaDock's own sounds, and how loud a sound is. Everything is a WAV file in memory.
+//! TaDock's own sounds, the part of the user's own that plays, and how loud a sound is. What plays is always a
+//! WAV file in memory.
 
 use std::f32::consts::TAU;
+use std::fmt;
 use std::ops::Range;
 
 const RATE: u32 = 44_100;
-/// A sound that the user picked never plays longer than this, in seconds.
-const LONGEST: usize = 15;
+/// "Cat Meow" by DRAGON-STUDIO, from Pixabay. See `core/sounds/README.md`.
+const MEOW: &[u8] = include_bytes!("../sounds/meow.wav");
+/// The user's own sound never plays longer than this, in milliseconds.
+pub const LONGEST: u32 = 15_000;
+/// And not shorter than this, unless there isn't more in the file.
+const SHORTEST: u32 = 300;
+/// What plays of a new file, until the user picks another part.
+const AT_FIRST: u32 = 5_000;
+/// The part can be picked from the first ten minutes of a file.
+pub const READ: u32 = 10 * 60_000;
+/// How many bars the drawing of a sound has, and how high the loudest one is.
+pub const BARS: usize = 93;
+pub const HIGHEST: u32 = 35;
 
 /// What plays when something is due.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +63,7 @@ impl Sound {
                 let parts = [(1.0, 1.0), (2.0, 0.6), (2.4, 0.4), (3.0, 0.3), (4.5, 0.2), (5.33, 0.12)];
                 (notes(&[(523.3, 0.0)], &parts, 2.0), 0.95)
             }
-            Sound::Meow => (meow(), 0.35),
+            Sound::Meow => return Some(MEOW.to_vec()),
             Sound::Windows | Sound::Mine => return None,
         };
         Some(wav(&samples, loud))
@@ -79,34 +92,6 @@ fn notes(starts: &[(f32, f32)], parts: &[(f32, f32)], fade: f32) -> Vec<f32> {
     (0..count).map(sample).collect()
 }
 
-/// A voice that goes up and down, through a mouth that opens and closes: "mi-a-ow".
-fn meow() -> Vec<f32> {
-    const LONG: f32 = 0.62;
-    let between = |points: &[(f32, f32)], at: f32| {
-        let next = points.iter().position(|(x, _)| *x >= at).unwrap_or(points.len() - 1).max(1);
-        let ((x0, y0), (x1, y1)) = (points[next - 1], points[next]);
-        y0 + (y1 - y0) * ((at - x0) / (x1 - x0)).clamp(0.0, 1.0)
-    };
-    let mut turn = 0.0f32;
-    (0..(LONG * RATE as f32) as usize)
-        .map(|i| {
-            let at = i as f32 / RATE as f32 / LONG;
-            let shake = 1.0 + 0.012 * (TAU * 6.0 * at * LONG).sin();
-            let pitch = shake * between(&[(0.0, 480.0), (0.3, 720.0), (0.6, 640.0), (1.0, 400.0)], at);
-            turn = (turn + pitch / RATE as f32).fract();
-            // Where the mouth makes the voice louder.
-            let low = between(&[(0.0, 450.0), (0.35, 1100.0), (0.65, 1000.0), (1.0, 500.0)], at);
-            let high = between(&[(0.0, 2600.0), (0.35, 1900.0), (0.65, 1500.0), (1.0, 900.0)], at);
-            let loud = between(&[(0.0, 0.0), (0.12, 0.8), (0.4, 1.0), (0.75, 0.7), (1.0, 0.0)], at);
-            let voice = |n: f32| {
-                let near = |middle: f32, wide: f32| (-((pitch * n - middle) / wide).powi(2)).exp();
-                (near(low, 380.0) + 0.5 * near(high, 420.0) + 0.04) / n.sqrt() * (TAU * turn * n).sin()
-            };
-            loud * (1..=9).map(|n| voice(n as f32)).sum::<f32>()
-        })
-        .collect()
-}
-
 fn wav(samples: &[f32], loud: f32) -> Vec<u8> {
     let most = samples.iter().fold(0.001f32, |most, s| most.max(s.abs()));
     let data: Vec<u8> =
@@ -114,34 +99,224 @@ fn wav(samples: &[f32], loud: f32) -> Vec<u8> {
     file(&data, 1, RATE)
 }
 
-/// Makes a WAV file from what Windows read in a sound file: plain numbers of 8 to 32 bits, one for every
-/// channel in turn. A whole song gets cut, and its end fades out.
-pub fn from_pcm(mut data: Vec<u8>, bits: u32, channels: u16, rate: u32) -> Option<Vec<u8>> {
-    match bits {
-        8 => data = data.into_iter().flat_map(|b| ((b as i16 - 128) << 8).to_le_bytes()).collect(),
-        16 => {}
-        // Nobody hears the smallest part of a larger number.
-        24 | 32 => {
-            let each = bits as usize / 8;
-            data = data.chunks_exact(each).flat_map(|b| [b[each - 2], b[each - 1]]).collect();
-        }
-        _ => return None,
+/// How the numbers in a sound are kept: one for every channel in turn, so many times a second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Form {
+    pub bits: u32,
+    pub channels: u16,
+    pub rate: u32,
+    /// Numbers with a point, from -1 to 1. If not, they are whole ones.
+    pub points: bool,
+}
+
+impl Form {
+    /// The bytes of one moment. None if this can't be a sound.
+    fn moment(self) -> Option<usize> {
+        let known = if self.points { self.bits == 32 } else { [8, 16, 24, 32].contains(&self.bits) };
+        let right = (1..=8).contains(&self.channels) && (4_000..=400_000).contains(&self.rate);
+        (known && right).then(|| self.bits as usize / 8 * self.channels as usize)
     }
-    let step = 2 * channels as usize;
-    if data.len() < step || channels == 0 || channels > 8 || !(4_000..=400_000).contains(&rate) {
+
+    /// Where this many milliseconds are in the bytes.
+    pub fn place(self, at: u32) -> usize {
+        (at as u64 * self.rate as u64 / 1000) as usize * self.moment().unwrap_or(0)
+    }
+
+    /// One number as 16 bits. Nobody hears the smallest part of a larger one.
+    fn number(self, b: &[u8]) -> i16 {
+        match (self.bits, self.points) {
+            (8, _) => (b[0] as i16 - 128) << 8,
+            (32, true) => (f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * 32767.0) as i16,
+            _ => i16::from_le_bytes([b[b.len() - 2], b[b.len() - 1]]),
+        }
+    }
+}
+
+/// The part of a sound that plays, in milliseconds from its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub from: u32,
+    pub to: u32,
+}
+
+/// What of a part the user holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    Start,
+    /// All of it, so it moves and stays as long as it is.
+    Middle,
+    End,
+}
+
+impl Part {
+    /// For a new file: from where the sound begins.
+    fn first(begins: u32, long: u32) -> Part {
+        Part { from: begins, to: begins.saturating_add(AT_FIRST) }.inside(long)
+    }
+
+    /// The same in a file that is this long. Never too long, and never too short to hear.
+    pub fn inside(self, long: u32) -> Part {
+        let least = SHORTEST.min(long);
+        let from = self.from.min(long - least);
+        Part { from, to: self.to.clamp(from + least, (from + LONGEST).min(long)) }
+    }
+
+    /// Pulled to here. The other end stays, and only comes along when the part would get too long or too short.
+    pub fn pulled(self, hold: Hold, to: i64, long: u32) -> Part {
+        let least = SHORTEST.min(long);
+        let to = |least: u32, most: u32| to.clamp(least as i64, most as i64) as u32;
+        match hold {
+            Hold::Start => Part { from: to(0, long - least), ..self }.inside(long),
+            Hold::End => {
+                let to = to(least, long);
+                Part { from: self.from.clamp(to.saturating_sub(LONGEST), to - least), to }
+            }
+            Hold::Middle => {
+                let len = (self.to - self.from).min(long);
+                let from = to(0, long - len);
+                Part { from, to: from + len }
+            }
+        }
+    }
+
+    /// "5 s, from 0:12".
+    pub fn say(self, long: u32) -> String {
+        let seconds = |ms: u32| match (ms + 50) / 100 {
+            tenths if tenths % 10 == 0 => format!("{} s", tenths / 10),
+            tenths => format!("{}.{} s", tenths / 10, tenths % 10),
+        };
+        let len = seconds(self.to - self.from);
+        match self.from {
+            0 if self.to >= long => format!("All of it, {len}"),
+            0..50 => format!("The first {len}"),
+            from if long < 60_000 => format!("{len}, from {}", seconds(from)),
+            from => format!("{len}, from {}:{:02}", from / 60_000, from / 1000 % 60),
+        }
+    }
+}
+
+/// What TaDock knows about the user's own sound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// How long the file is, in milliseconds. Ten minutes at most.
+    pub long: u32,
+    pub part: Part,
+    /// How loud every piece of it is, for its drawing.
+    pub bars: Vec<u32>,
+}
+
+impl Own {
+    /// The same line that `to_string` makes. None if something is wrong with it.
+    pub fn read(line: &str) -> Option<Own> {
+        let mut words = line.split(' ');
+        let mut next = || words.next()?.parse::<u32>().ok();
+        let (long, from, to) = (next()?, next()?, next()?);
+        let bars = words.next()?.chars().map(|c| c.to_digit(HIGHEST + 1)).collect::<Option<Vec<u32>>>()?;
+        let right = long > 0 && long <= READ && from < to && bars.len() == BARS && words.next().is_none();
+        right.then(|| Own { long, part: Part { from, to }.inside(long), bars })
+    }
+}
+
+impl fmt::Display for Own {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        write!(out, "{} {} {} ", self.long, self.part.from, self.part.to)?;
+        self.bars
+            .iter()
+            .try_for_each(|bar| write!(out, "{}", char::from_digit(*bar, HIGHEST + 1).unwrap_or('0')))
+    }
+}
+
+/// Listens to a sound while it's read, piece by piece, and remembers how loud it was.
+pub struct Listener {
+    form: Form,
+    moment: usize,
+    /// The loudest number in every hundredth of a second.
+    loud: Vec<u16>,
+    now: u16,
+    moments: u64,
+    /// A piece can end in the middle of a moment.
+    left: Vec<u8>,
+}
+
+impl Listener {
+    pub fn new(form: Form) -> Option<Listener> {
+        let moment = form.moment()?;
+        Some(Listener { form, moment, loud: Vec::new(), now: 0, moments: 0, left: Vec::new() })
+    }
+
+    /// False if it heard enough.
+    pub fn hear(&mut self, piece: &[u8]) -> bool {
+        let mut left = std::mem::take(&mut self.left);
+        left.extend(piece);
+        let each = self.form.bits as usize / 8;
+        for moment in left.chunks_exact(self.moment) {
+            let loudest = moment.chunks_exact(each).map(|b| self.form.number(b).unsigned_abs()).max();
+            self.now = self.now.max(loudest.unwrap_or(0));
+            self.moments += 1;
+            if self.moments * 100 / self.form.rate as u64 > self.loud.len() as u64 {
+                self.loud.push(std::mem::take(&mut self.now));
+            }
+        }
+        self.left = left.split_off(left.len() / self.moment * self.moment);
+        self.long() < READ
+    }
+
+    fn long(&self) -> u32 {
+        (self.moments * 1000 / self.form.rate as u64).min(READ as u64) as u32
+    }
+
+    /// None if there was nothing to hear.
+    pub fn done(mut self) -> Option<Own> {
+        self.loud.push(self.now);
+        let (long, most) = (self.long(), *self.loud.iter().max()? as f32);
+        if long < 50 || most < 60.0 {
+            return None;
+        }
+        let quiet = self.loud.iter().position(|loud| *loud as f32 > most * 0.03).unwrap_or(0) as u32 * 10;
+        // Ears hear a sound that is half as strong as only a little quieter.
+        let high = |loud: u16| ((loud as f32 / most).sqrt() * HIGHEST as f32).round() as u32;
+        let count = self.loud.len();
+        let bar = |i: usize| {
+            let from = (i * count / BARS).min(count - 1);
+            let to = ((i + 1) * count / BARS).clamp(from + 1, count);
+            high(self.loud[from..to].iter().copied().max().unwrap_or(0))
+        };
+        Some(Own {
+            long,
+            part: Part::first(quiet.saturating_sub(20), long),
+            bars: (0..BARS).map(bar).collect(),
+        })
+    }
+}
+
+/// Makes a WAV file of a part of a sound. Where it was cut, it starts and ends softly.
+pub fn cut(form: Form, data: &[u8], cut_start: bool, cut_end: bool) -> Option<Vec<u8>> {
+    let moment = form.moment()?;
+    let mut numbers: Vec<i16> = data
+        .chunks_exact(moment)
+        .flat_map(|m| m.chunks_exact(form.bits as usize / 8))
+        .map(|b| form.number(b))
+        .collect();
+    let (channels, count) = (form.channels as usize, numbers.len() / form.channels as usize);
+    if count == 0 {
         return None;
     }
-    let second = rate as usize * step;
-    if data.len() > LONGEST * second {
-        data.truncate(LONGEST * second);
-        let from = (LONGEST - 1) * second;
-        for (i, b) in data[from..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
-            let left = 1.0 - (i * 2) as f32 / second as f32;
-            *b = ((i16::from_le_bytes(*b) as f32 * left) as i16).to_le_bytes();
+    let mut soften = |moments: usize, end: bool| {
+        for i in 0..moments {
+            let place = if end { count - 1 - i } else { i };
+            let loud = i as f32 / moments as f32;
+            numbers[place * channels..][..channels].iter_mut().for_each(|n| *n = (*n as f32 * loud) as i16);
         }
+    };
+    let rate = form.rate as usize;
+    if cut_start {
+        soften((rate / 100).min(count / 4), false);
     }
-    data.truncate(data.len() / step * step);
-    Some(file(&data, channels, rate))
+    if cut_end {
+        soften((rate / 2).min(count / 4), true);
+    }
+    let bytes: Vec<u8> = numbers.iter().flat_map(|n| n.to_le_bytes()).collect();
+    Some(file(&bytes, form.channels, form.rate))
 }
 
 fn file(data: &[u8], channels: u16, rate: u32) -> Vec<u8> {
@@ -165,6 +340,8 @@ struct Wav {
     /// 1 is plain numbers, 3 is numbers with a point.
     kind: u16,
     bits: u16,
+    channels: u16,
+    rate: u32,
     in_a_second: u32,
     /// Where the sound itself is.
     data: Range<usize>,
@@ -185,14 +362,21 @@ fn look(wav: &[u8]) -> Option<Wav> {
                 0xFFFE => two(from + 24)?, // the real kind is further down
                 kind => kind,
             };
-            how = Some((kind, two(from + 14)?, four(from + 8)?));
+            how = Some((kind, two(from + 14)?, two(from + 2)?, four(from + 4)?, four(from + 8)?));
         } else if name == b"data" {
-            let (kind, bits, in_a_second) = how?;
+            let (kind, bits, channels, rate, in_a_second) = how?;
             let data = from..from.saturating_add(size).min(wav.len());
-            return Some(Wav { kind, bits, in_a_second, data });
+            return Some(Wav { kind, bits, channels, rate, in_a_second, data });
         }
         at = from.checked_add(size)?.checked_add(size % 2)?;
     }
+}
+
+/// The sound in a WAV file. None if it isn't one that this can read.
+pub fn open(wav: &[u8]) -> Option<(Form, &[u8])> {
+    let Wav { kind, bits, channels, rate, data, .. } = look(wav)?;
+    let form = Form { bits: bits as u32, channels, rate, points: kind == 3 };
+    (matches!(kind, 1 | 3) && form.moment().is_some()).then(|| (form, &wav[data]))
 }
 
 /// How long a WAV file plays, in seconds. None if it doesn't say.

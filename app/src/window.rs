@@ -1043,7 +1043,7 @@ impl Notch {
             }
             CHOSEN => {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
-                let wishes = [Wish::Convert, Wish::Shelf, Wish::Sound, Wish::Folder];
+                let wishes = [Wish::Convert, Wish::Shelf, Wish::Sound, Wish::Part, Wish::Folder];
                 if let Some(wish) = wishes.into_iter().find(|wish| *wish as usize == w) {
                     self.desk.chosen(wish, &files);
                 }

@@ -555,9 +555,10 @@ export component FileName inherits Rectangle {
 export component Setting inherits Rectangle {
     in property <string> name;
     in property <bool> first;
+    in property <length> name-h: self.height; // less, if there is something below the name
     height: 36px;
     if !first: Line { x: 14px; y: 0px; width: parent.width - 22px; }
-    Text { x: 14px; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
+    Text { x: 14px; y: 0px; height: name-h; text: name; color: Look.text; font-size: 15px; vertical-alignment: center; }
     @children
 }
 
@@ -565,10 +566,11 @@ export component Setting inherits Rectangle {
 export component Group inherits Rectangle {
     in property <string> name;
     in property <int> rows: 2;
+    in property <length> extra; // for a row that needs more room
     width: 400px;
-    height: 24px + rows * 36px;
+    height: 24px + rows * 36px + extra;
     Text { x: 14px; y: 0px; height: 22px; text: name; color: Look.muted; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    Rectangle { y: 24px; height: rows * 36px; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
+    Rectangle { y: 24px; height: rows * 36px + extra; border-radius: 14px; background: Look.field; border-width: 1px; border-color: Look.field-line; }
     @children
 }
 

@@ -11,6 +11,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Picture, Way, text_of};
+use tadock_core::sound::Part;
 use tadock_core::{Day, Keys, Moment, Sound, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
@@ -118,6 +119,10 @@ impl Computer for Laptop {
 
     fn choose(&self, wish: Wish) {
         workshop::choose(wish);
+    }
+
+    fn cut_sound(&self, file: &Path, part: Part) {
+        workshop::cut_sound(file, part);
     }
 
     fn has(&self, way: Way) -> bool {

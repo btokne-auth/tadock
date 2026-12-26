@@ -1,5 +1,5 @@
 //! Plays the sound of a reminder. The user's own can be almost any sound file: a second copy of TaDock
-//! turns it into a short WAV file once, so it always plays, and wherever the first file goes.
+//! turns the part that plays into a WAV file, so it always plays, and wherever the first file goes.
 
 use crate::computer::{folder, text, wide};
 use slint::Timer;
@@ -10,7 +10,7 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 use tadock_core::Sound;
-use tadock_core::sound::{at_volume, from_pcm, seconds};
+use tadock_core::sound::{Form, Listener, Own, Part, READ, at_volume, cut, open, seconds};
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, IMFSourceReader, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS,
     MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SOURCE_READER_ALL_STREAMS,
@@ -28,12 +28,11 @@ use windows_sys::Win32::System::LibraryLoader::{
 
 /// Windows' own sound for reminders, so it follows the sounds that the user picked there.
 const REMINDER: &str = "Notification.Reminder";
-/// The user's own, in TaDock's folder.
+/// The user's own, in TaDock's folder. And its name while it's written.
 const MINE: &str = "sound.wav";
-/// Enough of a song. The rest is cut anyway.
-const ENOUGH: usize = 40 << 20;
-/// A WAV file that Windows can't read, but we can, is used as it is up to this size.
-const LARGEST: u64 = 6 << 20;
+const NEW: &str = "sound.new";
+/// A WAV file that Windows can't read, but we can, is only looked at up to this size.
+const LARGEST: u64 = 200 << 20;
 
 thread_local! {
     /// What is playing. Windows reads it from here until the end.
@@ -89,15 +88,60 @@ fn windows_file() -> Option<String> {
 
 // In the second copy
 
-/// Reads a sound file, and keeps the first seconds of it for TaDock. False if Windows can't play it.
-pub fn take(file: &Path) -> bool {
-    let plain = || {
-        let small = fs::metadata(file).ok()?.len() <= LARGEST;
-        small.then(|| fs::read(file).ok()).flatten().and_then(|bytes| at_volume(bytes, 100))
+/// Reads a sound file, and keeps the part of it that plays for TaDock. Without a part, it's the first
+/// seconds of the sound in it. The first None means that Windows can't play it, and the second one that
+/// there's nothing to hear.
+pub fn take(file: &Path, part: Option<Part>) -> Option<Option<Own>> {
+    let own = {
+        let mut listener = None;
+        read(file, |form, piece| {
+            if listener.is_none() {
+                listener = Listener::new(form);
+            }
+            listener.as_mut().is_some_and(|listener: &mut Listener| listener.hear(piece))
+        })?;
+        listener?.done()
     };
-    let wav = unsafe { read(file) }.ok().flatten().or_else(plain);
-    let saved = wav.zip(folder()).map(|(wav, folder)| fs::write(folder.join(MINE), wav));
-    matches!(saved, Some(Ok(())))
+    let Some(own) = own else { return Some(None) };
+    let own = match part {
+        Some(part) => Own { part: part.inside(own.long), ..own },
+        None => own,
+    };
+    // The second time it only keeps the bytes of that part.
+    let (Part { from, to }, mut at, mut form, mut kept) = (own.part, 0, None, Vec::new());
+    read(file, |new, piece| {
+        form = Some(new);
+        let (from, to) = (new.place(from), new.place(to));
+        let end = at + piece.len();
+        kept.extend_from_slice(&piece[from.clamp(at, end) - at..to.clamp(at, end) - at]);
+        at = end;
+        at < to
+    })?;
+    let wav = cut(form?, &kept, from > 0, to < own.long)?;
+    // In one step, so a reminder never finds half of it.
+    let (new, place) = (folder()?.join(NEW), folder()?.join(MINE));
+    fs::write(&new, wav).and_then(|()| fs::rename(&new, place)).ok()?;
+    Some(Some(own))
+}
+
+/// Gives the sound in a file away piece by piece, until that says false. None if it can't be read.
+fn read(file: &Path, mut take: impl FnMut(Form, &[u8]) -> bool) -> Option<()> {
+    let mut some = false;
+    let windows = unsafe {
+        ask_windows(file, |form, piece| {
+            some = true;
+            take(form, piece)
+        })
+    };
+    if some {
+        return windows.ok();
+    }
+    // Not every Windows can read sound files, but a WAV is simple enough.
+    let small = fs::metadata(file).ok()?.len() <= LARGEST;
+    let bytes = small.then(|| fs::read(file).ok()).flatten()?;
+    let (form, data) = open(&bytes)?;
+    take(form, &data[..form.place(READ).min(data.len())]);
+    Some(())
 }
 
 /// Not every Windows has the part that reads MP3 and the like. So TaDock only looks for it when it's needed,
@@ -112,8 +156,8 @@ unsafe fn find<F: Copy>(library: &str, name: &CStr) -> Result<F> {
     Ok(unsafe { std::mem::transmute_copy(&found) })
 }
 
-/// Any sound file, as a WAV file. None if there's no sound in it.
-unsafe fn read(file: &Path) -> Result<Option<Vec<u8>>> {
+/// Reads any sound file with the media tools of Windows.
+unsafe fn ask_windows(file: &Path, mut take: impl FnMut(Form, &[u8]) -> bool) -> Result<()> {
     type Start = unsafe extern "system" fn(u32, u32) -> HRESULT;
     type Make = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
     type Open = unsafe extern "system" fn(*const u16, *mut c_void, *mut *mut c_void) -> HRESULT;
@@ -122,7 +166,7 @@ unsafe fn read(file: &Path) -> Result<Option<Vec<u8>>> {
         let start: Start = find("mfplat.dll", c"MFStartup")?;
         let make: Make = find("mfplat.dll", c"MFCreateMediaType")?;
         let open: Open = find("mfreadwrite.dll", c"MFCreateSourceReaderFromURL")?;
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // the second time, it's there already
         start(MF_VERSION, MFSTARTUP_LITE).ok()?;
 
         let mut out = null_mut();
@@ -142,23 +186,23 @@ unsafe fn read(file: &Path) -> Result<Option<Vec<u8>>> {
         let channels = kind.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?;
         let rate = kind.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
 
-        let mut data = Vec::new();
-        // A little more than what is kept, so the end can fade out.
-        let enough = (rate as usize * channels as usize * bits as usize / 8 * 16).min(ENOUGH);
-        while data.len() < enough {
+        let form = Form { bits, channels: channels as u16, rate, points: false };
+        loop {
             let (mut flags, mut sample) = (0, None);
             reader.ReadSample(SOUND, 0, None, Some(&mut flags), None, Some(&mut sample))?;
             if let Some(sample) = sample {
                 let buffer = sample.ConvertToContiguousBuffer()?;
                 let (mut at, mut size) = (null_mut(), 0);
                 buffer.Lock(&mut at, None, Some(&mut size))?;
-                data.extend_from_slice(std::slice::from_raw_parts(at, size as usize));
+                let more = take(form, std::slice::from_raw_parts(at, size as usize));
                 buffer.Unlock()?;
+                if !more {
+                    return Ok(());
+                }
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                break;
+                return Ok(());
             }
         }
-        Ok(from_pcm(data, bits, channels as u16, rate))
     }
 }

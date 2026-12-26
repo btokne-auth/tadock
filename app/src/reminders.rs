@@ -12,7 +12,7 @@ use crate::{
     Card, Cat, DayCell, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker, Reminders,
     Settings, Shelf as Screen, Snap, TaDock,
 };
-use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::snap::{Found, Piece, find};
+use tadock_core::sound::{Hold, Own, Part};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, read, reading, say};
 
@@ -29,9 +30,12 @@ pub enum Wish {
     /// One to convert, or a few pictures.
     Convert,
     Shelf,
-    /// The sound of a reminder. TaDock keeps a copy of it, so the answer is the file, and `PLAYS` after it if
-    /// Windows can play it.
+    /// The sound of a reminder. TaDock keeps the part of it that plays, so the answer is the file, and then a
+    /// line that starts with `PLAYS`, if Windows can read it. The rest of that line is a `sound::Own`, or
+    /// nothing if there's nothing to hear.
     Sound,
+    /// Another part of the same file, after `Computer::cut_sound`. The answer looks the same.
+    Part,
     /// A folder for new files.
     Folder,
 }
@@ -62,6 +66,8 @@ pub trait Computer {
 
     /// Lets the user pick a file or a folder. The answer comes later, with `Desk::chosen`.
     fn choose(&self, wish: Wish);
+    /// Keeps another part of the user's own sound. The answer comes later, with `Desk::chosen`.
+    fn cut_sound(&self, file: &Path, part: Part);
     /// Is the program there that this needs?
     fn has(&self, way: Way) -> bool;
     /// Starts to convert a file, or a few pictures into one. How it goes comes later, with
@@ -266,6 +272,10 @@ pub struct Desk {
     sample: Cell<usize>,
     /// The history was just cleared, and can still come back. The number says which time that was.
     cleared: Cell<Option<u32>>,
+    /// The user's own sound, with the part that is picked on the screen.
+    own: RefCell<Option<Own>>,
+    /// The part that is being kept right now.
+    cutting: Cell<Option<Part>>,
 }
 
 /// Runs a function when a button is pressed.
@@ -337,6 +347,8 @@ impl Desk {
             changed: Cell::new(true),
             sample: Cell::new(0),
             cleared: Cell::new(None),
+            own: RefCell::default(),
+            cutting: Cell::new(None),
         });
         desk.connect(ui);
         desk.load_settings();
@@ -442,6 +454,9 @@ impl Desk {
                 desk.play();
             };
             on_choose_sound => |desk| desk.choose_sound();
+            on_pull_part => |desk, hold, to| desk.pull_part(hold, to);
+            on_nudge_part => |desk, way| desk.nudge_part(way);
+            on_part_picked => |desk| desk.part_picked();
             on_set_heads_up => |desk, i| desk.set("heads up", HEADS_UP[i as usize % 4].0);
             on_set_again => |desk, i| desk.set("again", AGAIN[i as usize % 3].0);
             on_try_banner => |desk| desk.try_banner();
@@ -479,6 +494,7 @@ impl Desk {
         settings.set_sound(i as i32);
         settings.set_volume(volume as i32);
         settings.set_own_sound(self.setting("own sound", "").into());
+        self.load_part();
         settings.set_sound_line(match sound {
             None => "No sound".into(),
             Some(_) if volume == 0 => "No sound".into(),
@@ -570,23 +586,122 @@ impl Desk {
         self.ui().invoke_fold();
     }
 
-    /// The user picked this sound file. False if Windows can't play it, and None if they changed their mind.
-    fn sound_chosen(&self, file: Option<(&str, bool)>) {
+    /// The user picked a sound file, or nothing if they changed their mind. `own` is None if Windows can't
+    /// play it.
+    fn sound_chosen(&self, file: Option<(&Path, Option<&str>)>) {
         let ui = self.ui();
         let settings = Settings::get(&ui);
         settings.set_sound_note("".into());
-        match file {
-            Some((name, true)) => {
-                self.saved(self.store.set("own sound", name));
-                self.set("sound", Sound::Mine.word());
-                self.play();
+        if let Some((file, own)) = file {
+            match own.map(Own::read) {
+                Some(Some(own)) => {
+                    self.cutting.set(None); // that was for the file from before
+                    self.saved(self.store.set("own sound", &name(file)));
+                    self.saved(self.store.set("own file", &file.to_string_lossy()));
+                    self.saved(self.store.set("own part", &own.to_string()));
+                    self.set("sound", Sound::Mine.word());
+                    self.play();
+                }
+                Some(None) => settings.set_sound_note("There’s nothing to hear in it".into()),
+                None => settings.set_sound_note("Windows can’t play that one".into()),
             }
-            Some((_, false)) => settings.set_sound_note("Windows can’t play that one".into()),
-            None => {}
         }
         // Back to where it was asked, if nothing else is going on.
         if ui.get_small() {
             ui.invoke_open_notices();
+        }
+    }
+
+    // The part of the user's own sound that plays
+
+    fn own_file(&self) -> PathBuf {
+        self.setting("own file", "").into()
+    }
+
+    /// Shows the part that was picked last. Not while someone is picking another one.
+    fn load_part(&self) {
+        if self.cutting.get().is_none() {
+            *self.own.borrow_mut() = Own::read(&self.setting("own part", ""));
+            self.show_part();
+        }
+    }
+
+    fn show_part(&self) {
+        let ui = self.ui();
+        let settings = Settings::get(&ui);
+        let own = self.own.borrow();
+        let Some(own) = own.as_ref() else {
+            // It was picked before TaDock could do this.
+            settings.set_wave(ModelRc::default());
+            return settings.set_part_line("Pick the file again to choose".into());
+        };
+        let gone = !self.computer.there(&self.own_file());
+        let spot = |at: u32| at as f32 / own.long as f32;
+        if settings.get_wave().iter().ne(own.bars.iter().map(|bar| *bar as i32)) {
+            settings.set_wave(list(own.bars.iter().map(|bar| *bar as i32).collect()));
+        }
+        settings.set_part_from(spot(own.part.from));
+        settings.set_part_to(spot(own.part.to));
+        settings.set_part_off(gone);
+        settings.set_part_line(if gone {
+            "The file isn’t there anymore".into()
+        } else {
+            own.part.say(own.long).into()
+        });
+    }
+
+    /// Its start (-1), its end (1) or all of it (0) is pulled to here, from 0 to 1.
+    fn pull_part(&self, hold: i32, to: f32) {
+        if let Some(own) = self.own.borrow_mut().as_mut() {
+            let hold = match hold {
+                -1 => Hold::Start,
+                0 => Hold::Middle,
+                _ => Hold::End,
+            };
+            let hundredths = (to as f64 * own.long as f64 / 10.0).round();
+            own.part = own.part.pulled(hold, hundredths as i64 * 10, own.long);
+        }
+        self.show_part();
+    }
+
+    /// The mouse wheel, for a sound that is so long that the mouse can't pick it exactly.
+    fn nudge_part(&self, way: i32) {
+        if let Some(own) = self.own.borrow_mut().as_mut() {
+            own.part = own.part.pulled(Hold::Middle, own.part.from as i64 + 100 * way as i64, own.long);
+        }
+        self.show_part();
+        self.part_picked();
+    }
+
+    /// Keeps this part, and plays it. If another one is still being kept, it waits for that.
+    fn part_picked(&self) {
+        if self.cutting.get().is_some() {
+            return;
+        }
+        let Some(part) = self.own.borrow().as_ref().map(|own| own.part) else { return };
+        if Own::read(&self.setting("own part", "")).is_some_and(|own| own.part == part) {
+            return self.play();
+        }
+        self.cutting.set(Some(part));
+        self.computer.cut_sound(&self.own_file(), part);
+    }
+
+    fn part_kept(&self, file: Option<(&Path, Option<&str>)>) {
+        self.cutting.set(None);
+        let same = file.is_some_and(|(file, _)| file == self.own_file());
+        let own = file.and_then(|(_, own)| own.and_then(Own::read)).filter(|_| same);
+        if let Some(own) = own {
+            self.saved(self.store.set("own part", &own.to_string()));
+            // The mouse may have picked another one since.
+            self.part_picked();
+        } else if !same && file.is_some_and(|(_, own)| own.is_some()) {
+            // It was a part of the file from before, and it took the place of the new one.
+            if let Some(own) = self.own.borrow().as_ref() {
+                self.cutting.set(Some(own.part));
+                self.computer.cut_sound(&self.own_file(), own.part);
+            }
+        } else {
+            self.load_part(); // the old one is still there
         }
     }
 
@@ -1855,9 +1970,10 @@ impl Desk {
             Wish::Convert => self.converter.picked(files),
             Wish::Shelf if files.is_empty() => {}
             Wish::Shelf => self.shelf.added(files),
-            Wish::Sound => {
-                let name = files.first().map(|file| name(file));
-                self.sound_chosen(name.as_deref().map(|name| (name, files.len() > 1)));
+            Wish::Sound | Wish::Part => {
+                let own = files.get(1).and_then(|line| line.to_str()?.strip_prefix(PLAYS));
+                let file = files.first().map(|file| (file.as_path(), own));
+                if wish == Wish::Sound { self.sound_chosen(file) } else { self.part_kept(file) }
             }
             Wish::Folder => self.saving.chosen(files.first().map(PathBuf::as_path)),
         }
