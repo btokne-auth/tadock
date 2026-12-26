@@ -2,6 +2,7 @@
 
 pub mod case;
 pub mod clock;
+pub mod colour;
 pub mod convert;
 pub mod files;
 pub mod keys;

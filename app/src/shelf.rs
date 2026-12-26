@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::Kind;
-use tadock_core::pinned::Details;
+use tadock_core::pinned::{Details, too_many_pins};
 use tadock_core::store::{Shelved, Store, What};
 use tadock_core::{files, say};
 
@@ -25,7 +25,7 @@ const UNDO: Duration = Duration::from_secs(5);
 /// closed.
 const UNDO_CHANGE: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
-const SORRY: Duration = Duration::from_secs(4);
+pub const SORRY: Duration = Duration::from_secs(4);
 const OPENING: Duration = Duration::from_millis(1600);
 /// The most letters in a name that is made from a text or a link.
 pub const LONGEST_NAME: usize = 80;
@@ -537,8 +537,11 @@ impl Shelf {
     fn pin(&self, id: i64) {
         let Some(on) = self.get(id) else { return };
         let (path, details) = (on.value.into(), on.pin);
-        self.computer.pin(Fed { id: Some(id), name: on.name, words: on.words, path, details });
-        self.ui().invoke_fold();
+        if self.computer.pin(Fed { id: Some(id), name: on.name, words: on.words, path, details }) {
+            self.ui().invoke_fold();
+        } else {
+            self.say(id, &too_many_pins(), SORRY, false);
+        }
     }
 
     /// The mouse pulls it out of the panel, to another app. It stays on the shelf, too.

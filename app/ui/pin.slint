@@ -8,10 +8,14 @@ import { CatHead, CatPaw, CatPaws, Mood } from "cat.slint";
 // held: it's dragged over the cat, so it's as small as a card in the hand.
 export enum PinMode { open, crop, draw, small, held }
 
-// One pen: a round spot in its colour.
+// The colours of the four pens. The last one is the marker.
+export struct Inks { first: color, second: color, third: color, marker: color }
+
+// One pen: a round spot in its colour. On the picked one, a small arrow says that its colour can be changed.
 component PenButton inherits Spot {
     in property <color> ink;
     in property <bool> on;
+    in property <bool> opens;
     width: 26px;
     height: 26px;
     Rectangle {
@@ -21,7 +25,17 @@ component PenButton inherits Spot {
         border-width: 1px;
         border-color: Look.pen-line;
     }
+    if on && opens: Icon { x: 5px; y: 5px; size: 16px; commands: Drawings.down; tint: Look.on-ink(ink); }
     if on: Rectangle { border-radius: 13px; border-width: 2px; border-color: Look.focus; }
+}
+
+// Where the picked colour is in all of them.
+component Ring {
+    in property <color> ink;
+    width: 16px;
+    height: 16px;
+    Rectangle { border-radius: 8px; background: ink; border-width: 2.5px; border-color: Look.box; }
+    Rectangle { border-radius: 8px; border-width: 1px; border-color: Look.pen-line; }
 }
 
 // Something to hold on to, at a corner of the box while cropping.
@@ -180,7 +194,8 @@ export component Pinned inherits Window {
     in property <physical-length> crop-y;
     in property <physical-length> crop-w;
     in property <physical-length> crop-h;
-    in property <int> pen; // 0: red, 1: black, 2: white, 3: the marker
+    in property <int> pen; // the picked one, from 0 to 3
+    in property <Inks> inks: { first: Look.pen-red, second: Look.pen-black, third: Look.pen-white, marker: Look.pen-marker };
     in property <bool> can-undo;
     // Made small.
     in property <bool> paw;
@@ -193,7 +208,7 @@ export component Pinned inherits Window {
     // The mouse is on something to click, so it doesn't move the pin.
     out property <bool> on-link: name-spot.has-hover || crop-button.has-hover || draw-button.has-hover || small-button.has-hover
         || unpin-button.has-hover || all-button.has-hover || done-button.has-hover || undo-button.has-hover
-        || red.has-hover || black.has-hover || white.has-hover || marker.has-hover || naming;
+        || first-pen.has-hover || second-pen.has-hover || third-pen.has-hover || marker.has-hover || naming;
     out property <bool> on-text: input.has-hover;
     out property <float> solid: mode == PinMode.small ? small.solid : 1;
     callback start-crop();
@@ -203,7 +218,7 @@ export component Pinned inherits Window {
     callback start-name();
     callback name-it(); // what is in new-name
     callback show-all();
-    callback pick-pen(int);
+    callback pick-pen(int); // the same one again: another colour for it
     callback undo();
     callback done();
     callback check-mouse();
@@ -225,7 +240,8 @@ export component Pinned inherits Window {
     out property <physical-length> from-x: from + whole((wide - w) / 2);
     property <length> panel-w: wide + 2 * whole(8px);
     property <length> panel-h: h + whole(8px) + whole(36px);
-    property <length> bar-y: from + h + 4px;
+    out property <length> bar-y: from + h + 4px;
+    pure public function pen-x(i: int) -> length { return from - 2px + i * 27px; }
     property <length> bar-end: from + wide; // where the last button ends
     property <length> tools-end: bar-end - 14px; // the corner stays free for resizing
 
@@ -312,10 +328,10 @@ export component Pinned inherits Window {
     }
 
     all-button := Button { visible: mode == PinMode.crop; x: from - 2px; y: bar-y; width: self.min-width; height: 28px; radius: 8px; pad: 8px; link: true; text: "Show all"; clicked => { root.show-all(); } }
-    red := PenButton { visible: mode == PinMode.draw; x: from - 2px; y: bar-y + 1px; ink: Look.pen-red; on: pen == 0; clicked => { root.pick-pen(0); } }
-    black := PenButton { visible: mode == PinMode.draw; x: from + 25px; y: bar-y + 1px; ink: Look.pen-black; on: pen == 1; clicked => { root.pick-pen(1); } }
-    white := PenButton { visible: mode == PinMode.draw; x: from + 52px; y: bar-y + 1px; ink: Look.pen-white; on: pen == 2; clicked => { root.pick-pen(2); } }
-    marker := PenButton { visible: mode == PinMode.draw; x: from + 79px; y: bar-y + 1px; ink: Look.pen-marker; on: pen == 3; clicked => { root.pick-pen(3); } }
+    first-pen := PenButton { visible: mode == PinMode.draw; x: pen-x(0); y: bar-y + 1px; ink: inks.first; on: pen == 0; opens: true; clicked => { root.pick-pen(0); } }
+    second-pen := PenButton { visible: mode == PinMode.draw; x: pen-x(1); y: bar-y + 1px; ink: inks.second; on: pen == 1; opens: true; clicked => { root.pick-pen(1); } }
+    third-pen := PenButton { visible: mode == PinMode.draw; x: pen-x(2); y: bar-y + 1px; ink: inks.third; on: pen == 2; opens: true; clicked => { root.pick-pen(2); } }
+    marker := PenButton { visible: mode == PinMode.draw; x: pen-x(3); y: bar-y + 1px; ink: inks.marker; on: pen == 3; opens: true; clicked => { root.pick-pen(3); } }
     undo-button := IconButton { visible: mode == PinMode.draw; off: !can-undo; x: from + 110px; y: bar-y; width: 28px; height: 28px; size: 18px; icon: Drawings.undo; clicked => { root.undo(); } }
     done-button := Button {
         visible: mode == PinMode.crop || mode == PinMode.draw;
@@ -380,6 +396,94 @@ export component PinList inherits Window {
             Text { x: 10px; text: name; color: Look.text; vertical-alignment: center; }
         }
         if line > 0: Line { x: 15px; y: 5px + line * 32px + 5px; width: parent.width - 30px; }
+    }
+    Timer {
+        interval: 300ms;
+        running: hot;
+        triggered => { check-mouse(); }
+    }
+}
+
+// Another colour for a pen: twelve that are ready, and all the others.
+export component PenColours inherits Window {
+    title: "TaDock pen colours";
+    background: transparent;
+    default-font-family: "Geist";
+    default-font-size: 14px;
+    default-font-weight: 400;
+    in property <[color]> ready;
+    in property <color> ink; // what the pen has now
+    in-out property <bool> any; // all colours show
+    // The colours with one hue, and all hues. Then where the picked one is in them, from 0 to 1.
+    in property <image> shades;
+    in property <image> hues;
+    in property <float> strong;
+    in property <float> light;
+    in property <float> hue;
+    in property <bool> hot; // the mouse is on it
+    callback pick(int); // one of the twelve
+    callback more(); // or less
+    callback pull-shade(float, float); // how strong and how light, from 0 to 1
+    callback pull-hue(float);
+    callback let-go();
+    callback check-mouse();
+    out property <length> rim: 14px; // room for the shadow
+    out property <length> shades-w: 164px;
+    out property <length> shades-h: 92px;
+    out property <length> hues-h: 14px;
+    out property <length> canvas-w: 184px + 2 * rim;
+    property <length> least-h: 113px + 2 * rim;
+    out property <length> most-h: least-h + shades-h + hues-h + 18px; // with all colours
+    out property <length> canvas-h: any ? most-h : least-h;
+    pure function part(at: length, all: length) -> float { return max(0, min(1, at / all)); }
+    Rectangle {
+        x: rim; y: rim; width: canvas-w - 2 * rim; height: canvas-h - 2 * rim;
+        border-radius: 12px;
+        background: Look.popover;
+        border-width: 1px;
+        border-color: Look.outline;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Look.shadow.with-alpha(0.22);
+        for ink[i] in ready: PenButton {
+            x: 9px + Math.mod(i, 6) * 28px; y: 9px + floor(i / 6) * 28px;
+            ink: ink;
+            on: ink == root.ink;
+            clicked => { root.pick(i); }
+        }
+        Line { x: 10px; y: 71px; width: parent.width - 20px; }
+        Spot {
+            x: 5px; y: 76px; width: parent.width - 10px; height: 32px;
+            clicked => { root.more(); }
+            Text { x: 8px; text: "Any colour"; color: Look.text; vertical-alignment: center; }
+            Icon { x: parent.width - 25px; y: 7px; size: 18px; commands: any ? Drawings.up : Drawings.down; tint: Look.muted; }
+        }
+        if any: Rectangle {
+            x: 10px; y: 112px; width: shades-w; height: shades-h;
+            Rectangle { border-radius: 8px; clip: true; Image { width: 100%; height: 100%; image-fit: fill; source: shades; } }
+            Ring { x: strong * parent.width - 8px; y: (1 - light) * parent.height - 8px; ink: root.ink; }
+            shade-area := TouchArea {
+                function pull() { root.pull-shade(part(self.mouse-x, self.width), 1 - part(self.mouse-y, self.height)); }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.pull(); }
+                    if (e.kind == PointerEventKind.up) { root.let-go(); }
+                }
+                moved => { self.pull(); }
+            }
+        }
+        if any: Rectangle {
+            x: 10px; y: 112px + shades-h + 9px; width: shades-w; height: hues-h;
+            Rectangle { border-radius: hues-h / 2; clip: true; Image { width: 100%; height: 100%; image-fit: fill; source: hues; } }
+            Ring { x: hues-h / 2 + hue * (parent.width - hues-h) - 8px; y: hues-h / 2 - 8px; ink: hsv(hue * 360, 1, 1); }
+            hue-area := TouchArea {
+                function pull() { root.pull-hue(part(self.mouse-x - hues-h / 2, self.width - hues-h)); }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.pull(); }
+                    if (e.kind == PointerEventKind.up) { root.let-go(); }
+                }
+                moved => { self.pull(); }
+            }
+        }
     }
     Timer {
         interval: 300ms;

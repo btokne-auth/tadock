@@ -28,8 +28,8 @@ mod shelf;
 #[path = "../src/turned.rs"]
 mod turned;
 
-use pinned::{Fed, Pixels, Sheet};
-use pretend::{Paper, Pretend, made, newest_view, pass, words};
+use pinned::{Fed, Pixels, Sheet, offer};
+use pretend::{Paper, Pretend, made, newest_view, pass, too_many_pins, words};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
@@ -359,6 +359,9 @@ fn main() {
     due("Team lunch", "Due now, 2:15 PM");
     snap("snap, something is due");
     pass(9000);
+    desk.too_many_pins();
+    snap("snap, too many pins");
+    pass(5000);
     ui.global::<Snap>().invoke_copy();
     snap("snap, copied");
     ui.global::<Snap>().invoke_edit();
@@ -795,6 +798,10 @@ fn main() {
     snap("shelf with a pin");
     point(200.0, row(0.0));
     snap("shelf, mouse on a pin");
+    too_many_pins(true);
+    click(90.0, row(0.0));
+    snap("shelf, too many pins");
+    too_many_pins(false);
     ui.invoke_fold();
     pass(1000);
 
@@ -891,8 +898,8 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
     ];
     for (name, mode, size, dark, set) in looks {
         if mode == PinMode::Draw && !sheet.can_undo() {
-            line(&mut sheet, Pen::Red, &ring, 31);
-            line(&mut sheet, Pen::Marker, &mark, 20);
+            line(&mut sheet, Pen::RED, &ring, 31);
+            line(&mut sheet, Pen::MARKER, &mark, 20);
         }
         let pin = Pinned::new().unwrap();
         let view = newest_view();
@@ -965,6 +972,27 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
         let size = ((list.get_canvas_w() * scale) as u32, (list.get_canvas_h() * scale) as u32);
         view.set_size(PhysicalSize::new(size.0, size.1));
         view.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(60.0, 66.0) });
+        done(name, &draw(&view, size), size.0, size.1, dark);
+    }
+    let blue = Pen { ink: [37, 99, 235], marker: false };
+    let looks = [
+        ("pen colours", Pen::RED, false, false),
+        ("pen colours, dark", Pen::WHITE, false, true),
+        ("marker colours", Pen::MARKER, false, false),
+        ("pen colours, any", blue, true, false),
+        ("marker colours, any, dark", Pen::MARKER, true, true),
+    ];
+    for (name, pen, any, dark) in looks {
+        let colours = PenColours::new().unwrap();
+        let view = newest_view();
+        colours.show().unwrap();
+        colours.global::<Look>().set_dark(dark);
+        view.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        offer(&colours, pen, |_| {}, |_| {});
+        if any {
+            colours.invoke_more();
+        }
+        let size = ((colours.get_canvas_w() * scale) as u32, (colours.get_canvas_h() * scale) as u32);
         done(name, &draw(&view, size), size.0, size.1, dark);
     }
 }

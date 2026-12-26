@@ -1,8 +1,12 @@
 //! A pinned snap without its window: the picture, the part of it that shows, what is drawn on it, and its
-//! name. There is no Windows code in here, so it can be tested anywhere.
+//! name. And the colours for its pens. There is no Windows code in here, so it can be tested anywhere.
 
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use crate::{Inks, PenColours};
+use slint::{Color, ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, Weak};
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
+use tadock_core::colour::{Rgb, Shade};
 use tadock_core::pinned::{Crop, Details, Pen, Stroke, draw};
 use tadock_core::resize::resize;
 
@@ -175,4 +179,121 @@ pub fn tidy_name(name: &str) -> Option<String> {
     let words = name.split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty());
     let name: String = words.collect::<Vec<_>>().join(" ").chars().take(LONGEST_NAME).collect();
     Some(name.trim_end().to_string()).filter(|name| !name.is_empty())
+}
+
+// The colours
+
+fn paint([r, g, b]: Rgb) -> Color {
+    Color::from_rgb_u8(r, g, b)
+}
+
+/// The four round buttons.
+pub fn inks(pens: [Pen; 4]) -> Inks {
+    let [first, second, third, marker] = pens.map(|pen| paint(pen.ink));
+    Inks { first, second, third, marker }
+}
+
+/// Every colour with this hue. Stronger to the right, and darker to the bottom.
+fn shades(hue: f32, (w, h): (u32, u32)) -> Image {
+    let part = |at: u32, all: u32| at as f32 / (all.max(2) - 1) as f32;
+    let colour = |x, y| Shade { hue, strong: part(x, w), light: 1.0 - part(y, h) }.rgb();
+    fill((w, h), colour)
+}
+
+/// All hues next to each other. The first and the last one have a round end.
+fn hues((w, h): (u32, u32)) -> Image {
+    let (end, room) = (h as f32 / 2.0, (w as f32 - h as f32).max(1.0));
+    let hue = |x: u32| ((x as f32 + 0.5 - end) / room).clamp(0.0, 1.0);
+    fill((w, h), |x, _| Shade { hue: hue(x), strong: 1.0, light: 1.0 }.rgb())
+}
+
+fn fill((w, h): (u32, u32), colour: impl Fn(u32, u32) -> Rgb) -> Image {
+    let mut picture = Pixels::new(w, h);
+    for (i, pixel) in picture.make_mut_slice().iter_mut().enumerate() {
+        let [r, g, b] = colour(i as u32 % w, i as u32 / w);
+        *pixel = Rgb8Pixel { r, g, b };
+    }
+    Image::from_rgb8(picture)
+}
+
+/// Another colour for a pen.
+struct Mixer {
+    ui: Weak<PenColours>,
+    pen: Pen,
+    shade: Cell<Shade>,
+    change: Box<dyn Fn(Pen)>,
+}
+
+impl Mixer {
+    /// Shows this one, and where it is in the field with all colours.
+    fn show(&self, ink: Rgb, shade: Shade) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let old = self.shade.replace(shade);
+        if ui.get_any() && old.hue != shade.hue {
+            self.show_shades(&ui);
+        }
+        ui.set_ink(paint(ink));
+        ui.set_hue(shade.hue);
+        ui.set_strong(shade.strong);
+        ui.set_light(shade.light);
+    }
+
+    fn show_shades(&self, ui: &PenColours) {
+        let size = |w: f32, h: f32| {
+            let scale = ui.window().scale_factor();
+            ((w * scale).round() as u32, (h * scale).round() as u32)
+        };
+        ui.set_shades(shades(self.shade.get().hue, size(ui.get_shades_w(), ui.get_shades_h())));
+        if ui.get_hues().size().width == 0 {
+            ui.set_hues(hues(size(ui.get_shades_w(), ui.get_hues_h())));
+        }
+    }
+
+    fn pull(&self, shade: Shade) {
+        self.show(shade.rgb(), shade);
+        (self.change)(Pen { ink: shade.rgb(), ..self.pen });
+    }
+}
+
+/// Lets someone pick another colour for this pen. `change` hears about every new one, also while the mouse still
+/// pulls. `over` comes when the mouse lets go, and is true if one of the twelve was picked, so this can close.
+pub fn offer(ui: &PenColours, pen: Pen, change: impl Fn(Pen) + 'static, over: impl Fn(bool) + 'static) {
+    let (others, over) = (pen.others(), Rc::new(over));
+    let mixer = Rc::new(Mixer {
+        ui: ui.as_weak(),
+        pen,
+        shade: Cell::new(Shade::of(pen.ink, 0.0)),
+        change: Box::new(change),
+    });
+    ui.set_ready(ModelRc::from(others.map(|other| paint(other.ink))));
+    ui.set_any(false);
+    mixer.show(pen.ink, mixer.shade.get());
+
+    let (me, done) = (mixer.clone(), over.clone());
+    ui.on_pick(move |i| {
+        if let Some(other) = others.get(i as usize) {
+            me.show(other.ink, Shade::of(other.ink, me.shade.get().hue));
+            (me.change)(*other);
+            done(true);
+        }
+    });
+    let me = mixer.clone();
+    ui.on_more(move || {
+        if let Some(ui) = me.ui.upgrade() {
+            ui.set_any(!ui.get_any());
+            if ui.get_any() {
+                me.show_shades(&ui);
+            }
+        }
+    });
+    let me = mixer.clone();
+    ui.on_pull_shade(move |strong, light| me.pull(Shade { strong, light, ..me.shade.get() }));
+    ui.on_pull_hue(move |hue| {
+        let old = mixer.shade.get();
+        // Black, white and grey look the same in every hue. Whoever looks for one there wants a real colour.
+        let grey = old.strong < 0.15 || old.light < 0.15;
+        let strong = if mixer.pen.marker { 0.5 } else { 0.85 };
+        mixer.pull(if grey { Shade { hue, strong, light: 0.9 } } else { Shade { hue, ..old } });
+    });
+    ui.on_let_go(move || over(false));
 }

@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
+use tadock_core::pinned::Pen;
 use tadock_core::store::{Opened, Store};
 use tadock_core::{Keys, Moment};
 use windows_sys::Win32::Foundation::{
@@ -444,7 +445,8 @@ impl Notch {
     fn style(&self) -> Style {
         let look = self.ui.global::<Look>();
         let paw = self.ui.global::<Settings>().get_paw();
-        Style { dark: look.get_dark(), calm: look.get_calm(), cat: look.get_cat(), paw }
+        let pens = self.desk.pens();
+        Style { dark: look.get_dark(), calm: look.get_calm(), cat: look.get_cat(), paw, pens }
     }
 
     /// The alarm rang, the laptop woke up, or its clock was changed.
@@ -805,6 +807,9 @@ impl Notch {
 
     /// The picture stays on the screen, right where the box was.
     fn pin_snap(&self) {
+        if pin::is_full() {
+            return self.desk.too_many_pins();
+        }
         let Some((shot, at)) = self.shot.take() else { return };
         let name = self.ui.global::<Snap>().get_name();
         pin::add(self.hwnd, &shot, at, &name, &self.desk.snap_text(), self.style());
@@ -1179,6 +1184,20 @@ pub fn pulled_along() {
 pub fn pin_fed(fed: Fed) {
     PINNED.replace(Some(fed));
     unsafe { PostMessageW(our_window(), PIN_FED, 0, 0) };
+}
+
+/// What pins are drawn on with.
+pub fn pens() -> [Pen; 4] {
+    with_notch(|notch| Some(notch.desk.pens())).unwrap_or(Pen::FIRST)
+}
+
+/// One of them has another colour now. It's saved with `keep_pens`.
+pub fn set_pen(which: usize, pen: Pen) {
+    with_notch(|notch| notch.desk.set_pen(which, pen));
+}
+
+pub fn keep_pens() {
+    with_notch(|notch| notch.desk.keep_pens());
 }
 
 /// A pin is dragged, and the mouse is here now. True if the cat would take it.

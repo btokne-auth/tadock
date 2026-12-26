@@ -455,7 +455,7 @@ impl Film {
                 let sheet = &mut pin.as_ref().expect("there is a pin").sheet.borrow_mut();
                 let at = (x * self.scale, y * self.scale);
                 if i == 0 {
-                    sheet.pen_down(Pen::Red, Pen::Red.wide() * self.scale, at);
+                    sheet.pen_down(Pen::RED, Pen::RED.wide() * self.scale, at);
                 } else {
                     sheet.pen_to(at);
                 }

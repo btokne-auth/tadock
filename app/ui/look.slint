@@ -76,12 +76,17 @@ export global Look {
     out property <color> key-side: dark ? #1f2225 : #9aa5ab;
     out property <color> key-down: dark ? #2c5a4c : #d3e9e2;
     out property <color> dim: #0000006b;
-    // The pens for a pinned snap, and the line around each. The same as in core/src/pinned.rs.
+    // The pens for a pin until someone picks other colours, and the line around each. The same as in
+    // core/src/pinned.rs, where the ones to pick from are.
     out property <color> pen-red: #d92d20;
     out property <color> pen-black: #1b1c1e;
     out property <color> pen-white: #ffffff;
     out property <color> pen-marker: #ffd65c;
     out property <color> pen-line: dark ? #ffffff4d : #00000038;
+    // A drawing on top of this colour, so that it shows.
+    public pure function on-ink(ink: color) -> color {
+        return ink.red * 0.3 + ink.green * 0.59 + ink.blue * 0.11 > 150 ? #1b1c1ecc : #ffffff;
+    }
     out property <color> box: #ffffff; // around the part of a snap that is kept
     out property <color> box-edge: #4c4f55; // so that also shows on white
     // Looks see-through, but still feels the mouse.

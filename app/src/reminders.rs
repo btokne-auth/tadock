@@ -8,18 +8,19 @@ use crate::history::History;
 use crate::pinned::Fed;
 use crate::rows::show;
 use crate::saving::Saving;
-use crate::shelf::{LONGEST_NAME, Load, Put, Shelf, in_short as named};
+use crate::shelf::{LONGEST_NAME, Load, Put, SORRY, Shelf, in_short as named};
 use crate::{
     Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker,
     Reminders, Settings, Shelf as Screen, Snap, TaDock,
 };
-use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
+use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::sound::{Hold, Own, Part};
 use tadock_core::store::{Draft, Reminder, Store, Ticked};
@@ -64,8 +65,9 @@ pub trait Computer {
     fn idle(&self) -> Duration;
     /// Puts back the picture that was just unpinned.
     fn pin_again(&self);
-    /// Pins something from the shelf. If it's still on the screen, that one comes to the front.
-    fn pin(&self, fed: Fed);
+    /// Pins something from the shelf. If it's still on the screen, that one comes to the front. False if there are
+    /// too many pins already.
+    fn pin(&self, fed: Fed) -> bool;
 
     /// Lets the user pick a file or a folder. The answer comes later, with `Desk::chosen`.
     fn choose(&self, wish: Wish);
@@ -275,6 +277,10 @@ pub struct Desk {
     changed: Cell<bool>,
     /// Which sample is in the empty field.
     sample: Cell<usize>,
+    /// What pins are drawn on with.
+    pens: Cell<[Pen; 4]>,
+    /// The card of a snap says for a moment that there are too many pins.
+    too_many: Timer,
     /// The user's own sound, with the part that is picked on the screen.
     own: RefCell<Option<Own>>,
     /// The part that is being kept right now.
@@ -349,6 +355,8 @@ impl Desk {
             snapped: RefCell::default(),
             changed: Cell::new(true),
             sample: Cell::new(0),
+            pens: Cell::new(Pen::FIRST),
+            too_many: Timer::default(),
             own: RefCell::default(),
             cutting: Cell::new(None),
         });
@@ -534,6 +542,7 @@ impl Desk {
         });
         settings.set_case_copies(self.setting("case", "shows") == "copies");
         settings.set_paw(self.setting("small pins", "cat") == "paw");
+        self.pens.set(read_pens(&self.setting("pens", "")));
         settings.set_hides(self.setting("sharing", "shown") == "hidden");
         settings.set_cat_name(self.setting("cat name", "").into());
         settings.set_version(env!("CARGO_PKG_VERSION").into());
@@ -1872,6 +1881,7 @@ impl Desk {
         card.set_has_time(when.is_some());
         card.set_has_text(!found.text.is_empty());
         card.set_copied(false);
+        card.set_sorry("".into());
         ui.set_menu(false);
         ui.set_mode(Mode::Snapped);
     }
@@ -1915,6 +1925,36 @@ impl Desk {
     /// The text in the last snap, while its card is there.
     pub fn snap_text(&self) -> String {
         self.snapped.borrow().as_ref().map(|found| found.text.clone()).unwrap_or_default()
+    }
+
+    /// The snap wasn't pinned, because there are as many pins as there can be. It can still be kept, and pinned
+    /// later.
+    pub fn too_many_pins(&self) {
+        Snap::get(&self.ui()).set_sorry(too_many_pins().into());
+        let me = self.me.clone();
+        self.too_many.start(TimerMode::SingleShot, SORRY, move || {
+            if let Some(desk) = me.upgrade() {
+                Snap::get(&desk.ui()).set_sorry("".into());
+            }
+        });
+    }
+
+    pub fn pens(&self) -> [Pen; 4] {
+        self.pens.get()
+    }
+
+    /// One of them has another colour now, also for the next pins.
+    pub fn set_pen(&self, which: usize, pen: Pen) {
+        let mut pens = self.pens.get();
+        if let Some(old) = pens.get_mut(which) {
+            *old = pen;
+        }
+        self.pens.set(pens);
+    }
+
+    /// Saves them, once the mouse has let go.
+    pub fn keep_pens(&self) {
+        self.set("pens", &pens_in_words(self.pens.get()));
     }
 
     /// A picture was taken off the screen. True if TaDock can offer to put it back: not while it's busy

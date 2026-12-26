@@ -1,14 +1,25 @@
 //! A snap that is pinned on the screen: the part of it that shows, what is drawn on it, where it goes when
 //! it's small, and how all of that is saved on the shelf.
 
+use crate::colour::{Rgb, hex, read_hex};
 use crate::resize::Side;
 use std::fmt::{self, Write};
 use std::str::FromStr;
 
+/// How many pins there can be at a time, the small ones too. Each one takes about 4 MB for a third of a screen,
+/// and TaDock has to stay light.
+pub const MOST_PINS: usize = 10;
 /// Nobody draws more than this in one go.
 const MOST_POINTS: usize = 20_000;
 /// The curves of a line are drawn as short straight pieces, about this long.
 const PIECE: f32 = 2.0;
+/// How light a marker is at least, from 0 to 1.
+const LEAST_LIGHT: f32 = 0.62;
+
+/// What it says when someone wants one more.
+pub fn too_many_pins() -> String {
+    format!("{MOST_PINS} pins already. Unpin one first.")
+}
 
 /// The part of a snap that shows, in its own pixels.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,40 +70,86 @@ impl Crop {
     }
 }
 
+/// What a line is drawn with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Pen {
-    Red,
-    Black,
-    White,
-    /// Yellow, wide, and what is under it still shows.
-    Marker,
+pub struct Pen {
+    pub ink: Rgb,
+    /// It's wide, and what is under it still shows.
+    pub marker: bool,
 }
 
 impl Pen {
-    pub const ALL: [Pen; 4] = [Pen::Red, Pen::Black, Pen::White, Pen::Marker];
+    pub const RED: Pen = Pen { ink: [217, 45, 32], marker: false };
+    pub const BLACK: Pen = Pen { ink: [27, 28, 30], marker: false };
+    pub const WHITE: Pen = Pen { ink: [255, 255, 255], marker: false };
+    pub const MARKER: Pen = Pen { ink: [255, 214, 92], marker: true };
+    /// The ones that are there until the user picks other colours. The last one always is the marker.
+    pub const FIRST: [Pen; 4] = [Pen::RED, Pen::BLACK, Pen::WHITE, Pen::MARKER];
+    /// The colours to pick from, the way they show in two rows: strong ones for a pen, and light ones for the
+    /// marker, like on real ones.
+    const INKS: [&str; 12] = [
+        "#d92d20", "#ee7a1a", "#f2c21a", "#2f9e54", "#1497a6", "#2563eb", //
+        "#7c3fd6", "#df4f96", "#8a5a3b", "#1b1c1e", "#8b9198", "#ffffff",
+    ];
+    const LIGHT_INKS: [&str; 12] = [
+        "#ff9e94", "#ffb867", "#ffd65c", "#9be28c", "#7fdedb", "#8fc4ff", //
+        "#c9aeff", "#ff9fcb", "#d8b48f", "#dcef5f", "#a9afb6", "#d3d7db",
+    ];
+    /// They have names, so a TaDock from before there were other colours still reads them.
+    const NAMES: [&str; 4] = ["red", "black", "white", "marker"];
 
-    fn word(self) -> &'static str {
-        match self {
-            Pen::Red => "red",
-            Pen::Black => "black",
-            Pen::White => "white",
-            Pen::Marker => "marker",
-        }
-    }
-
-    fn colour(self) -> [f32; 3] {
-        match self {
-            Pen::Red => [217.0, 45.0, 32.0],
-            Pen::Black => [27.0, 28.0, 30.0],
-            Pen::White => [255.0, 255.0, 255.0],
-            Pen::Marker => [255.0, 214.0, 92.0],
-        }
+    /// The ones that this one can become with one click.
+    pub fn others(self) -> [Pen; 12] {
+        let inks = if self.marker { Pen::LIGHT_INKS } else { Pen::INKS };
+        inks.map(|ink| Pen { ink: read_hex(ink).unwrap_or(self.ink), ..self })
     }
 
     /// How wide its line is on the screen, at 100% zoom.
     pub fn wide(self) -> f32 {
-        if self == Pen::Marker { 16.0 } else { 3.5 }
+        if self.marker { 16.0 } else { 3.5 }
     }
+
+    /// What it leaves on the picture. A dark marker is as light as a blue one from a shop, or nobody could read
+    /// what is under it.
+    fn colour(self) -> [f32; 3] {
+        let ink = self.ink.map(f32::from);
+        let light = (ink[0] * 0.3 + ink[1] * 0.59 + ink[2] * 0.11) / 255.0;
+        let white =
+            if self.marker && light < LEAST_LIGHT { (LEAST_LIGHT - light) / (1.0 - light) } else { 0.0 };
+        ink.map(|part| part + (255.0 - part) * white)
+    }
+}
+
+impl fmt::Display for Pen {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        match Pen::FIRST.iter().position(|first| first == self) {
+            Some(i) => out.write_str(Pen::NAMES[i]),
+            None => write!(out, "{}{}", if self.marker { "marker" } else { "" }, hex(self.ink)),
+        }
+    }
+}
+
+impl FromStr for Pen {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Pen, ()> {
+        if let Some(i) = Pen::NAMES.iter().position(|name| *name == text) {
+            return Ok(Pen::FIRST[i]);
+        }
+        let (marker, ink) = text.strip_prefix("marker").map_or((false, text), |ink| (true, ink));
+        read_hex(ink).map(|ink| Pen { ink, marker }).ok_or(())
+    }
+}
+
+/// All four, the way they're saved: "red #2563eb white marker".
+pub fn pens_in_words(pens: [Pen; 4]) -> String {
+    pens.map(|pen| pen.to_string()).join(" ")
+}
+
+/// Whatever isn't right becomes the one from the start.
+pub fn read_pens(text: &str) -> [Pen; 4] {
+    let mut words = text.split(' ').map(|word| word.parse::<Pen>().ok());
+    Pen::FIRST.map(|first| words.next().flatten().filter(|pen| pen.marker == first.marker).unwrap_or(first))
 }
 
 type Point = (f32, f32);
@@ -179,7 +236,7 @@ pub fn draw(pixels: &mut [u8], (w, h): (i32, i32), stroke: &Stroke) {
             }
         }
     }
-    let (ink, marker) = (stroke.pen.colour(), stroke.pen == Pen::Marker);
+    let (ink, marker) = (stroke.pen.colour(), stroke.pen.marker);
     let on_dark = marker && is_dark(pixels, (w, h), stroke.points[0]);
     for (i, part) in cover.into_iter().enumerate().filter(|(_, part)| *part > 0) {
         let at = ((top as usize + i / wide) * w as usize + left as usize + i % wide) * 3;
@@ -244,7 +301,7 @@ impl fmt::Display for Details {
         let (Crop { x, y, w, h }, (left, top)) = (self.crop, self.at);
         writeln!(out, "pin {} {} {x} {y} {w} {h} {left} {top} {}", self.size.0, self.size.1, self.wide)?;
         for stroke in &self.strokes {
-            write!(out, "{} {:.1}", stroke.pen.word(), stroke.wide)?;
+            write!(out, "{} {:.1}", stroke.pen, stroke.wide)?;
             stroke.points.iter().try_for_each(|(x, y)| write!(out, " {x:.1} {y:.1}"))?;
             out.write_char('\n')?;
         }
@@ -268,7 +325,7 @@ impl FromStr for Details {
         }
         let stroke = |line: &str| {
             let (pen, numbers) = line.split_once(' ')?;
-            let pen = Pen::ALL.into_iter().find(|other| other.word() == pen)?;
+            let pen = pen.parse().ok()?;
             let numbers = numbers.split(' ').map(|n| n.parse::<f32>().ok());
             let numbers = numbers.map(|n| n.filter(|n| n.abs() < 1e5)).collect::<Option<Vec<f32>>>()?;
             let (wide, points) = numbers.split_first()?;

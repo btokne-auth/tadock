@@ -1,20 +1,21 @@
 //! A snap that stays on top of other windows until someone unpins it.
 //!
-//! Drag it to move it, and drag a side or a corner to resize it. It can be cropped and drawn on, it has a
-//! name, and it can be small at the side of the screen. Dropped on the cat, it goes on the shelf. It only
+//! Drag it to move it, and drag a side or a corner to resize it. It can be cropped and drawn on in any colour, it
+//! has a name, and it can be small at the side of the screen. Dropped on the cat, it goes on the shelf. It only
 //! takes the keyboard while someone crops it, draws on it or types its name.
 
 use crate::clipboard::{copy, copy_picture};
 use crate::computer::{or_sorry, read_pixels, save_pixels, say_sorry, shelf_folder, wide};
 use crate::keyboard::{Keyboard, held};
 use crate::picture::Picture;
-use crate::pinned::{Fed, Pixels, Sheet, tidy_name};
+use crate::pinned::{Fed, Pixels, Sheet, inks, offer, tidy_name};
 use crate::reader::Shot;
 use crate::turned::turned;
 use crate::window::{
-    WM_MOUSELEAVE, carried, carry, follow_sharing, mouse, newest_view, no_fading, say_when_it_leaves,
+    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, mouse, newest_view, no_fading, pens,
+    say_when_it_leaves, set_pen,
 };
-use crate::{Cat, Look, PinList, PinMode, Pinned, Turned};
+use crate::{Cat, Look, PenColours, PinList, PinMode, Pinned, Turned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{
@@ -27,7 +28,7 @@ use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::time::Duration;
 use tadock_core::files;
-use tadock_core::pinned::{Crop, Details, Pen, free_spot};
+use tadock_core::pinned::{Crop, Details, MOST_PINS, Pen, free_spot};
 use tadock_core::resize::Side;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -43,9 +44,12 @@ pub const UNPIN: u32 = WM_APP + 5;
 pub const FEED: u32 = WM_APP + 12;
 /// Sent to the pin when something in the list was picked. This waits until that click is over.
 const PICKED: u32 = WM_APP + 1;
+/// The same after a click on the pen that is picked already, with its number.
+const RECOLOUR: u32 = WM_APP + 2;
 
 const NAME: &str = "TaDockPin";
 const LIST_NAME: &str = "TaDockPinList";
+const COLOURS_NAME: &str = "TaDockPenColours";
 /// A new one takes this much of the screen at most. The rest is for the work next to it.
 const MOST_AT_FIRST: f32 = 0.75;
 /// It can grow to this many times its own size.
@@ -70,12 +74,15 @@ const AT_SIDE: f32 = 26.0;
 const OUTSIDE: f32 = 0.34;
 /// How far the mouse is inside of the card that it holds.
 const IN_HAND: (f32, f32) = (24.0, 18.0);
+/// How far the colours are from the frame, or from the pens.
+const APART: f32 = 6.0;
 /// How long it says what was copied.
 const SAY: Duration = Duration::from_millis(1600);
 
 thread_local! {
     static PINS: RefCell<Vec<Rc<Pin>>> = const { RefCell::new(Vec::new()) };
     static LIST: RefCell<Option<Rc<List>>> = const { RefCell::new(None) };
+    static COLOURS: RefCell<Option<Rc<Colours>>> = const { RefCell::new(None) };
     /// The app that had the keyboard before a pin took it.
     static BEFORE: Cell<HWND> = const { Cell::new(null_mut()) };
 }
@@ -88,6 +95,7 @@ pub struct Style {
     pub cat: Cat,
     /// Small ones are a paw, and not a cat.
     pub paw: bool,
+    pub pens: [Pen; 4],
 }
 
 // A see-through window that Slint draws into
@@ -97,6 +105,8 @@ struct Pane {
     view: Rc<MinimalSoftwareWindow>,
     scale: Cell<f32>,
     mouse_inside: Cell<bool>,
+    /// The mouse button is down, in a window that only has things to click.
+    pressed: Cell<bool>,
 }
 
 type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -123,7 +133,8 @@ impl Pane {
         }
         no_fading(hwnd);
         follow_sharing(hwnd);
-        let pane = Pane { hwnd, view, scale: Cell::new(1.0), mouse_inside: Cell::new(false) };
+        let (mouse_inside, pressed) = (Cell::new(false), Cell::new(false));
+        let pane = Pane { hwnd, view, scale: Cell::new(1.0), mouse_inside, pressed };
         pane.follow_zoom(unsafe { GetDpiForWindow(hwnd) });
         Some(pane)
     }
@@ -154,6 +165,56 @@ impl Pane {
             say_when_it_leaves(self.hwnd);
         }
         new
+    }
+
+    /// The mouse in a window that only has things to click. None if the message is about something else.
+    fn click(&self, message: u32, l: LPARAM) -> Option<LRESULT> {
+        let (position, button) = (self.spot(l), PointerEventButton::Left);
+        match message {
+            WM_MOUSEMOVE => {
+                self.mouse_came();
+                self.send(WindowEvent::PointerMoved { position });
+            }
+            WM_MOUSELEAVE => {
+                self.mouse_inside.set(false);
+                if !self.pressed.get() {
+                    self.send(WindowEvent::PointerExited);
+                }
+            }
+            WM_LBUTTONDOWN => {
+                self.pressed.set(true);
+                unsafe { SetCapture(self.hwnd) };
+                self.send(WindowEvent::PointerMoved { position });
+                self.send(WindowEvent::PointerPressed { position, button });
+            }
+            WM_LBUTTONUP => {
+                self.pressed.set(false);
+                unsafe { ReleaseCapture() };
+                self.send(WindowEvent::PointerReleased { position, button });
+            }
+            // Something else took the mouse away.
+            WM_CAPTURECHANGED => {
+                if self.pressed.replace(false) {
+                    self.send(WindowEvent::PointerExited);
+                }
+            }
+            WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
+                unsafe { SetCursor(LoadCursorW(null_mut(), IDC_ARROW)) };
+                return Some(1);
+            }
+            _ => return None,
+        }
+        Some(0)
+    }
+
+    /// Windows doesn't always say when the mouse left. True if it isn't here anymore.
+    fn lost_mouse(&self) -> bool {
+        let lost = !self.pressed.get() && unsafe { WindowFromPoint(mouse()) } != self.hwnd;
+        if lost {
+            self.mouse_inside.set(false);
+            self.send(WindowEvent::PointerExited);
+        }
+        lost
     }
 
     /// Draws what changed. It hardly ever changes, so the picture isn't kept. Windows has its own copy.
@@ -278,6 +339,8 @@ pub struct Pin {
     crop: Cell<Crop>,
     all: Cell<(POINT, f32)>,
     pen: Cell<usize>,
+    /// The colours for this pen were open until the mouse button went down.
+    had_colours: Cell<Option<usize>>,
     place: Cell<Place>,
     /// Its picture has to be made again.
     stale: Cell<bool>,
@@ -308,9 +371,7 @@ pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: 
 
 /// Pins something from the shelf again, the way it was. If it's still on the screen, that one opens.
 pub fn add_fed(owner: HWND, fed: Fed, style: Style) {
-    let id = |pin: &Rc<Pin>| pin.fed.as_ref().and_then(|fed| fed.id);
-    let there = PINS.with_borrow(|pins| pins.iter().find(|pin| id(pin) == fed.id).cloned());
-    if let Some(pin) = there {
+    if let Some(pin) = from_shelf(fed.id) {
         return pin.open();
     }
     let details = fed.details.parse::<Details>().ok();
@@ -380,15 +441,33 @@ pub fn take_off(window: HWND) -> Option<Rc<Pin>> {
     Some(pin)
 }
 
-/// The windows of all pins that are on the screen, and of the list.
+/// The windows of all pins that are on the screen, of the list, and of the colours.
 pub fn windows() -> Vec<HWND> {
     let list = LIST.with_borrow(|list| list.as_ref().map(|list| list.pane.hwnd));
-    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.pane.hwnd).chain(list).collect())
+    let colours = COLOURS.with_borrow(|colours| colours.as_ref().map(|colours| colours.pane.hwnd));
+    PINS.with_borrow(|pins| pins.iter().map(|pin| pin.pane.hwnd).chain(list).chain(colours).collect())
 }
 
 pub fn take_all_off() {
     LIST.take();
+    COLOURS.take();
     PINS.take();
+}
+
+/// There are as many as there can be. The small ones count, too.
+pub fn is_full() -> bool {
+    PINS.with_borrow(|pins| pins.len() >= MOST_PINS)
+}
+
+/// The one that came from this row of the shelf, if it's still on the screen.
+fn from_shelf(id: Option<i64>) -> Option<Rc<Pin>> {
+    let its = |pin: &Rc<Pin>| pin.fed.as_ref().and_then(|fed| fed.id);
+    PINS.with_borrow(|pins| pins.iter().find(|pin| id.is_some() && its(pin) == id).cloned())
+}
+
+/// This one can be on the screen: it's there already, or there's a place left.
+pub fn fits(fed: &Fed) -> bool {
+    !is_full() || from_shelf(fed.id).is_some()
 }
 
 /// Draws the ones that changed.
@@ -397,6 +476,9 @@ pub fn draw_all(style: Style) {
     pins.iter().for_each(|pin| pin.draw(style));
     if let Some(list) = LIST.with_borrow(Clone::clone) {
         list.draw(style);
+    }
+    if let Some(colours) = COLOURS.with_borrow(Clone::clone) {
+        colours.draw(style);
     }
 }
 
@@ -433,6 +515,7 @@ impl Pin {
             crop: Cell::new(crop),
             all: Cell::new((at, 1.0)),
             pen: Cell::new(0),
+            had_colours: Cell::new(None),
             place: Cell::new(Place { left: false, top: 0, room: room_at(at) }),
             stale: Cell::new(true),
             fades: Cell::new(false),
@@ -457,8 +540,7 @@ impl Pin {
         ui.on_show_all(on(|pin| pin.set_box(Crop::whole(pin.sheet.borrow().whole()))));
         ui.on_pick_pen(move |pen| {
             if let Some(pin) = find(hwnd) {
-                pin.pen.set(pen as usize);
-                pin.ui.set_pen(pen);
+                pin.pick_pen(pen as usize);
             }
         });
         ui.on_undo(on(Pin::undo));
@@ -628,6 +710,7 @@ impl Pin {
         look.set_calm(style.calm);
         look.set_cat(style.cat);
         self.ui.set_paw(style.paw);
+        self.ui.set_inks(inks(style.pens));
         if self.stale.replace(false) {
             let sheet = self.sheet.borrow();
             match self.mode.get() {
@@ -732,6 +815,16 @@ impl Pin {
         ((spot(x, crop.x), spot(y, crop.y)), (0..w).contains(&x) && (0..h).contains(&y))
     }
 
+    /// The one that is picked already gets another colour.
+    fn pick_pen(&self, pen: usize) {
+        let again = self.pen.replace(pen) == pen;
+        self.ui.set_pen(pen as i32);
+        // If the colours were open, this click only closed them.
+        if again && self.had_colours.take() != Some(pen) {
+            unsafe { PostMessageW(self.pane.hwnd, RECOLOUR, pen, 0) };
+        }
+    }
+
     fn undo(&self) {
         self.sheet.borrow_mut().undo();
         self.ui.set_can_undo(self.sheet.borrow().can_undo());
@@ -764,6 +857,7 @@ impl Pin {
             self.name_it();
         }
         if matches!(self.mode.get(), PinMode::Crop | PinMode::Draw) {
+            COLOURS.take();
             self.sheet.borrow_mut().pen_up();
             self.set_mode(PinMode::Open);
             self.show_size();
@@ -941,7 +1035,7 @@ impl Pin {
     fn press(&self) {
         let Some(grab) = self.grab() else { return };
         if grab == Grab::Pen {
-            let (pen, at) = (Pen::ALL[self.pen.get() % 4], self.on_snap().0);
+            let (pen, at) = (pens()[self.pen.get() % 4], self.on_snap().0);
             let wide = pen.wide() * self.pane.scale.get() / self.zoom();
             self.sheet.borrow_mut().pen_down(pen, wide, at);
             self.stale.set(true);
@@ -1126,6 +1220,7 @@ impl Pin {
             }
             WM_RBUTTONDOWN => close_list(),
             WM_LBUTTONDOWN => {
+                self.had_colours.set(COLOURS.with_borrow(|colours| colours.as_ref().map(|open| open.pen)));
                 close_list();
                 let position = self.pane.spot(l);
                 self.pane.send(WindowEvent::PointerMoved { position });
@@ -1193,7 +1288,11 @@ impl Pin {
                 } else {
                     keyboard_went(l);
                     self.name_it();
+                    COLOURS.take();
                 }
+            }
+            WM_KEYDOWN if w as u16 == VK_ESCAPE && COLOURS.with_borrow(Option::is_some) => {
+                COLOURS.take();
             }
             WM_KEYDOWN if w as u16 == VK_ESCAPE => {
                 if self.ui.get_naming() {
@@ -1215,6 +1314,11 @@ impl Pin {
             PICKED => {
                 if let Some(act) = Act::ALL.get(w) {
                     self.act(*act);
+                }
+            }
+            RECOLOUR => {
+                if self.mode.get() == PinMode::Draw && w < 4 {
+                    Colours::open(self, w);
                 }
             }
             // It was dragged to a screen with another zoom level.
@@ -1327,13 +1431,11 @@ impl List {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         });
-        ui.on_check_mouse(move || {
-            if unsafe { WindowFromPoint(mouse()) } != hwnd
-                && let Some(list) = LIST.with_borrow(Clone::clone)
+        ui.on_check_mouse(|| {
+            if let Some(list) = LIST.with_borrow(Clone::clone)
+                && list.pane.lost_mouse()
             {
-                list.pane.mouse_inside.set(false);
                 list.ui.set_hot(false);
-                list.pane.send(WindowEvent::PointerExited);
             }
         });
         // Inside of the screen, and right beside the mouse if there's room.
@@ -1360,38 +1462,17 @@ impl List {
     }
 
     fn handle(&self, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
-        let button = PointerEventButton::Left;
+        if matches!(message, WM_MOUSEMOVE | WM_MOUSELEAVE) {
+            self.ui.set_hot(message == WM_MOUSEMOVE);
+        }
         match message {
-            WM_MOUSEMOVE => {
-                if self.pane.mouse_came() {
-                    self.ui.set_hot(true);
-                }
-                self.pane.send(WindowEvent::PointerMoved { position: self.pane.spot(l) });
-            }
-            WM_MOUSELEAVE => {
-                self.pane.mouse_inside.set(false);
-                self.ui.set_hot(false);
-                self.pane.send(WindowEvent::PointerExited);
-            }
-            WM_LBUTTONDOWN => {
-                let position = self.pane.spot(l);
-                self.pane.send(WindowEvent::PointerMoved { position });
-                self.pane.send(WindowEvent::PointerPressed { position, button });
-            }
-            WM_LBUTTONUP => {
-                self.pane.send(WindowEvent::PointerReleased { position: self.pane.spot(l), button });
-            }
-            WM_SETCURSOR if l as u16 as u32 == HTCLIENT => {
-                unsafe { SetCursor(LoadCursorW(null_mut(), IDC_ARROW)) };
-                return Some(1);
-            }
             WM_KEYDOWN if w as u16 == VK_ESCAPE => close_list(),
             WM_ACTIVATE if w as u16 as u32 == WA_INACTIVE => {
                 keyboard_went(l);
                 unsafe { PostMessageW(self.pane.hwnd, WM_CLOSE, 0, 0) };
             }
             WM_CLOSE | WM_DISPLAYCHANGE => close_list(),
-            _ => return None,
+            _ => return self.pane.click(message, l),
         }
         Some(0)
     }
@@ -1404,7 +1485,9 @@ impl Drop for List {
     }
 }
 
+/// And the colours of a pen.
 pub fn close_list() {
+    COLOURS.take();
     if let Some(list) = LIST.take() {
         give_back_keyboard(list.pane.hwnd);
         if let Some(pin) = find(list.pin) {
@@ -1416,6 +1499,100 @@ pub fn close_list() {
 unsafe extern "system" fn on_list_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let list = LIST.with_borrow(|list| list.clone().filter(|list| list.pane.hwnd == hwnd));
     match list.and_then(|list| list.handle(message, w, l)) {
+        Some(answer) => answer,
+        None => unsafe { DefWindowProcW(hwnd, message, w, l) },
+    }
+}
+
+// Another colour for a pen
+
+/// It never takes the keyboard, so the pin still hears Esc and Enter.
+struct Colours {
+    pane: Pane,
+    ui: PenColours,
+    owner: HWND,
+    pen: usize,
+    left: i32,
+    /// Its bottom if it's above the pens, or its top. Then there's room below, and all of the picture shows.
+    y: i32,
+    above: bool,
+}
+
+impl Colours {
+    /// It closes as soon as something else is clicked.
+    fn open(pin: &Pin, pen: usize) {
+        let (area, frame, room) = (pin.area(), pin.frame(), pin.room());
+        let Ok(ui) = PenColours::new() else { return };
+        let at = POINT { x: frame.left, y: frame.bottom };
+        let Some(pane) = Pane::new(COLOURS_NAME, on_colours_message, WS_EX_NOACTIVATE, at) else { return };
+        let hwnd = pane.hwnd;
+        // What is picked shows on the pin right away, and it's saved as soon as the mouse lets go.
+        offer(
+            &ui,
+            pens()[pen],
+            move |new| set_pen(pen, new),
+            move |picked| {
+                keep_pens();
+                if picked {
+                    unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+                }
+            },
+        );
+        ui.on_check_mouse(|| {
+            if let Some(colours) = COLOURS.with_borrow(Clone::clone)
+                && colours.pane.lost_mouse()
+            {
+                colours.ui.set_hot(false);
+            }
+        });
+        // There has to be room for all colours, so it doesn't jump when they open.
+        let (rim, apart) = (pane.px(ui.get_rim()), pane.px(APART));
+        let (wide, tall) = (pane.px(ui.get_canvas_w()), pane.px(ui.get_most_h()));
+        let above = frame.bottom + apart + tall - 2 * rim > room.bottom;
+        let y = match above {
+            true => (area.top + pin.pane.px(pin.ui.get_bar_y()) - apart + rim).max(room.top + tall - rim),
+            false => frame.bottom + apart - rim,
+        };
+        let left = (frame.left - rim).min(room.right + rim - wide).max(room.left - rim);
+        if ui.show().is_ok() {
+            COLOURS.set(Some(Rc::new(Colours { pane, ui, owner: pin.owner, pen, left, y, above })));
+        }
+    }
+
+    fn draw(&self, style: Style) {
+        Look::get(&self.ui).set_dark(style.dark);
+        let [w, h] = [self.ui.get_canvas_w(), self.ui.get_canvas_h()].map(|side| self.pane.px(side));
+        let top = if self.above { self.y - h } else { self.y };
+        self.pane.draw(RECT { left: self.left, top, right: self.left + w, bottom: top + h }, 1.0);
+        if unsafe { IsWindowVisible(self.pane.hwnd) } == 0 {
+            let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            unsafe { SetWindowPos(self.pane.hwnd, self.owner, 0, 0, 0, 0, how) };
+        }
+    }
+
+    fn handle(&self, message: u32, l: LPARAM) -> Option<LRESULT> {
+        if matches!(message, WM_MOUSEMOVE | WM_MOUSELEAVE) {
+            self.ui.set_hot(message == WM_MOUSEMOVE);
+        }
+        match message {
+            WM_MOUSEACTIVATE => return Some(MA_NOACTIVATE as LRESULT),
+            WM_CLOSE | WM_DISPLAYCHANGE => _ = COLOURS.take(),
+            _ => return self.pane.click(message, l),
+        }
+        Some(0)
+    }
+}
+
+impl Drop for Colours {
+    fn drop(&mut self) {
+        let _ = self.ui.hide();
+        unsafe { DestroyWindow(self.pane.hwnd) };
+    }
+}
+
+unsafe extern "system" fn on_colours_message(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let colours = COLOURS.with_borrow(|colours| colours.clone().filter(|colours| colours.pane.hwnd == hwnd));
+    match colours.and_then(|colours| colours.handle(message, l)) {
         Some(answer) => answer,
         None => unsafe { DefWindowProcW(hwnd, message, w, l) },
     }

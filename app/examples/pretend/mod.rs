@@ -16,6 +16,7 @@ use tadock_core::sound::{self, Listener, Own, Part};
 use tadock_core::{Keys, Moment, Sound};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
+thread_local!(static FULL: Cell<bool> = const { Cell::new(false) });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
 
 pub struct Paper;
@@ -43,6 +44,12 @@ pub fn pass(ms: u64) {
         CLOCK.set((CLOCK.get() + 16).min(end));
         slint::platform::update_timers_and_animations();
     }
+}
+
+/// From now on there are too many pins, or not anymore.
+#[allow(dead_code)]
+pub fn too_many_pins(full: bool) {
+    FULL.set(full);
 }
 
 /// What is in every text file here.
@@ -83,7 +90,9 @@ impl reminders::Computer for Pretend {
         Duration::ZERO
     }
     fn pin_again(&self) {}
-    fn pin(&self, _fed: Fed) {}
+    fn pin(&self, _fed: Fed) -> bool {
+        !FULL.get()
+    }
     fn choose(&self, _wish: Wish) {}
     fn cut_sound(&self, _file: &Path, _part: Part) {}
     fn has(&self, _way: Way) -> bool {

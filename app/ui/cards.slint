@@ -102,7 +102,7 @@ export component AimCard inherits Rectangle {
 // What was found in the box. Nothing is saved until "Remind me".
 export component SnappedCard inherits Rectangle {
     Title { text: Snap.name; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); }
-    Under { text: Snap.line; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
+    Under { text: Snap.sorry == "" ? Snap.line : Snap.sorry; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
     if Snap.has-time: Button {
         x: parent.width - 124px; y: 20px; width: 46px; height: 32px;
         radius: 8px;

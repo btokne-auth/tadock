@@ -27,7 +27,7 @@ mod shelf;
 mod turned;
 
 use convert::{News, Why};
-use pinned::{Fed, Pixels, Sheet, tidy_name};
+use pinned::{Fed, Pixels, Sheet, offer, tidy_name};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType};
@@ -76,6 +76,7 @@ struct Pretend {
     copied: Rc<RefCell<String>>,
     idle: Rc<Cell<u64>>,
     pins: Rc<Cell<u32>>,
+    full: Rc<Cell<bool>>,
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
     /// This Windows can leave a window out of what is shared.
@@ -114,9 +115,13 @@ impl reminders::Computer for Pretend {
     fn pin_again(&self) {
         self.pins.set(self.pins.get() + 1);
     }
-    fn pin(&self, fed: Fed) {
+    fn pin(&self, fed: Fed) -> bool {
+        if self.full.get() {
+            return false;
+        }
         let (id, words) = (fed.id.unwrap_or(0), fed.words.len());
         self.asked.borrow_mut().push(format!("pin {id}: {}, {}, {words}", fed.name, fed.path.display()));
+        true
     }
     fn choose(&self, wish: Wish) {
         let what = match wish {
@@ -219,6 +224,8 @@ struct Laptop {
     idle: Rc<Cell<u64>>,
     /// How many pictures are pinned.
     pins: Rc<Cell<u32>>,
+    /// There can't be more pins.
+    full: Rc<Cell<bool>>,
     /// What TaDock asked the computer to do with files.
     asked: Rc<RefCell<Vec<String>>>,
     has_word: Rc<Cell<bool>>,
@@ -238,7 +245,7 @@ impl Laptop {
         let (sounds, played) = (Rc::new(Cell::new(0)), Rc::<Cell<Option<(Sound, u32)>>>::default());
         let (copied, idle, pins) = (Rc::default(), Rc::default(), Rc::<Cell<u32>>::default());
         let (asked, has_word) = (Rc::<RefCell<Vec<String>>>::default(), Rc::new(Cell::new(true)));
-        let new_windows = Rc::new(Cell::new(true));
+        let (new_windows, full) = (Rc::new(Cell::new(true)), Rc::<Cell<bool>>::default());
         let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
         let computer = Pretend {
             now: now.clone(),
@@ -247,6 +254,7 @@ impl Laptop {
             copied: Rc::clone(&copied),
             idle: Rc::clone(&idle),
             pins: pins.clone(),
+            full: full.clone(),
             asked: asked.clone(),
             has_word: has_word.clone(),
             new_windows: new_windows.clone(),
@@ -264,6 +272,7 @@ impl Laptop {
             copied,
             idle,
             pins,
+            full,
             asked,
             has_word,
             new_windows,
@@ -2670,6 +2679,24 @@ fn pinning_and_unpinning() {
         l.desk.card_over(); // the window does this after pinning it
         assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Rest, 0));
     }
+    // There are ten already. The card says so for a moment, and its other buttons still work.
+    l.snap("Team lunch bukas 12nn");
+    l.desk.too_many_pins();
+    assert_eq!(
+        (l.ui.get_mode(), snap.get_sorry().as_str()),
+        (Mode::Snapped, "10 pins already. Unpin one first.")
+    );
+    l.wait(3000);
+    l.desk.too_many_pins();
+    l.wait(3000);
+    assert_eq!(snap.get_sorry(), "10 pins already. Unpin one first.");
+    l.wait(1100);
+    assert_eq!((snap.get_sorry().as_str(), l.found()), ("", "Team lunch | Tomorrow, 12:00 PM".into()));
+    l.desk.too_many_pins();
+    l.snap("");
+    assert_eq!((snap.get_sorry().as_str(), l.found()), ("", "Screenshot | No text in this one".into()));
+    l.desk.card_over();
+
     // Unpin can be taken back for a few seconds. The next one replaces it.
     assert!(l.desk.unpinned("Screenshot") && l.desk.unpinned("Team lunch"));
     assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Team lunch | Unpinned"));
@@ -2746,6 +2773,112 @@ fn a_pinned_picture_stays_perfectly_sharp() {
             }
         }
     }
+}
+
+/// The window with the colours, and what it says.
+struct Colours {
+    ui: PenColours,
+    view: Rc<MinimalSoftwareWindow>,
+    said: Rc<RefCell<Vec<String>>>,
+}
+
+impl Colours {
+    fn new(pen: Pen) -> Colours {
+        let ui = PenColours::new().unwrap();
+        let view = VIEWS.take().unwrap();
+        ui.show().unwrap();
+        let said = Rc::<RefCell<Vec<String>>>::default();
+        let (new, done) = (said.clone(), said.clone());
+        offer(
+            &ui,
+            pen,
+            move |pen| new.borrow_mut().push(pen.to_string()),
+            move |picked| done.borrow_mut().push(if picked { "picked" } else { "let go" }.into()),
+        );
+        let colours = Colours { ui, view, said };
+        colours.wait();
+        colours
+    }
+
+    fn wait(&self) {
+        CLOCK.set(CLOCK.get() + 400);
+        slint::platform::update_timers_and_animations();
+        let size = PhysicalSize::new(self.ui.get_canvas_w() as u32, self.ui.get_canvas_h() as u32);
+        self.view.set_size(size);
+        self.view.draw_if_needed(|_| {});
+    }
+
+    /// Presses the mouse at the first place, and lets go at the last. Returns what was said.
+    fn drag(&self, places: &[(f32, f32)]) -> Vec<String> {
+        self.said.borrow_mut().clear();
+        let (button, mut position) = (PointerEventButton::Left, LogicalPosition::default());
+        for (i, (x, y)) in places.iter().enumerate() {
+            position = LogicalPosition::new(*x, *y);
+            self.view.dispatch_event(WindowEvent::PointerMoved { position });
+            if i == 0 {
+                self.view.dispatch_event(WindowEvent::PointerPressed { position, button });
+            }
+        }
+        self.view.dispatch_event(WindowEvent::PointerReleased { position, button });
+        self.wait();
+        self.said.borrow().clone()
+    }
+
+    /// Where the picked one is among all colours: hue, strong and light, in percent.
+    fn at(&self) -> [i32; 3] {
+        [self.ui.get_hue(), self.ui.get_strong(), self.ui.get_light()].map(|n| (n * 100.0).round() as i32)
+    }
+}
+
+#[test]
+fn another_colour_for_a_pen() {
+    let l = Laptop::new();
+    let c = Colours::new(Pen::RED);
+    let more = (60.0, 106.0);
+    // The twelve that are ready. One click, and the window can close.
+    assert_eq!(c.drag(&[(176.0, 36.0)]), ["#2563eb", "picked"]);
+    assert_eq!(c.drag(&[(120.0, 64.0)]), ["black", "picked"]);
+    assert!(c.drag(&[(8.0, 8.0)]).is_empty() && c.drag(&[(50.0, 78.0)]).is_empty());
+    // All the others are below, and only there after a click.
+    let small = c.ui.get_canvas_h();
+    assert!(c.drag(&[(100.0, 126.0 + 40.0)]).is_empty());
+    assert!(c.drag(&[more]).is_empty() && c.ui.get_any());
+    assert_eq!(c.ui.get_canvas_h(), c.ui.get_most_h());
+    // The pen is still black. In the hues it becomes a real colour, and not another black.
+    assert_eq!(c.drag(&[(31.0 + 150.0 * 0.6, 234.0)]), ["#2270e6", "let go"]);
+    assert_eq!(c.at(), [60, 85, 90]);
+    // The mouse can leave the window while it pulls.
+    let said = c.drag(&[(100.0, 170.0), (300.0, 60.0), (600.0, -200.0)]);
+    assert_eq!((said.len(), said[1].as_str(), said[2].as_str()), (4, "#0066ff", "#0066ff"));
+    assert_eq!((c.drag(&[(24.0, 126.0)]), c.at()), (vec!["white".into(), "let go".into()], [60, 0, 100]));
+    assert_eq!(c.drag(&[(100.0, 170.0), (-9.0, 900.0)]).last().unwrap(), "let go");
+    assert_eq!(c.at(), [60, 0, 0]);
+    c.drag(&[(187.9, 126.1)]);
+    assert_eq!(c.drag(&[(100.0, 234.0), (900.0, 234.0)]).pop(), Some("let go".into()));
+    assert_eq!(c.at()[0], 100);
+    // Closed again. One of the twelve still works.
+    assert!(c.drag(&[more]).is_empty() && c.ui.get_canvas_h() == small);
+    assert_eq!(c.drag(&[(36.0, 64.0)]), ["#7c3fd6", "picked"]);
+
+    // The marker has lighter ones, and stays a marker.
+    let c = Colours::new(Pen::MARKER);
+    assert_eq!(c.drag(&[(64.0, 64.0)]), ["marker#ff9fcb", "picked"]);
+    assert_eq!(c.drag(&[(92.0, 36.0)]), ["marker", "picked"]);
+    let c = Colours::new(Pen { ink: [0, 0, 0], marker: true });
+    c.drag(&[more]);
+    assert_eq!(c.drag(&[(31.0, 234.0)]), ["marker#e67373", "let go"]);
+
+    // It takes the place of the old one, and it's still there the next time. The other three stay.
+    let blue = Pen { ink: [37, 99, 235], marker: false };
+    assert_eq!(l.desk.pens(), Pen::FIRST);
+    l.desk.set_pen(1, blue);
+    assert_eq!(l.desk.pens(), [Pen::RED, blue, Pen::WHITE, Pen::MARKER]);
+    l.ui.global::<Settings>().invoke_set_paw(true); // nothing was saved yet, so this is the old one again
+    assert_eq!(l.desk.pens(), Pen::FIRST);
+    l.desk.set_pen(1, blue);
+    l.desk.keep_pens();
+    l.ui.global::<Settings>().invoke_set_paw(false);
+    assert_eq!(l.desk.pens(), [Pen::RED, blue, Pen::WHITE, Pen::MARKER]);
 }
 
 /// A pin with this name, the way the window hands it over. `id` is its place on the shelf from before.
@@ -2836,7 +2969,16 @@ fn feeding_a_pin_to_the_cat() {
     l.asked.borrow_mut().clear();
     l.click_row(0, 424.0 - 12.0 - 62.0 - 168.0 + 48.0);
     assert_eq!((asked(&l), l.ui.get_small()), (pinned, true));
+    // Too many pins: the row says so for a moment, and the shelf stays open.
     open();
+    l.asked.borrow_mut().clear();
+    l.full.set(true);
+    l.click_row(0, 120.0);
+    assert_eq!((l.asked.borrow().len(), l.ui.get_small()), (0, false));
+    assert_eq!(l.shelf(), ["Lunch place | 10 pins already. Unpin one first. | Keep"]);
+    l.wait(4000);
+    assert_eq!(l.shelf(), ["Lunch place | 7 days left | Keep"]);
+    l.full.set(false);
     l.click_row(0, 424.0 - 12.0 - 62.0 - 85.0);
     assert_eq!(asked(&l), "copy /tadock/shelf/Lunch place.png");
     l.wait(1000);
@@ -2941,7 +3083,7 @@ fn drawing_and_cropping() {
     };
     assert!(!s.is_changed() && !s.can_undo());
     // The line shows while it's being drawn, and it stays when the pen goes up.
-    s.pen_down(Pen::Red, 6.0, (50.0, 50.0));
+    s.pen_down(Pen::RED, 6.0, (50.0, 50.0));
     assert!(red(&s, 50, 50) && !red(&s, 80, 50));
     assert!(s.pen_to((90.0, 50.0)) && !s.pen_to((90.2, 50.2)));
     assert!(red(&s, 80, 50));
@@ -2949,7 +3091,7 @@ fn drawing_and_cropping() {
     assert!(red(&s, 80, 50) && s.is_changed() && s.can_undo());
     s.pen_up(); // twice changes nothing
     assert!(!s.pen_to((10.0, 10.0)), "the pen isn't on it");
-    s.pen_down(Pen::Red, 6.0, (150.0, 80.0));
+    s.pen_down(Pen::RED, 6.0, (150.0, 80.0));
     s.pen_up();
     assert!(red(&s, 150, 80));
     s.undo();

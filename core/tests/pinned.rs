@@ -1,4 +1,4 @@
-use tadock_core::pinned::{Crop, Details, Pen, Stroke, draw, free_spot};
+use tadock_core::pinned::{Crop, Details, Pen, Stroke, draw, free_spot, pens_in_words, read_pens};
 use tadock_core::resize::Side;
 
 const SNAP: (i32, i32) = (200, 100);
@@ -60,7 +60,7 @@ fn drawing() {
     const RED: [u8; 3] = [217, 45, 32];
     const PAPER: [u8; 3] = [255; 3];
     let mut sheet = Sheet::new(255);
-    sheet.draw(Pen::Red, 4.0, &[(20.0, 50.0), (180.0, 50.0)]);
+    sheet.draw(Pen::RED, 4.0, &[(20.0, 50.0), (180.0, 50.0)]);
     assert_eq!((sheet.at(100, 49), sheet.at(100, 50), sheet.at(19, 50)), (RED, RED, RED));
     assert_eq!(
         (sheet.at(100, 46), sheet.at(100, 54), sheet.at(15, 50), sheet.at(185, 50)),
@@ -70,21 +70,21 @@ fn drawing() {
     assert!((640..720).contains(&count(&sheet)), "{}", count(&sheet));
     // A click is a dot.
     let mut sheet = Sheet::new(255);
-    sheet.draw(Pen::Black, 6.0, &[(50.0, 50.0)]);
+    sheet.draw(Pen::BLACK, 6.0, &[(50.0, 50.0)]);
     assert_eq!((sheet.at(50, 50), sheet.at(54, 50)), ([27, 28, 30], PAPER));
     assert!((20..50).contains(&count(&sheet)));
     // A bend is round, and doesn't reach the corner.
     let mut sheet = Sheet::new(255);
-    sheet.draw(Pen::Red, 4.0, &[(20.0, 80.0), (100.0, 10.0), (180.0, 80.0)]);
+    sheet.draw(Pen::RED, 4.0, &[(20.0, 80.0), (100.0, 10.0), (180.0, 80.0)]);
     assert_eq!((sheet.at(20, 80), sheet.at(180, 79), sheet.at(100, 10)), (RED, RED, PAPER));
     assert!((25..30).any(|y| sheet.at(100, y) == RED));
     // Over the sides, and completely outside of the snap.
     let mut sheet = Sheet::new(255);
-    sheet.draw(Pen::Red, 4.0, &[(-50.0, 50.0), (400.0, 50.0)]);
+    sheet.draw(Pen::RED, 4.0, &[(-50.0, 50.0), (400.0, 50.0)]);
     assert_eq!((sheet.at(0, 50), sheet.at(199, 50)), (RED, RED));
     let mut sheet = Sheet::new(255);
     for (x, y) in [(-90.0, -90.0), (900.0, 20.0), (50.0, 5000.0), (199.0, 99.0), (0.0, 0.0), (200.0, 100.0)] {
-        sheet.draw(Pen::Marker, 16.0, &[(x, y), (x + 3.0, y), (x, y + 9.0)]);
+        sheet.draw(Pen::MARKER, 16.0, &[(x, y), (x + 3.0, y), (x, y + 9.0)]);
     }
     assert_eq!(sheet.at(100, 50), PAPER);
 }
@@ -100,21 +100,71 @@ fn a_marker_never_hides_what_is_under_it() {
                 sheet.0[i..i + 3].fill(letter);
             }
         }
-        sheet.draw(Pen::Marker, 16.0, &[(20.0, 50.0), (180.0, 50.0)]);
+        sheet.draw(Pen::MARKER, 16.0, &[(20.0, 50.0), (180.0, 50.0)]);
         let ([r, g, b], [r2, _, b2]) = (sheet.at(40, 50), sheet.at(100, 50));
         assert!(r > b && g > b, "it's yellow: {r} {g} {b}");
         let light = |r: u8, b: u8| r as i32 + b as i32;
         assert!((light(r, b) - light(r2, b2)).abs() > 180, "{paper}: {r} {b} {r2} {b2}");
         // It isn't stronger where it crosses itself.
         let mut twice = Sheet::new(paper);
-        twice.draw(Pen::Marker, 16.0, &[(20.0, 50.0), (150.0, 50.0), (150.0, 52.0), (20.0, 52.0)]);
+        twice.draw(Pen::MARKER, 16.0, &[(20.0, 50.0), (150.0, 50.0), (150.0, 52.0), (20.0, 52.0)]);
         assert_eq!(twice.at(60, 50), [r, g, b]);
     }
 }
 
 #[test]
+fn a_marker_in_every_colour() {
+    // Black letters on white paper can be read through all of them, also through a black one.
+    for ink in [[0, 0, 0], [27, 28, 30], [37, 99, 235], [217, 45, 32], [47, 158, 84], [138, 90, 59], [255; 3]]
+    {
+        let mut sheet = Sheet::new(255);
+        for x in 90..110 {
+            for y in 45..55 {
+                let i = ((y * SNAP.0 + x) * 3) as usize;
+                sheet.0[i..i + 3].fill(20);
+            }
+        }
+        sheet.draw(Pen { ink, marker: true }, 16.0, &[(20.0, 50.0), (180.0, 50.0)]);
+        let light = |[r, g, b]: [u8; 3]| r as i32 * 30 + g as i32 * 59 + b as i32 * 11;
+        let (paper, letter) = (light(sheet.at(40, 50)), light(sheet.at(100, 50)));
+        assert!(paper - letter > 12_500, "{ink:?}: {paper} {letter}");
+    }
+    // The ones to pick from look like on the button, and the four from the start are in there.
+    for (first, pen) in Pen::FIRST.into_iter().zip(["red", "black", "white", "marker"]) {
+        let others = first.others();
+        assert!(others.contains(&first), "{pen}");
+        assert!(others.iter().all(|other| other.marker == first.marker));
+        for (i, other) in others.iter().enumerate() {
+            assert!(!others[..i].contains(other), "{pen}: {other} is there twice");
+            let mut sheet = Sheet::new(255);
+            sheet.draw(*other, 16.0, &[(20.0, 50.0), (180.0, 50.0)]);
+            let far = sheet.at(100, 50).iter().zip(other.ink).map(|(a, b)| a.abs_diff(b)).max();
+            assert!(far <= Some(if other.marker { 26 } else { 0 }), "{other}: {:?}", sheet.at(100, 50));
+        }
+    }
+    // A pen leaves exactly its own colour.
+    let mut sheet = Sheet::new(255);
+    sheet.draw(Pen { ink: [37, 99, 235], marker: false }, 4.0, &[(20.0, 50.0), (180.0, 50.0)]);
+    assert_eq!(sheet.at(100, 50), [37, 99, 235]);
+}
+
+#[test]
+fn saving_the_pens() {
+    assert_eq!(pens_in_words(Pen::FIRST), "red black white marker");
+    let blue = Pen { ink: [37, 99, 235], marker: false };
+    let pink = Pen { ink: [255, 105, 180], marker: true };
+    let mine = [blue, Pen::BLACK, blue, pink];
+    assert_eq!(pens_in_words(mine), "#2563eb black #2563eb marker#ff69b4");
+    assert_eq!(read_pens(&pens_in_words(mine)), mine);
+    // What isn't right is the one from the start, and the others stay.
+    assert_eq!(read_pens(""), Pen::FIRST);
+    assert_eq!(read_pens("#2563eb nonsense #12 marker#ff69b4 red"), [blue, Pen::BLACK, Pen::WHITE, pink]);
+    assert_eq!(read_pens("marker black white red"), Pen::FIRST);
+}
+
+#[test]
 fn how_close_the_pen_goes() {
-    let mut stroke = Stroke::new(Pen::Red, 3.0, (5.0, 5.0));
+    let mut stroke = Stroke::new(Pen::RED, 3.0, (5.0, 5.0));
     assert!(!stroke.go((5.4, 5.4)) && stroke.go((6.0, 5.0)) && !stroke.go((6.0, 5.0)));
     assert_eq!(stroke.points.len(), 2);
     for i in 0..50_000 {
@@ -147,12 +197,17 @@ fn a_place_at_the_side() {
 
 #[test]
 fn saving_a_pin() {
-    let mut line = Stroke::new(Pen::Marker, 16.25, (3.12, -2.0));
+    let mut line = Stroke::new(Pen::MARKER, 16.25, (3.12, -2.0));
     line.go((40.0, 20.06));
     let details = Details {
         size: SNAP,
         crop: crop(10, 20, 50, 30),
-        strokes: vec![line, Stroke::new(Pen::Red, 3.5, (9.0, 9.0))],
+        strokes: vec![
+            line,
+            Stroke::new(Pen::RED, 3.5, (9.0, 9.0)),
+            Stroke::new(Pen { ink: [1, 2, 3], marker: false }, 3.5, (8.0, 8.0)),
+            Stroke::new(Pen { ink: [1, 2, 3], marker: true }, 16.0, (7.0, 7.0)),
+        ],
         at: (-1200, 300),
         wide: 75,
         whole: "Room 204; whole (2).png".into(),
@@ -160,7 +215,8 @@ fn saving_a_pin() {
     let text = details.to_string();
     let back: Details = text.parse().unwrap();
     assert_eq!((back.size, back.crop, back.at, back.wide), (details.size, details.crop, details.at, 75));
-    assert_eq!((back.whole.as_str(), back.strokes.len()), ("Room 204; whole (2).png", 2));
+    assert_eq!(back.whole, "Room 204; whole (2).png");
+    assert!(back.strokes.iter().map(|s| s.pen).eq(details.strokes.iter().map(|s| s.pen)));
     assert_eq!(back.strokes[0].points, [(3.1, -2.0), (40.0, 20.1)]);
     assert_eq!(back.to_string(), text);
     // Nothing was changed.

@@ -1,6 +1,7 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
+use crate::pin;
 use crate::pinned::{Fed, Pixels};
 use crate::reminders::{Computer, Wish};
 use crate::shelf::Load;
@@ -120,8 +121,12 @@ impl Computer for Laptop {
         unsafe { PostMessageW(our_window(), PIN_AGAIN, 0, 0) };
     }
 
-    fn pin(&self, fed: Fed) {
-        pin_fed(fed);
+    fn pin(&self, fed: Fed) -> bool {
+        let fits = pin::fits(&fed);
+        if fits {
+            pin_fed(fed);
+        }
+        fits
     }
 
     fn choose(&self, wish: Wish) {
