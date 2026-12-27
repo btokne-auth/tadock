@@ -378,7 +378,9 @@ impl Notch {
             }
         }));
         self.ui.on_hide_for_an_hour(with(|n| {
-            n.away.set(Some(Laptop.now().plus(60)));
+            let back = Laptop.now().plus(60);
+            n.away.set(Some(back));
+            n.alarm.set(back);
             n.show_or_hide();
         }));
         self.ui.on_quit(with(|n| unsafe {
@@ -429,7 +431,7 @@ impl Notch {
             self.fit(false);
             self.draw();
             if let Some(next) = self.desk.next_wake() {
-                self.alarm.set(self.away.get().map_or(next, |back| back.min(next)));
+                self.alarm.set(self.away.get().unwrap_or(next));
             }
             let wait = slint::platform::duration_until_next_timer_update()
                 .map_or(u32::MAX, |d| d.as_millis().min(u32::MAX as u128 - 1) as u32 + 1);
@@ -453,11 +455,15 @@ impl Notch {
     /// The alarm rang, the laptop woke up, or its clock was changed.
     fn time_to_look(&self) {
         let now = Laptop.now();
-        if self.away.get().is_some_and(|back| back <= now) {
-            self.come_back();
-        }
-        if self.away.get().is_none() {
-            self.desk.check("While your laptop was off");
+        match self.away.get() {
+            // Not yet. If the clock was set back, it's still an hour at most.
+            Some(back) if back > now => {
+                let back = back.min(now.plus(60));
+                self.away.set(Some(back));
+                self.alarm.set(back);
+            }
+            Some(_) => self.come_back(),
+            None => self.desk.check("While your laptop was off"),
         }
         self.desk.tidy_up(&self.folder);
     }

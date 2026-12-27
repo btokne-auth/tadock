@@ -132,7 +132,8 @@ cargo run --release --example dragging
 - **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Pulling a file off the shelf into another app and hiding from screen sharing work on GitHub's Windows, and weren't heard from her laptop yet
 - **Done:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. On her laptop these work: pinning a PDF, a photo, a text and a snap, turning pages, drawing with a colour of her own, a new name for a pin, and the small cat at the side. Not heard yet: ten pins at a time, the settings in four groups, and Clear all
 - **Done:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`), and a pin takes less memory while nobody touches it (`d21.patch`). Both work on her laptop: a page of a PDF went from 10 MB to 2
-- **Built, waits for Pau's test:** a page of a PDF comes in the right size at any zoom of the screen (`d22.patch`). At 125% it had 56% more pixels than it needs
+- **Done:** a page of a PDF comes in the right size at any zoom of the screen (`d22.patch`). At 125% it had 56% more pixels than it needs. Pinned PDFs work with it on Pau's laptop
+- **Built, waits for Pau's test:** after "Hide for 1 hour" the cat comes back by itself, with the reminders that came due meanwhile, and Quit also closes an open window to pick a file or a folder (`d23.patch`)
 - **Next:** Pau tries that one, then releases `v0.1.3`. Then Android
 
 ## Project rules
@@ -141,6 +142,7 @@ cargo run --release --example dragging
 - No rotation, stretching or frosted glass in the UI. The light way of drawing can't do them.
 - Nothing runs on a timer while the cat naps. Wait for Windows to say something instead.
 - A reminder never disappears by itself. If it was missed, it waits for the user.
+- Whatever hides TaDock for a while also sets the alarm that brings it back. The alarm is only set again when a reminder changes, or when it's set by hand.
 - Must run on Windows 10 and 11 office laptops with 8 GB RAM, offline and without admin rights.
 - Never work around a company's IT restrictions.
 - Screenshots and reminders stay on the laptop.
