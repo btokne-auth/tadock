@@ -37,9 +37,14 @@ use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
 };
 use windows::core::w;
-use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND, RECT};
+use windows_sys::Win32::Foundation::{
+    ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND, RECT, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IPAPERSIZE, LOCALE_RETURN_NUMBER};
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, GetCurrentProcess, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, TerminateProcess,
+    WaitForSingleObject,
+};
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST,
     OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW,
@@ -59,6 +64,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// What the second copy is started with.
 pub const CONVERT: &str = "--convert";
 pub const CHOOSE: &str = "--choose";
+/// Tells that copy which TaDock wants the answer.
+const ASKED_BY: &str = "TADOCK_ASKED_BY";
 pub const OPEN: &str = "--open";
 pub const RECYCLE: &str = "--recycle";
 /// Nothing should take longer than this, except a question from Word that nobody answers.
@@ -157,7 +164,9 @@ pub fn choose(wish: Wish) {
         Wish::Sound | Wish::Part => "sound",
         Wish::Folder => "folder",
     };
-    let Ok(helper) = second_copy(CHOOSE).and_then(|mut command| command.arg(what).spawn()) else {
+    let us = std::process::id().to_string();
+    let started = second_copy(CHOOSE).and_then(|mut command| command.arg(what).env(ASKED_BY, us).spawn());
+    let Ok(helper) = started else {
         return say_sorry("Windows didn't let TaDock open the window to choose a file.");
     };
     CHOOSING.store(helper.id(), Ordering::Relaxed);
@@ -589,6 +598,7 @@ fn paper() -> Paper {
 /// named after that, nobody is asked. That's how GitHub tries a few sounds.
 pub fn serve_choose() {
     let what = std::env::args().nth(2).unwrap_or_default();
+    std::thread::spawn(close_with_tadock);
     let files = match std::env::args_os().nth(3) {
         Some(file) => vec![file.into()],
         None if what == "folder" => in_front("Save new files in this folder", ask_folder),
@@ -599,6 +609,19 @@ pub fn serve_choose() {
         && let Some(own) = files.first().and_then(|file| sound::take(file, part()))
     {
         println!("{PLAYS}{}", own.map(|own| own.to_string()).unwrap_or_default());
+    }
+}
+
+/// Without the TaDock that asked, nobody needs the answer. A window that stays open would also keep
+/// `TaDock.exe` in use, and then it can't be replaced with a newer one.
+fn close_with_tadock() {
+    let Some(asked) = std::env::var(ASKED_BY).ok().and_then(|id| id.parse().ok()) else { return };
+    unsafe {
+        let tadock = OpenProcess(PROCESS_SYNCHRONIZE, 0, asked);
+        if !tadock.is_null() && WaitForSingleObject(tadock, INFINITE) == WAIT_OBJECT_0 {
+            // Right away, whatever the window is doing. There is nothing to save.
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
     }
 }
 
