@@ -29,7 +29,7 @@ five tools: Snap, Convert, Snippets, Case and Shelf.
 
 * **It reads Taglish.** Type or snap "pasa report bukas 3pm", and the
   reminder is for tomorrow at 3:00 PM.
-* **It's light.** One file, about 4 MB of memory, and no processor time while
+* **It's light.** One file, about 5 MB of memory, and no processor time while
   the cat sleeps. [The numbers](#light-on-your-laptop).
 * **It works offline.** There's no account, and nothing leaves your laptop.
   [What it saves](#privacy).
@@ -356,14 +356,14 @@ folder, too, if you don't need it anymore.
 
 | | |
 |---|---|
-| Memory while the cat sleeps | about 4 MB |
+| Memory while the cat sleeps | about 5 MB |
 | Processor while the cat sleeps | 0% |
 | The app | one file, about 12 MB |
 
 The memory and the processor were measured on a Windows 11 laptop in December
 2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
 text, converting files and opening a PDF for a pin happen in a second copy that
-closes after it. A pin takes about 4 MB while it's on your screen.
+closes after it. A pin that you don't touch takes 1 to 2 MB, and a photo about 5.
 
 ## Privacy
 

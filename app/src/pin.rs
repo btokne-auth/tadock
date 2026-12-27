@@ -23,7 +23,8 @@ use crate::{Cat, Look, PenColours, PinList, PinMode, Pinned, Turned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{
-    ComponentHandle, Global, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, Timer, VecModel,
+    ComponentHandle, Global, Image, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, Timer,
+    VecModel,
 };
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
@@ -478,6 +479,12 @@ pub fn shown(number: u32, answer: Answer) -> Option<Went> {
     }
     let first = pin.waits().then_some(pages.on.id);
     let why = answer.page.map(|page| pin.show_page(page, zoom)).err();
+    if let Source::Picture(shower) | Source::Pdf(shower) = &pages.source {
+        // That was the only page, and nobody asked for it again, so the second copy isn't needed anymore.
+        if pages.book.borrow().count() == 1 && pages.asked.get().0 == question {
+            shower.done();
+        }
+    }
     match (first, why) {
         (Some(_), Some(_)) => PINS.with_borrow_mut(|pins| pins.retain(|other| !Rc::ptr_eq(other, &pin))),
         (None, Some(why)) => {
@@ -885,16 +892,26 @@ impl Pin {
         look.set_cat(style.cat);
         self.ui.set_paw(style.paw);
         self.ui.set_inks(inks(style.pens));
+        let mode = self.mode.get();
+        let pulled = self.hold.get().is_some_and(|hold| matches!(hold.grab, Grab::Resize(_)));
+        let changes = pulled || mode == PinMode::Draw;
+        let shown = if mode == PinMode::Small { (0, 0) } else { self.shown().1 };
         if self.stale.replace(false) {
+            if changes {
+                self.sheet.borrow_mut().wake();
+            }
             let sheet = self.sheet.borrow();
-            match self.mode.get() {
-                PinMode::Small | PinMode::Held => {
-                    let (glimpse, (w, h)) = sheet.glimpse(self.pane.scale.get());
-                    self.ui.set_glimpse(glimpse);
-                    self.ui.set_glimpse_w(w as f32);
-                    self.ui.set_glimpse_h(h as f32);
-                }
-                mode => self.ui.set_picture(sheet.picture(mode == PinMode::Crop, self.shown().1)),
+            if matches!(mode, PinMode::Small | PinMode::Held) {
+                let (glimpse, (w, h)) = sheet.glimpse(self.pane.scale.get());
+                self.ui.set_glimpse(glimpse);
+                self.ui.set_glimpse_w(w as f32);
+                self.ui.set_glimpse_h(h as f32);
+            } else {
+                self.ui.set_picture(sheet.picture(mode == PinMode::Crop, shown));
+            }
+            // This one is only needed again when someone opens it.
+            if mode == PinMode::Small {
+                self.ui.set_picture(Image::default());
             }
             self.pane.view.request_redraw();
         }
@@ -904,6 +921,9 @@ impl Pin {
         if self.ui.get_gone() {
             self.ui.set_gone(false);
             self.pane.draw(self.area(), solid);
+        }
+        if !changes {
+            self.sheet.borrow_mut().rest(shown);
         }
     }
 
@@ -1378,7 +1398,7 @@ impl Pin {
         let path = save_pixels(&file, &sheet.looks())?;
         let mut whole = String::new();
         if sheet.is_changed() {
-            let file = save_pixels(&format!("{file}, whole"), sheet.shot())?;
+            let file = save_pixels(&format!("{file}, whole"), &sheet.shot())?;
             whole = file.file_name()?.to_string_lossy().into_owned();
         }
         done(name, path, whole)

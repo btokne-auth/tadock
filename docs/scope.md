@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
-Last updated: Dec 26, 2026
-Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". Pau is testing it, and `d20.patch` has the first change after that.
+Last updated: Dec 27, 2026
+Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". Pau is testing it, and `d20.patch` and `d21.patch` have the first changes after that.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -133,6 +133,18 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | CPU when idle | about 0% | 0.0% |
 
 With all features (Dec 25): 4.0 MB of memory while the cat sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
+
+With `d20.patch` on Pau's laptop (Dec 27), all with 0% of the processor:
+
+| | Memory |
+|---|---|
+| The cat asleep, nothing pinned | 4.8 MB |
+| A small snap, with a line on it | 5.1 MB |
+| A text, while drawing on it | 6.7 MB |
+| A small page of a PDF, with two lines on it | 15.1 MB, too much |
+| The second copy that opens the PDF, until it closes | 28.6 MB |
+
+So `d21.patch` makes a pin lighter while nobody touches it, see "Light" in the part about `v0.1.3`.
 
 ## Stack
 | Part | Choice | Status |
@@ -304,7 +316,8 @@ As built for `v0.1.3` (Dec 26, asked by Pau):
 - **The file never changes.** Cropping, drawing and a new name only change the pin. A click on the row copies the file without them. Copy picture in the list of the pin gives a page with them. Only a text without a file gets its new name from the pin.
 - **A snap from Keep** stays a snap with the drawing of a picture in front of it, and a click copies it. It's TaDock's own picture, so what is drawn on it is in that copy, like for a pin.
 - **Sharp at any size:** when a small part of a page is made larger than it is, TaDock opens the file again and makes that page larger, up to 8 million pixels.
-- **Light:** a second copy of TaDock opens the file and hands over one page. It closes 20 seconds after the last page was turned. So a pinned page takes 4 to 5 MB, and nothing runs in between. A PDF of 100 pages takes as much as one with a single page.
+- **Light:** a second copy of TaDock opens the file and hands over one page. It closes 10 seconds after the last page was turned, and right away for a photo or a PDF with a single page. Nothing runs in between, and a PDF of 100 pages takes as much as one with a single page.
+- **Even lighter while nobody touches it** (changed after Pau's test, Dec 27): a page is made as large as the screen, also for a small pin, so it's sharp when someone pulls it larger. That took 3 MB, and twice as much with a line on it. Now it's folded as soon as nobody pulls it or draws on it: a page of text to about 4% of that, a photo to about two thirds. Opening it again takes a few milliseconds, and nothing of it gets lost. A small one at the side keeps no large picture at all. It's the same for snaps.
 - **Clicking Pin again** brings the pin that is there to the front. If the file can't be opened, the row says why: "It has a password", "Not found".
 - **Ten at a time,** open and small ones together. At the next one, Pin says "10 pins already. Unpin one first." Nothing is taken off by itself, Keep still works, and Undo can always bring one back.
 - **Colours:** a click on the pen that is already picked opens twelve colours, and Any colour. The new one takes the place of the old one, on every pin, until it's changed again. The marker has lighter ones and never hides what is below it, whatever its colour. Lines that are drawn already keep theirs, also on a pin that was kept with an older TaDock.

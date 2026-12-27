@@ -3557,13 +3557,13 @@ fn drawing_and_cropping() {
     let details = s.details(false, (-5, 20), 80, "Map, whole.png".into()).to_string();
     let details: Details = details.parse().unwrap();
     assert_eq!((details.at, details.wide, details.whole.as_str()), ((-5, 20), 80, "Map, whole.png"));
-    let mut again = Sheet::from(s.shot().clone(), &details);
+    let mut again = Sheet::from(s.shot(), &details);
     assert!(again.crop() == part && again.looks().as_bytes() == s.looks().as_bytes());
     again.undo();
     assert!(!red(&again, 20, 20) && !again.can_undo());
     again.undo(); // nothing left to take back
     // Another picture has that name now. It shows as it is.
-    let other = Sheet::from(sheet(60, 60).shot().clone(), &details);
+    let other = Sheet::from(sheet(60, 60).shot(), &details);
     assert!(!other.is_changed() && other.looks().width() == 60);
 
     // Small pictures of it keep their shape, also of a very long one.
@@ -3576,9 +3576,65 @@ fn drawing_and_cropping() {
     }
 }
 
+/// A pin that nobody touches takes less memory. Nobody should be able to tell, except in the Task Manager.
+#[test]
+fn a_pin_that_rests_looks_the_same() {
+    // Then its pixels are made again every time.
+    let is_folded = |s: &Sheet| {
+        let (one, two) = (s.shot(), s.shot());
+        one.as_bytes().as_ptr() != two.as_bytes().as_ptr()
+    };
+    let everything = |s: &Sheet| {
+        let pictures = [(true, (300, 200)), (true, (90, 60)), (false, (120, 80)), (false, (40, 27))]
+            .map(|(all, size)| s.picture(all, size).to_rgb8().unwrap().as_bytes().to_vec());
+        (pictures, s.shot().as_bytes().to_vec(), s.looks().as_bytes().to_vec(), s.glimpse(1.0).1)
+    };
+    let mut s = sheet(300, 200);
+    // The screen shows it in its own size, so there's nothing to save.
+    s.rest((300, 200));
+    assert!(!is_folded(&s));
+    let part = Crop { x: 60, y: 30, w: 150, h: 100 };
+    let draw = |s: &mut Sheet, y: f32| {
+        s.pen_down(Pen::RED, 6.0, (70.0, y));
+        s.pen_to((160.0, y + 30.0));
+        s.pen_up();
+    };
+    // Whatever was done to it, and also in the middle of it.
+    for step in 0..7 {
+        match step {
+            0 => {}
+            1 => draw(&mut s, 50.0),
+            2 => s.set_crop(part),
+            3 => s.wake(),
+            4 => draw(&mut s, 70.0),
+            5 => s.undo(),
+            _ => s.set_crop(Crop::whole(s.whole())),
+        }
+        let looks = everything(&s);
+        s.rest((120, 80));
+        assert!(is_folded(&s) && everything(&s) == looks, "step {step}");
+        s.wake();
+        assert!(everything(&s) == looks, "step {step}, and in use again");
+        s.rest((0, 0));
+        assert!(everything(&s) == looks, "step {step}, as a small one");
+    }
+    assert!(s.can_undo() && s.marks().strokes.len() == 1);
+
+    // Wild dots don't get smaller, so they stay the way they are.
+    let (mut dots, mut seed) = (Pixels::new(100, 100), 7_u32);
+    for part in dots.make_mut_bytes() {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *part = (seed >> 24) as u8;
+    }
+    let mut s = Sheet::new(dots);
+    let looks = everything(&s);
+    s.rest((50, 50));
+    assert!(!is_folded(&s) && everything(&s) == looks);
+}
+
 /// A white page that is this wide.
 fn page(at: usize, count: usize, w: u32) -> Shown {
-    Shown { at, count, picture: sheet(w, w * 3 / 2).shot().clone(), own: (400.0, 600.0), most: false }
+    Shown { at, count, picture: sheet(w, w * 3 / 2).shot(), own: (400.0, 600.0), most: false }
 }
 
 #[test]

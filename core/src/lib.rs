@@ -5,6 +5,7 @@ pub mod clock;
 pub mod colour;
 pub mod convert;
 pub mod files;
+pub mod fold;
 pub mod keys;
 pub mod letters;
 pub mod pinned;

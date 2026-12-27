@@ -76,7 +76,7 @@ cargo run --release --example dragging
 - `app/src/aim.rs`: the frozen screen that a box is dragged on.
 - `app/src/pin.rs`: the window of a pin: moving, resizing, cropping, drawing, naming, making it small, turning its pages, its list, and the colours of its pens.
 - `app/src/pinned.rs`: what is in that window: the picture, the part that shows, what was drawn, and picking a colour. `app/src/book.rs`: the pages of something from the shelf, each with its own crop and lines, and what the shelf remembers of them. `app/src/note.rs`: a text as pages of paper. No Windows code in these three. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
-- `app/src/show.rs`: opens a picture or a PDF for a pin in a second copy of TaDock, which hands over one page at a time and closes a little later.
+- `app/src/show.rs`: opens a picture or a PDF for a pin in a second copy of TaDock, which hands over one page at a time and closes a little later, or right away if there's only one.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
 - `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows.
 - `app/src/sound.rs`: plays the sound of a reminder, and turns a file that the user picked into a short WAV, with the media tools of Windows. That part runs in the second copy.
@@ -98,6 +98,7 @@ cargo run --release --example dragging
 - `core/src/colour.rs`: a colour as a hue, how strong and how light it is.
 - `core/src/letters.rs`: how wide the letters of Geist are, to cut a long name in the middle and to break a text into lines.
 - `core/src/resize.rs`: makes a picture smaller or bigger without making its text unreadable.
+- `core/src/fold.rs`: keeps a picture in less memory while nobody needs its pixels.
 - `core/src/case.rs`: changes the case of letters, and leaves names, links and short forms like DTR alone.
 - `core/src/convert/`: reads and writes documents. Everything becomes the same simple blocks first (`doc.rs`: headings, text, lists, tables, code), and those are written as another kind.
   - `docx_in.rs`, `docx_out.rs`: Word. `xlsx_in.rs`: Excel. `md_in.rs`: Markdown and plain text. `pdf_out.rs`: writes a PDF, with `font.rs`.
@@ -129,12 +130,14 @@ cargo run --release --example dragging
 - **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
 - **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
 - **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Not heard yet: pulling a file off the shelf into another app, and hiding from screen sharing
-- **In Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. Works on her laptop so far: pinning a PDF, turning its pages, and drawing on them
-- **Built, waits for Pau's test:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`)
+- **In Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. Works on her laptop so far: pinning a PDF, a text and a snap, turning pages, drawing with a colour of her own, and a new name for a pin
+- **In Pau's test:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`)
+- **Built, waits for Pau's test:** a pin takes less memory while nobody touches it (`d21.patch`). On her laptop, a page of a PDF took 10 MB
 - **Next:** Pau tests it, then releases `v0.1.3`. Then Android
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
+- What just sits on the screen keeps as little in memory as it can. Large pictures are folded, or made again when someone needs them (`Sheet::rest`).
 - No rotation, stretching or frosted glass in the UI. The light way of drawing can't do them.
 - Nothing runs on a timer while the cat naps. Wait for Windows to say something instead.
 - A reminder never disappears by itself. If it was missed, it waits for the user.

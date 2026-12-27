@@ -26,8 +26,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::WM_APP;
 pub const SHOW: &str = "--show";
 /// Sent to TaDock's window when a page is here, with the number of the `Shower`. It comes with an `Answer`.
 pub const SHOWN: u32 = WM_APP + 14;
-/// The second copy closes this long after the last page.
-const PATIENCE: Duration = Duration::from_secs(20);
+/// The second copy closes this long after the last page, or right away if there are no others.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// And if one page takes longer than this, it never comes.
 const LONGEST: Duration = Duration::from_secs(60);
 /// No page gets more pixels than this. That's sharp enough for a small part of it that fills the screen.
@@ -91,6 +91,12 @@ impl Shower {
         let helper = self.helper.clone();
         self.rest.start(TimerMode::SingleShot, PATIENCE, move || _ = helper.take());
         number
+    }
+
+    /// Nobody will turn to another page, so the second copy can close now.
+    pub fn done(&self) {
+        self.rest.stop();
+        self.helper.take();
     }
 
     fn start(&self, file: &Path) -> std::io::Result<()> {

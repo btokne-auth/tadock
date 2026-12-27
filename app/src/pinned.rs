@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use tadock_core::colour::{Rgb, Shade};
+use tadock_core::fold::Folded;
 use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw};
 use tadock_core::resize::resize;
 use tadock_core::store::Shelved;
@@ -73,30 +74,41 @@ pub enum Pinning {
 }
 
 pub struct Sheet {
-    /// The whole snap in its own size.
-    shot: Pixels,
-    /// The same, with every line that is done.
-    drawn: Pixels,
+    /// How large the whole snap is.
+    whole: (i32, i32),
+    /// All of it in its own size.
+    shot: Shot,
+    /// The same, with every line that is done. Only while someone changes it.
+    drawn: Option<Pixels>,
     /// The one that is being drawn.
     line: Option<Stroke>,
     strokes: Vec<Stroke>,
     crop: Crop,
 }
 
+/// The pixels of a snap. They take less memory while nobody needs them.
+enum Shot {
+    Open(Pixels),
+    Folded(Folded),
+    /// It doesn't get smaller, like a very grainy photo.
+    Stiff(Pixels),
+}
+
 fn size(picture: &Pixels) -> (i32, i32) {
     (picture.width() as i32, picture.height() as i32)
 }
 
-fn new_picture((w, h): (i32, i32), bytes: &[u8]) -> Pixels {
+fn new_picture((w, h): (i32, i32), fill: impl FnOnce(&mut [u8])) -> Pixels {
     let mut picture = Pixels::new(w as u32, h as u32);
-    picture.make_mut_bytes().copy_from_slice(bytes);
+    fill(picture.make_mut_bytes());
     picture
 }
 
 impl Sheet {
     pub fn new(shot: Pixels) -> Sheet {
-        let crop = Crop::whole(size(&shot));
-        Sheet { drawn: shot.clone(), shot, line: None, strokes: Vec::new(), crop }
+        let whole = size(&shot);
+        let (shot, crop) = (Shot::Open(shot), Crop::whole(whole));
+        Sheet { whole, shot, drawn: None, line: None, strokes: Vec::new(), crop }
     }
 
     /// The way it was when it was saved. If the whole snap isn't that large, it's another picture, and it
@@ -106,7 +118,6 @@ impl Sheet {
         if details.size == sheet.whole() {
             sheet.crop = details.crop;
             sheet.strokes = details.strokes.clone();
-            sheet.draw_all();
         }
         sheet
     }
@@ -116,9 +127,6 @@ impl Sheet {
         let mut sheet = Sheet::new(shot);
         let marks = marks.on(sheet.whole());
         (sheet.crop, sheet.strokes) = (marks.crop, marks.strokes);
-        if !sheet.strokes.is_empty() {
-            sheet.draw_all();
-        }
         sheet
     }
 
@@ -127,21 +135,49 @@ impl Sheet {
         Marks { size: self.whole(), crop: self.crop, strokes: self.strokes.clone() }
     }
 
-    fn draw_all(&mut self) {
-        self.drawn = self.shot.clone();
-        for stroke in &self.strokes {
-            draw(self.drawn.make_mut_bytes(), size(&self.shot), stroke);
-        }
-    }
-
     /// How large the whole snap is.
     pub fn whole(&self) -> (i32, i32) {
-        size(&self.shot)
+        self.whole
     }
 
     /// Without anything drawn on it.
-    pub fn shot(&self) -> &Pixels {
-        &self.shot
+    pub fn shot(&self) -> Pixels {
+        match &self.shot {
+            Shot::Open(shot) | Shot::Stiff(shot) => shot.clone(),
+            Shot::Folded(folded) => new_picture(self.whole, |pixels| folded.open(pixels)),
+        }
+    }
+
+    /// With every line that is done.
+    fn drawn(&self) -> Pixels {
+        self.drawn.clone().unwrap_or_else(|| {
+            let mut drawn = self.shot();
+            self.strokes.iter().for_each(|line| draw(drawn.make_mut_bytes(), self.whole, line));
+            drawn
+        })
+    }
+
+    // Memory
+
+    /// Someone changes it now. So its pixels stay at hand, and every step is quick.
+    pub fn wake(&mut self) {
+        if self.drawn.is_none() {
+            self.drawn = Some(self.drawn());
+        }
+    }
+
+    /// Nobody changes it now, so it takes less memory. `shown` is how large it is on the screen.
+    pub fn rest(&mut self, shown: (i32, i32)) {
+        self.drawn = None;
+        // The screen needs these pixels as they are, so folding them would only add to it.
+        if shown == self.whole && !self.is_changed() {
+            return;
+        }
+        if let Shot::Open(shot) = &self.shot {
+            let (folded, before) = (Folded::new(shot.as_bytes()), shot.as_bytes().len());
+            let smaller = folded.size() < before / 10 * 9;
+            self.shot = if smaller { Shot::Folded(folded) } else { Shot::Stiff(shot.clone()) };
+        }
     }
 
     pub fn crop(&self) -> Crop {
@@ -182,7 +218,9 @@ impl Sheet {
     /// The line is done.
     pub fn pen_up(&mut self) {
         if let Some(line) = self.line.take() {
-            draw(self.drawn.make_mut_bytes(), size(&self.shot), &line);
+            if let Some(drawn) = &mut self.drawn {
+                draw(drawn.make_mut_bytes(), self.whole, &line);
+            }
             self.strokes.push(line);
         }
     }
@@ -194,21 +232,22 @@ impl Sheet {
     /// Takes the last line back.
     pub fn undo(&mut self) {
         self.strokes.pop();
-        self.draw_all();
+        self.drawn = None;
     }
 
     // Pictures of it
 
     /// Everything of it, or only the part that shows, with what is drawn on it.
     fn part(&self, all: bool) -> Pixels {
-        let mut picture = self.drawn.clone();
+        let mut picture = self.drawn();
         if let Some(line) = &self.line {
-            draw(picture.make_mut_bytes(), self.whole(), line);
+            draw(picture.make_mut_bytes(), self.whole, line);
         }
-        if all || self.crop == Crop::whole(self.whole()) {
+        if all || !self.is_cropped() {
             return picture;
         }
-        new_picture((self.crop.w, self.crop.h), &self.crop.of(picture.as_bytes(), picture.width() as usize))
+        let part = self.crop.of(picture.as_bytes(), picture.width() as usize);
+        new_picture((self.crop.w, self.crop.h), |pixels| pixels.copy_from_slice(&part))
     }
 
     /// The same in another size.
@@ -218,7 +257,8 @@ impl Sheet {
             return Image::from_rgb8(part);
         }
         let from = (part.width() as usize, part.height() as usize);
-        Image::from_rgb8(new_picture((w, h), &resize(part.as_bytes(), from, (w as usize, h as usize))))
+        let new = resize(part.as_bytes(), from, (w as usize, h as usize));
+        Image::from_rgb8(new_picture((w, h), |pixels| pixels.copy_from_slice(&new)))
     }
 
     /// As it looks now, in its own pixels.
