@@ -20,7 +20,7 @@ mod drag {
     use std::ffi::c_void;
     use std::fs;
     use std::io::Write;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::ptr::{null, null_mut};
     use std::sync::Mutex;
@@ -410,8 +410,10 @@ mod drag {
         let held = HELD.lock().unwrap().join(", ");
         report(&format!("While it's dragged somewhere else: {look} ({asleep}, {awake}). Held by: {held}."));
         let came = CAME.lock().unwrap().take();
+        // Windows has more than one way to write the same folder.
+        let whole = |name: &Path| fs::canonicalize(name).unwrap_or(name.into());
         let how = match &came {
-            Some(name) if *name == file().to_string_lossy() => "it works".into(),
+            Some(name) if whole(Path::new(name)) == whole(&file()) => "it works".into(),
             Some(other) => format!("another thing came: {other}"),
             None => "nothing came".to_string(),
         };

@@ -363,7 +363,7 @@ folder, too, if you don't need it anymore.
 The memory and the processor were measured on a Windows 11 laptop in December
 2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
 text, converting files and opening a PDF for a pin happen in a second copy that
-closes after it. A pin that you don't touch takes 1 to 2 MB, and a photo about 5.
+closes after it. A pin that you don't touch takes 1 to 2 MB, and a photo about 4.
 
 ## Privacy
 

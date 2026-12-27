@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 27, 2026
-Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". Pau is testing it, and `d20.patch` and `d21.patch` have the first changes after that.
+Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". It works on Pau's laptop, also `d20.patch` and `d21.patch` with the changes after her first tests. `d22.patch` is the last one before the release.
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -88,7 +88,7 @@ As built in D9 (images):
 As built in D8:
 - **Which file:** Choose file opens the window of Windows, and TaDock folds while it's open. Or drag a file onto the cat, or anywhere on the Convert screen. One file at a time, except pictures. A file that wasn't converted yet is still there the next time.
 - **Where the new one goes:** next to the original, or to Downloads, or to any folder the user picks (asked by Pau, Dec 26). "Save in" on the Convert screen says which, and a click there changes it. Only the last three folders stay in the list, so it never gets long: a fourth takes the place of the oldest. The x under the mouse takes one off sooner, with Undo. That never touches the folder itself. It's the same setting as in Settings, so it stays until it's changed. If that name is taken, it becomes "Report (2).pdf". If the folder isn't there anymore, or Windows doesn't allow saving there, or the file was opened from inside a zip, it goes to Downloads. The card always says where it is.
-- **PDF to PNG:** 200 dots per inch. One page is one picture. More pages go in a folder, "Report pages".
+- **PDF to PNG:** 200 dots per inch, at any zoom of the screen (since `d22.patch`; before, it was 250 at 125%). One page is one picture. More pages go in a folder, "Report pages".
 - **Word and Excel** work in the background, with one of their own: nothing shows, macros are off, and the original is only read. What is already open in them isn't touched. If the user opens a document while they work and Windows hands it to that one, TaDock leaves it open.
 - **PDF to DOCX:** Word may first ask about converting the PDF. TaDock brings that message to the front and says "Word has a question for you". It doesn't change a setting in Word to hide it.
 - **Protected files** aren't opened. That includes a PDF that can be read but not copied from; only its pages can become pictures.
@@ -134,17 +134,18 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 
 With all features (Dec 25): 4.0 MB of memory while the cat sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
 
-With `d20.patch` on Pau's laptop (Dec 27), all with 0% of the processor:
+Memory of pins on Pau's laptop, from her screenshots of the Task Manager (Dec 27). The first column was too much, so `d21.patch` makes a pin lighter while nobody touches it:
 
-| | Memory |
-|---|---|
-| The cat asleep, nothing pinned | 4.8 MB |
-| A small snap, with a line on it | 5.1 MB |
-| A text, while drawing on it | 6.7 MB |
-| A small page of a PDF, with two lines on it | 15.1 MB, too much |
-| The second copy that opens the PDF, until it closes | 28.6 MB |
-
-So `d21.patch` makes a pin lighter while nobody touches it, see "Light" in the part about `v0.1.3`.
+| | `d20.patch` | `d21.patch` |
+|---|---|---|
+| The cat asleep, nothing pinned | 4.8 MB | 4.5 MB |
+| A small snap, with a line on it | 5.1 MB | |
+| A page of a PDF, with lines on it | 15.1 MB, a small one | 6.7 MB, a large one |
+| The same page as a small cat at the side | | 5.2 MB |
+| A text, with a line on it | 6.7 MB while drawing | 6.3 MB, and 6.9 while drawing |
+| A photo, half as wide as the screen | | 9.8 MB, and 16.4 while drawing |
+| Everything back on the shelf | | 5.7 MB |
+| The second copy that opens a PDF, until it closes | 28.6 MB, 20 seconds | 20.6 MB, 10 seconds |
 
 ## Stack
 | Part | Choice | Status |
@@ -318,6 +319,7 @@ As built for `v0.1.3` (Dec 26, asked by Pau):
 - **Sharp at any size:** when a small part of a page is made larger than it is, TaDock opens the file again and makes that page larger, up to 8 million pixels.
 - **Light:** a second copy of TaDock opens the file and hands over one page. It closes 10 seconds after the last page was turned, and right away for a photo or a PDF with a single page. Nothing runs in between, and a PDF of 100 pages takes as much as one with a single page.
 - **Even lighter while nobody touches it** (changed after Pau's test, Dec 27): a page is made as large as the screen, also for a small pin, so it's sharp when someone pulls it larger. That took 3 MB, and twice as much with a line on it. Now it's folded as soon as nobody pulls it or draws on it: a page of text to about 4% of that, a photo to about two thirds. Opening it again takes a few milliseconds, and nothing of it gets lost. A small one at the side keeps no large picture at all. It's the same for snaps.
+- **The right size at any zoom** (Dec 27): Windows makes a page of a PDF larger than it's asked for, by the zoom of the screen. At 125% that was 56% more pixels, and at 200% it would be four times as many. TaDock now looks at that first, and asks for less.
 - **Clicking Pin again** brings the pin that is there to the front. If the file can't be opened, the row says why: "It has a password", "Not found".
 - **Ten at a time,** open and small ones together. At the next one, Pin says "10 pins already. Unpin one first." Nothing is taken off by itself, Keep still works, and Undo can always bring one back.
 - **Colours:** a click on the pen that is already picked opens twelve colours, and Any colour. The new one takes the place of the old one, on every pin, until it's changed again. The marker has lighter ones and never hides what is below it, whatever its colour. Lines that are drawn already keep theirs, also on a pin that was kept with an older TaDock.

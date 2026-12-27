@@ -15,11 +15,17 @@ use windows::core::{HRESULT, Result};
 
 /// Dots per inch. Sharp enough to print, and good for reading small letters.
 const DOTS: f32 = 200.0;
+/// How wide a page is asked for once, to see how wide it really gets.
+const TRY: f32 = 400.0;
 const WRONG_PASSWORD: HRESULT = HRESULT(0x8007_052B_u32 as i32);
 /// "Class not registered": this part of Windows isn't there.
 const NOT_THERE: HRESULT = HRESULT(0x8004_0154_u32 as i32);
 
-pub struct Pages(PdfDocument);
+pub struct Pages {
+    document: PdfDocument,
+    /// Windows makes pages larger on a screen with zoom: at 125%, 1.25 pixels for each one that was asked for.
+    zoom: f32,
+}
 
 impl Pages {
     pub fn open(bytes: &[u8]) -> std::result::Result<Pages, (Why, String)> {
@@ -32,31 +38,37 @@ impl Pages {
             stream.Seek(0)?;
             PdfDocument::LoadFromStreamAsync(&stream)?.join()
         };
-        open().map(Pages).map_err(|why| {
+        let document = open().map_err(|why| {
             let kind = match why.code() {
                 WRONG_PASSWORD => Why::Locked,
                 NOT_THERE => Why::NoPages,
                 _ => Why::Damaged,
             };
             (kind, format!("{:08X} {}", why.code().0, why.message()))
-        })
+        })?;
+        let mut pages = Pages { document, zoom: 1.0 };
+        // If the first page can't be drawn, the others may get too large. They still work.
+        if let Ok(shot) = pages.shot(0, TRY) {
+            pages.zoom = (shot.w as f32 / TRY).clamp(0.5, 8.0);
+        }
+        Ok(pages)
     }
 
     pub fn count(&self) -> Result<usize> {
-        Ok(self.0.PageCount()? as usize)
+        Ok(self.document.PageCount()? as usize)
     }
 
     /// How large a page is, 96 dots in an inch.
     pub fn size(&self, page: usize) -> Result<(f32, f32)> {
-        let size = self.0.GetPage(page as u32)?.Size()?;
+        let size = self.document.GetPage(page as u32)?.Size()?;
         Ok((size.Width.max(1.0), size.Height.max(1.0)))
     }
 
     /// A page as a PNG picture, or as a BMP one, which is a lot faster.
     fn draw(&self, page: usize, wide: f32, fast: bool) -> Result<InMemoryRandomAccessStream> {
-        let page = self.0.GetPage(page as u32)?;
+        let page = self.document.GetPage(page as u32)?;
         let options = PdfPageRenderOptions::new()?;
-        options.SetDestinationWidth(wide.round().max(1.0) as u32)?;
+        options.SetDestinationWidth((wide / self.zoom).round().max(1.0) as u32)?;
         if fast {
             options.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
         }
@@ -80,10 +92,14 @@ impl Pages {
         Ok(bytes)
     }
 
+    fn shot(&self, page: usize, wide: f32) -> Result<Shot> {
+        let draw = |fast| self.draw(page, wide, fast).and_then(|stream| shot(&stream));
+        draw(true).or_else(|_| draw(false))
+    }
+
     /// A page that is this wide, for the screen.
     pub fn pixels(&self, page: usize, wide: f32) -> Result<Pixels> {
-        let draw = |fast| self.draw(page, wide, fast).and_then(|stream| shot(&stream));
-        let Shot { w, h, pixels } = draw(true).or_else(|_| draw(false))?;
+        let Shot { w, h, pixels } = self.shot(page, wide)?;
         let mut picture = Pixels::new(w as u32, h as u32);
         for (new, old) in picture.make_mut_slice().iter_mut().zip(pixels.as_chunks::<4>().0) {
             (new.r, new.g, new.b) = (old[2], old[1], old[0]);

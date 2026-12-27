@@ -129,11 +129,11 @@ cargo run --release --example dragging
   - Days and times that don't exist are never saved, and small typing mistakes in the names of days and months don't matter
 - **Done:** six cats to pick from in the settings, a name for the cat, neutral words for it everywhere, and "gam" in a snap is read as 9am (`d12.patch`)
 - **Done:** D10. `v0.1.0` was released on Dec 25, 2026, and the repo is public
-- **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Not heard yet: pulling a file off the shelf into another app, and hiding from screen sharing
-- **In Pau's test:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. Works on her laptop so far: pinning a PDF, a text and a snap, turning pages, drawing with a colour of her own, and a new name for a pin
-- **In Pau's test:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`)
-- **Built, waits for Pau's test:** a pin takes less memory while nobody touches it (`d21.patch`). On her laptop, a page of a PDF took 10 MB
-- **Next:** Pau tests it, then releases `v0.1.3`. Then Android
+- **Done:** `v0.1.2`, released on Dec 26, 2026, with everything Pau asked for after the first release (`d13.patch` to `d18.patch`): own shortcuts, notifications, the folder for new files, pulling things off the shelf, hiding from screen sharing, and everything for pins. It works on Pau's laptop. Pulling a file off the shelf into another app and hiding from screen sharing work on GitHub's Windows, and weren't heard from her laptop yet
+- **Done:** everything for `v0.1.3` (`d19.patch`): pinning pictures, PDFs and texts from the shelf, any colour for the pens, 10 pins at a time, settings in four groups, Clear all on the page with the finished reminders, better names for long files and links, and the guide and the README for all of it. The details are in `docs/scope.md`. On her laptop these work: pinning a PDF, a photo, a text and a snap, turning pages, drawing with a colour of her own, a new name for a pin, and the small cat at the side. Not heard yet: ten pins at a time, the settings in four groups, and Clear all
+- **Done:** what goes back to the shelf stays what it is, with the drawings on their pages (`d20.patch`), and a pin takes less memory while nobody touches it (`d21.patch`). Both work on her laptop: a page of a PDF went from 10 MB to 2
+- **Built, waits for Pau's test:** a page of a PDF comes in the right size at any zoom of the screen (`d22.patch`). At 125% it had 56% more pixels than it needs
+- **Next:** Pau tries that one, then releases `v0.1.3`. Then Android
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
