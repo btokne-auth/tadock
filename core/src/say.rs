@@ -82,6 +82,23 @@ pub fn months(first: Day, last: Day) -> String {
     }
 }
 
+/// "Dec 27, 2026"
+pub fn with_year(day: Day) -> String {
+    format!("{}, {}", date(day), day.parts().0)
+}
+
+/// How old something is, once that's a month: "5 weeks old", "3 months old" or "1 year old". None before that, and
+/// also if it's from tomorrow, because then the clock is wrong.
+pub fn old(since: Day, today: Day) -> Option<String> {
+    let (count, unit) = match since.until(today) {
+        ..30 => return None,
+        days @ 30..60 => (days / 7, "week"),
+        days @ 60..365 => ((days / 30).min(11), "month"),
+        days => (days / 365, "year"),
+    };
+    Some(format!("{count} {unit}{} old", if count == 1 { "" } else { "s" }))
+}
+
 /// Today, Tomorrow, Yesterday, or "Mon, Dec 28". For the picker and the history.
 pub fn near_day(day: Day, today: Day) -> String {
     match today.until(day) {
@@ -197,5 +214,27 @@ mod tests {
         assert_eq!(said, ["Once", "Every day", "Weekdays", "Every Fri", "Every 25th"]);
         let ends: Vec<_> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map(ordinal).into();
         assert_eq!(ends.join(" "), "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 31st");
+    }
+
+    #[test]
+    fn how_old_it_is() {
+        let since = Day::new(2026, 12, 27).unwrap();
+        for (days, wanted) in [
+            (-400, None),
+            (-1, None),
+            (0, None),
+            (29, None),
+            (30, Some("4 weeks old")),
+            (35, Some("5 weeks old")),
+            (59, Some("8 weeks old")),
+            (60, Some("2 months old")),
+            (364, Some("11 months old")),
+            (365, Some("1 year old")),
+            (729, Some("1 year old")),
+            (730, Some("2 years old")),
+        ] {
+            assert_eq!(old(since, since.plus(days)).as_deref(), wanted, "{days} days");
+        }
+        assert_eq!(with_year(since), "Dec 27, 2026");
     }
 }

@@ -64,6 +64,27 @@ pub fn find(lines: &[Vec<Piece>], now: Moment) -> Found {
     }
 }
 
+/// So far apart that two lines don't belong together.
+const GAP: f32 = 60.0;
+
+/// The same for a text that was found before. Nobody knows anymore where its lines were, so every line counts as a
+/// message of its own. `then` is when it was new: "bukas" is the day after that one.
+pub fn find_again(text: &str, then: Moment) -> Found {
+    let line = |(i, line): (usize, &str)| {
+        let mut at = 0;
+        let words = line.split(' ').filter_map(|word| {
+            let (x, size) = (at as f32, word.chars().count());
+            at += size + 1;
+            let piece =
+                Piece { text: word.into(), x: x * 8.0, y: i as f32 * GAP, w: size as f32 * 8.0, h: 16.0 };
+            (size > 0).then_some(piece)
+        });
+        words.collect::<Vec<_>>()
+    };
+    let lines: Vec<_> = text.lines().enumerate().map(line).filter(|words| !words.is_empty()).collect();
+    find(&lines, then)
+}
+
 /// Only the text. Lines that only broke because the space was narrow are joined again.
 pub fn text(lines: &[Vec<Piece>]) -> String {
     Page::new(lines).text()

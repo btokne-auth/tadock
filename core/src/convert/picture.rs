@@ -15,6 +15,21 @@ pub struct Picture {
     pub pixels: Vec<u8>,
 }
 
+/// How many bytes every pixel of a PNG has, if it's a kind that `from_png` reads.
+fn each(kind: &[u8]) -> Option<usize> {
+    match kind {
+        [8, 2, 0, 0, 0] => Some(3),
+        [8, 3, 0, 0, 0] => Some(1),
+        [8, 6, 0, 0, 0] => Some(4),
+        _ => None,
+    }
+}
+
+/// It isn't larger than any screen can be.
+fn fits(w: usize, h: usize) -> bool {
+    w > 0 && h > 0 && w <= 1 << 15 && h <= 1 << 15
+}
+
 impl Picture {
     /// Nothing gets lost in a PNG. With 256 colours or less, it writes only their numbers, which is
     /// much smaller.
@@ -48,11 +63,13 @@ impl Picture {
         out
     }
 
-    /// How large a PNG is. The first 24 bytes of the file are enough for that. None if it isn't one.
+    /// How large a PNG is. The first 29 bytes of the file are enough for that. None if it isn't one, or if it's one
+    /// that `from_png` can't read.
     pub fn png_size(start: &[u8]) -> Option<(u32, u32)> {
         let head = start.strip_prefix(b"\x89PNG\r\n\x1A\n\0\0\0\x0DIHDR")?;
         let (w, h) = (head.first_chunk::<4>()?, head.get(4..8)?.first_chunk::<4>()?);
-        Some((u32::from_be_bytes(*w), u32::from_be_bytes(*h))).filter(|(w, h)| *w > 0 && *h > 0)
+        each(head.get(8..13)?)?;
+        Some((u32::from_be_bytes(*w), u32::from_be_bytes(*h))).filter(|(w, h)| fits(*w as usize, *h as usize))
     }
 
     /// Reads a PNG that TaDock wrote, or that a simple app saved again: 8 bits for every number, and all rows
@@ -75,14 +92,8 @@ impl Picture {
         }
         let number = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?) as usize);
         let (w, h) = (number(0)?, number(4)?);
-        let each = match head.get(8..13)? {
-            [8, 2, 0, 0, 0] => 3,
-            [8, 3, 0, 0, 0] => 1,
-            [8, 6, 0, 0, 0] => 4,
-            _ => return None,
-        };
-        // Larger than any screen can be.
-        if w == 0 || h == 0 || w > 1 << 15 || h > 1 << 15 {
+        let each = each(head.get(8..13)?)?;
+        if !fits(w, h) {
             return None;
         }
         let wide = w * each;
@@ -142,11 +153,16 @@ impl Picture {
 
     /// Only red, green and blue. What was see-through becomes white, like paper.
     fn on_white(&self) -> Vec<u8> {
-        let mix = |p: &[u8]| {
-            let solid = p[3] as u32;
-            [p[0], p[1], p[2]].map(|c| ((c as u32 * solid + 255 * (255 - solid) + 127) / 255) as u8)
-        };
-        self.pixels.chunks_exact(4).flat_map(mix).collect()
+        self.pixels.chunks_exact(4).flat_map(Picture::on_paper).collect()
+    }
+
+    /// The same for one pixel.
+    pub fn on_paper(p: &[u8]) -> [u8; 3] {
+        let (colour, solid) = ([p[0], p[1], p[2]], p[3] as u32);
+        if solid == 255 {
+            return colour;
+        }
+        colour.map(|c| ((c as u32 * solid + 255 * (255 - solid) + 127) / 255) as u8)
     }
 
     /// None if it's too large for a GIF.
@@ -529,8 +545,8 @@ mod tests {
             let png = picture.to_png();
             let back = Picture::from_png(&png).unwrap();
             assert_eq!((back.w, back.h), (picture.w, picture.h));
-            assert_eq!(Picture::png_size(&png[..24]), Some((picture.w as u32, picture.h as u32)));
-            assert_eq!(Picture::png_size(&png[..23]), None);
+            assert_eq!(Picture::png_size(&png[..29]), Some((picture.w as u32, picture.h as u32)));
+            assert_eq!(Picture::png_size(&png[..28]), None);
             assert_eq!(Picture::png_size(&png[1..]), None);
             let first = back.pixels.iter().zip(&picture.pixels).position(|(a, b)| a != b);
             assert_eq!((first, back.pixels.len()), (None, picture.pixels.len()));
@@ -549,7 +565,17 @@ mod tests {
             for at in 8..png.len().min(400) {
                 let mut other = png.clone();
                 other[at] ^= 0x55;
-                Picture::from_png(&other);
+                let size = Picture::png_size(&other);
+                // It never says no to one that can be read.
+                assert!(
+                    Picture::from_png(&other).is_none_or(|read| size == Some((read.w as u32, read.h as u32)))
+                );
+            }
+            // 16 bits for every number, only grey, and with its rows in another order.
+            for (at, other) in [(24, 16), (25, 0), (28, 1)] {
+                let mut png = png.clone();
+                png[at] = other;
+                assert_eq!((Picture::png_size(&png), Picture::from_png(&png)), (None, None));
             }
         }
         // See-through becomes white.
