@@ -7632,6 +7632,10 @@ fn a_time_in_the_note() {
     assert_eq!(p.get_offer(), "");
     retype(&l, None, Some("gate closes in 2 min"));
     assert_eq!((p.get_offer().as_str(), p.get_when().as_str()), ("Use today, 2:17 PM", "Tomorrow, 9:00 AM"));
+    // Looking at another week isn't an answer.
+    p.invoke_page(1);
+    p.invoke_page(-1);
+    assert_eq!(p.get_offer(), "Use today, 2:17 PM");
     // A minute later, too.
     l.now.set("2026-12-24 14:16".parse().unwrap());
     l.ui.invoke_look_again();
@@ -7764,6 +7768,24 @@ fn back_can_be_taken_back() {
     l.wait(100);
     assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Submit the long form"));
     assert_eq!((p.get_note().as_str(), card.get_banner()), ("page 2", false));
+    // Undo while something else is open: both are still there.
+    p.invoke_back();
+    r.invoke_change(1, true);
+    retype(&l, Some("Another name"), None);
+    card.invoke_banner_undo();
+    assert_eq!(p.get_name(), "Submit the long form");
+    l.ui.invoke_fold();
+    l.wait(500);
+    l.ui.invoke_open();
+    assert_eq!(p.get_name(), "Submit the long form");
+    p.invoke_back();
+    l.close();
+    l.ui.invoke_open();
+    assert_eq!(p.get_name(), "Another name");
+    p.invoke_back();
+    l.wait(6000);
+    r.invoke_change(1, true);
+    retype(&l, Some("Submit the long form"), Some("page 2"));
     // After a few seconds it's gone, and nothing waits on the line.
     p.invoke_back();
     l.wait(6000);

@@ -1521,14 +1521,14 @@ impl Desk {
     }
 
     fn start_pick(&self, mut pick: Pick, note: &str, with_name: bool) {
-        // Something else was open here, and nobody saved it.
-        self.put_away_open();
         pick.old_note = note.into();
         let name = pick.old_name.clone();
         self.open_pick(Unsaved { pick, name, note: note.into() }, with_name);
     }
 
     fn open_pick(&self, Unsaved { mut pick, name, note }: Unsaved, with_name: bool) {
+        // Something else was open here, and nobody saved it.
+        self.put_away_open();
         let now = self.computer.now();
         // It waited for so long that its time is over.
         if pick.at <= now {
@@ -1868,8 +1868,12 @@ impl Desk {
     fn repick(&self, act: impl FnOnce(&mut Pick, Moment)) {
         let now = self.computer.now();
         if let Some(pick) = self.pick.borrow_mut().as_mut() {
+            let before = (pick.at, pick.repeat);
             act(pick, now);
-            self.own_time(pick);
+            // Only looking at another week changes nothing.
+            if (pick.at, pick.repeat) != before {
+                self.own_time(pick);
+            }
         }
         self.show_pick(false);
     }

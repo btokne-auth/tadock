@@ -756,7 +756,7 @@ impl Notch {
         let before = if front == self.hwnd { self.app_before.get() } else { front };
         match self.ui.get_mode() {
             // What waits for an answer comes back after this.
-            Mode::Ask | Mode::Guide => self.ui.set_mode(Mode::Rest),
+            Mode::Ask | Mode::Guide | Mode::Due => self.ui.set_mode(Mode::Rest),
             _ if !self.ui.get_small() => self.ui.invoke_fold(),
             _ => {}
         }
