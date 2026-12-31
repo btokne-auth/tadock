@@ -414,7 +414,7 @@ As built in D7:
 | Picking a case also copies it | Off |
 | Colours of the four pens | Red, black, white and a yellow marker. Changed on the pin itself, and not in the settings |
 
-- They are in four groups (agreed with Pau, Dec 26): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts (Open TaDock, Snap), and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). Notifications and Save new files in open a page of their own.
+- They are in groups (agreed with Pau, Dec 26): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts (Open TaDock, Snap), and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). Notifications and Save new files in open a page of their own. Since `d25.patch` a fifth one, About, is at the end.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in nine topics: the basics, Reminders, Snap, Pins, Convert, Snippets, Case, Shelf, and Make it yours. Each has two to five short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
@@ -449,7 +449,7 @@ In four patches, so Pau can test each one:
 2. **The calendar screen shows it next to the time** (C on the board). The right side is the screen as it was, with the text. A low, wide snap goes above the text, and so does every picture on a narrow screen. A click shows it large in the panel.
 3. **The due card has View picture.** It opens inside the card, and Pin makes a real pin of it. Reminders from files and links have Open file and Open link. The small banner gets the picture too.
 
-`d25.patch`
+`d25.patch`, built on Dec 31
 
 4. **The shelf opens a snap as a picture first**, with its text one click away.
 5. **Remind me on the shelf and on pins**, so nothing has to be snapped again.
@@ -502,6 +502,17 @@ As built in `d24.patch`:
 - **If the saved list gets damaged,** the pictures of the reminders that were lost go on the shelf.
 - **Typing always goes into the field.** If the mouse moved while the panel was still opening, the field could lose the keyboard. It only happened if the field was far from where the panel starts: next to a wide picture, but also below a long note, or in a snippet that wasn't finished. The last two are in `v0.1.3`, too.
 - **Memory:** the same as `v0.1.3` after the same steps. Asleep after three snaps it's 37.8 MB in Wine, and 38.0 with `v0.1.3`. The calendar with a picture takes 0.6 MB more, for as long as it's open. 0 ms of work asleep.
+
+As built in `d25.patch`:
+- **Open on a snap** shows the picture, never larger than it is, and small enough that every button fits on the screen. Its text has a tab beside the name, with everything that could be done with it before. Copy picture gives the picture itself, for a chat or a document. A click on the row still copies the file.
+- **A picture from a web page** shows the same way if TaDock can read it. What is see-through in it shows as white. Any other kind, and a really large one (over 33 million pixels), opens in the user's own app, like before.
+- **A damaged picture** never leaves an empty screen: its text shows, with Open picture beside its name. Without a text, its own app opens it. If it was deleted, its row says "Not found".
+- **Remind me on the shelf:** the calendar on a row, or the button next to an open snap and an open text file. It stays on the shelf. Back goes to where it was pressed. A file or a folder gives Open file, a link gives Open link, a text goes in the note, and a snap gives its picture. The reminder gets that picture as its own copy when it's saved, so clearing the shelf never touches it.
+- **The time comes from the text,** if there's one in it that is still ahead. "Bukas" means the day after the text was new, and not the day after today. TaDock looks at when the picture was made for that, because a snap can be on the shelf for days, or be pinned in between. With only a day it's that day at 9 AM. "Every friday" never gets old. Otherwise it's tomorrow at 9 AM. The same goes for text that is dropped on Remind me.
+- **Remind me on a pin** is in the list for a right-click, also for a small one. A snap goes into the reminder the way it looks, cropped and with the drawing. A pinned file or text from the shelf gives the file or the text itself, because the pin only shows it. The pin stays on the screen.
+- **While a reminder is due,** its card makes room for the calendar and shows as the banner below it. After that it's back, because nobody answered it.
+- **Check for updates** opens the releases page once, also after a double click. The version and its day are together in `RELEASE` in `app/src/reminders.rs`, and a test fails if only the version was raised.
+- **Memory** in Wine: 3 to 4 MB more while a snap is open, and nothing of the picture stays after that.
 
 The calendar:
 - None at first, so nothing changes for people who don't use one.

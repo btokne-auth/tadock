@@ -48,7 +48,7 @@ cargo run --release --example dragging
 ```
 
 ## How to make a release
-1. Every release has its own version, in `app/Cargo.toml` and `core/Cargo.toml`. Settings shows it. Raise it for the next one, and build once so `Cargo.lock` follows.
+1. Every release has its own version, in `app/Cargo.toml` and `core/Cargo.toml`. Raise it for the next one, and build once so `Cargo.lock` follows. Then change `RELEASE` in `app/src/reminders.rs`: the same version, and the day it comes out. Settings shows both, and a test fails if they don't match.
 2. Push, wait for the build, and try its `TaDock.exe`. The build's page has to say "Everything it needs is inside".
 3. On GitHub, open Releases and draft a new one: a new tag on `main` like `v0.1.0`, short notes, and that `TaDock.exe`. The files on a build's page are deleted after 14 days, but a release keeps them.
 
@@ -58,15 +58,15 @@ cargo run --release --example dragging
   - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, the markings of each kind, and its paw. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
   - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker, and the picture, the file or the link of a reminder. `cards.slint`: due, missed, saved, the snap cards, and settings. `notices.slint`: the banner for something that is due while TaDock is in use, and the Notifications page.
-  - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf.
+  - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf, and the screen for a snap or a text that is open.
   - `convert.slint`: converting a file, and the card for a file that is dropped on the cat. `saving.slint`: picking the folder for new files.
-  - `badge.slint`: the badge that Slint's free licence asks for. It shows in the settings and has to stay.
+  - `about.slint`: the end of the settings: the cat in its box, the version, and Check for updates. `badge.slint`: the badge that Slint's free licence asks for. It shows there and has to stay.
   - `tour.slint`: "How to use TaDock". The scenes are made of the same parts as the real screens, so change them when a screen changes.
   - `pin.slint`: a pinned picture with its buttons, the box for cropping and the pens, and the small cat or paw at the side of the screen. Also the arrows for a pinned PDF, the list for a right-click, and the colours of a pen. Each pin, the list and the colours are windows of their own. `note.slint`: a text as a page of paper.
   - `data.slint`: everything the screens show and ask for.
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
-- `app/src/viewer.rs`: what a reminder is about: its picture, its file or its link, on the edit screen, on the card when it's due, and on the banner. Looking at it never answers the reminder.
+- `app/src/viewer.rs`: what a reminder is about: its picture, its file or its link, on the edit screen, on the card when it's due, and on the banner. Looking at it never answers the reminder. The picture of a snap that is open on the shelf goes the same way.
 - `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on the cat.
 - `app/src/saving.rs`: the same for the folder that new files go in.
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The windows to choose a file or a folder, opening one, and the Recycle Bin also run there.
@@ -142,9 +142,9 @@ cargo run --release --example dragging
   - `d25.patch`: the shelf opens a snap as a picture first, Remind me on the shelf and on pins, and the end of the settings with the cat in a box and Check for updates
   - `d26.patch`: Google Calendar or another calendar app, without any sign-in in TaDock. When a reminder that was added there changes, TaDock asks if the calendar should change too, with the look that Pau picked: the paw
   - `d27.patch`: the guide, the README with its pictures, the docs and the version
-- **Built, waits for Pau's test:** `d24.patch`
+- **Built, waits for Pau's test:** `d24.patch` and `d25.patch`
 - **Later, maybe:** a connected Google Calendar, where changes follow by themselves, and a box in Draw that covers names or numbers before a snap is shared
-- **Next:** `d25.patch`, then `d26` and `d27`. Android after that
+- **Next:** `d26.patch`, then `d27`. Android after that
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
