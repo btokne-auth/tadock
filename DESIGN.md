@@ -31,6 +31,7 @@ It should feel calm, quick and a little alive. The cat brings the personality, s
 - A text that is pinned looks like paper: `#fbf7ec`, with the usual dark text. It stays light in the dark look, too, because it's the same paper.
 - The box for cropping is white with a thin dark edge (`#4c4f55`), so it shows on every picture. What gets cut off is dimmed.
 - There is no glow around a field. It made the outline look heavy, and one field is always in use (changed after Pau's test, Dec 25).
+- In the question about the calendar, an event is grey (`#e4e7e9`, dark `#4b4f55`), and soft green where it should be (`#d8eae4`, dark `#35524a`). The place that it leaves is empty.
 - In code, colours live in `app/ui/look.slint`. Other files never write a colour of their own.
 
 ### The six cats
@@ -76,12 +77,12 @@ Sizes are in px at 100% zoom, width x height.
 | Nap (only the cat and its ledge) | 64 x 20 | 10 | 28 |
 | Pill | 272 x 36, up to 400 wide for the name of the cat | 18 | 30 |
 | Open list, what was finished, Convert, Snippets, Case, Shelf, a text from the shelf | 424 wide, height fits | 22 | 48 |
-| Settings | 424 x 724, less on a small screen | 22 | 48 |
+| Settings | 424 x 864, less on a small screen | 22 | 48 |
 | Notifications, a page of the settings | 424 x 298, or 382 with a sound of the user's own | 22 | 48 |
 | Save new files in | 424 wide, 118 high and 48 for every folder | 22 | 48 |
 | Banner, below a panel that is in use | as wide as the panel, 56 high. 82 more than its picture, and that is 320 high at most | 18 | 8 below the panel |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
-| Edit and date picker | 480 x 408, higher with a longer note. 45 higher with a file or a link | 22 | 48 |
+| Edit and date picker | 480 x 408, higher with a longer note. 45 higher with a file or a link, and with the row for the user's calendar. That row is 55 once it's in there | 22 | 48 |
 | The same with a picture | beside it: 28 wider than the two together, and the picture is 440 wide at most. Above the note: higher by the picture and 24, and the picture is 140 high at most | 22 | 48 |
 | The picture of a reminder, large | 56 wider and 146 higher than the picture, 480 wide at least | 22 | 48 |
 | How to use: the topics, and one page | 424 x 424, 424 x 362 | 22 | 48 |
@@ -90,6 +91,8 @@ Sizes are in px at 100% zoom, width x height.
 | A pin over the cat: one place to let go | 300 x 76 | 24 | 58 |
 | Making a file, and the new file | 324 x 62, 364 x 62 | 22 | 48 |
 | One line: saved, "Drag a box around anything" | 384 x 44, or 62 high with a second line | 22 | 34 |
+| The question about the calendar | 392 x 184, and 44 more for every other line in it | 24 | 52 |
+| The line that says what to press there | 44 high, as wide as its words | 22 | 34 |
 | Pinned picture | the picture, plus 8 around it and 36 below | 18 | sits where the snap was |
 | Small pin | a head of 60 x 60, a third of it outside of the screen. 68 from the middle of one to the next | | at the side, 22 from the corners at least |
 | The list of a pin | 176 wide, lines of 32 | 12 | at the mouse |
@@ -143,6 +146,10 @@ Sizes are in px at 100% zoom, width x height.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
 - **The picture of a reminder** on the edit screen is beside the calendar, in a box like the one with the text, so both show at once (picked by Pau, Dec 30). A low and wide one is above the text, on a grey mat. It has corners of 8 and a thin dark line around it (16%), so a white one has an end, too. It's never larger than it is, so it's exactly as sharp as on the screen. With the mouse on it the line is green, and a click shows it as large as it fits, with its name, Back and Pin.
 - **A file or a link** there is a line below the text, with Open file, Open folder or Open link on the right.
+- **The user's calendar** is the last row in the box with the text: its name, and a button that says what it does: Add, Open, Update or Remove, with an arrow because that opens outside of TaDock. Below the name is what TaDock knows: "Added", "Added for 2 PM", "Added with the old name", "The old one is still there". The x next to it means "it isn't in there". The row is only there if a calendar is picked in the settings.
+- **The question about the calendar** (picked by Pau, Dec 30: the paw): the question is the title, and below it is what happened already, "Saved: Interview", with Undo. Then a small calendar with the old and the new time. The cat's paw comes in, takes the event, and puts it at its new time. The old time is crossed out. For Remove it pulls the event halfway out, and all the way after a yes. With the mouse on Not now, everything goes back. The cat watches the paw. Not now or Keep it there on the left, and the green button on the right.
+- **The line that says what to press** sits at the top, over the browser: "Press Save in the calendar". What to press is drawn the way it looks there, and a small mouse pointer goes over it three times. A click on it opens the page again. With more than one step, a paw print for each is in front. The green button is what the user did, "I saved it", and the x stops. It never takes the keyboard.
+- **The small card after that** has no Undo, because TaDock can't take it back in there: "In your calendar too", "4 PM in both", "Gone in both".
 - **What a due reminder is about** has a row of its own on the card, below the text: a small drawing, and View picture, Open file, Open folder or Open link in green. The picture opens inside the card, because it's a part of the reminder. Only a pin floats by itself (asked by Pau, Dec 30). Then the row says Hide picture, with a small Pin on the right, and Snooze and Done are below the picture. On the banner there's only the small drawing, as a button.
 - **In the list** the same drawing is small and grey, after the name.
 - **What isn't there anymore** is said in the same place, in grey: "Picture not found", "Report.pdf not found".
@@ -167,6 +174,7 @@ Sizes are in px at 100% zoom, width x height.
 - Hover, fades and rings: 130 ms.
 - A small pin slides in from outside of the screen, and comes out further under the mouse, with the same 300 ms.
 - A small bounce only for "reminder due" and "file ready", because those should catch the eye.
+- The paw in the question takes 340 ms for each way, with a quarter of a second between them. Without animations it shows the end right away.
 - Everything follows "Animation effects" in Windows. When that is off, changes are instant.
 - Nothing moves while the cat naps, so TaDock uses no processor.
 - The cat always goes back to its nap by itself, half a second after the mouse leaves. Nothing stays out for longer than it has something to say.

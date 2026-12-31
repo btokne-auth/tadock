@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
-Last updated: Dec 30, 2026
-Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. Of the next one, `d24.patch` is built, see "For v0.1.4".
+Last updated: Dec 31, 2026
+Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. Of the next one, `d24.patch`, `d25.patch` and `d26.patch` are built, see "For v0.1.4".
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -410,11 +410,12 @@ As built in D7:
 | Shortcut to open | Ctrl + Alt + Q |
 | Shortcut to snap | Ctrl + Alt + W |
 | Save new files in | Same folder as the original; or Downloads, or a folder of the user's own |
+| Your calendar | None; or Google, or Other |
 | Shelf clears after | 7 days; or 1 day, or Never |
 | Picking a case also copies it | Off |
 | Colours of the four pens | Red, black, white and a yellow marker. Changed on the pin itself, and not in the settings |
 
-- They are in groups (agreed with Pau, Dec 26): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts (Open TaDock, Snap), and Tools (Notifications, Small pins, Save new files in, Picking a case also copies it, Shelf clears after). Notifications and Save new files in open a page of their own. Since `d25.patch` a fifth one, About, is at the end.
+- They are in groups (agreed with Pau, Dec 26): Your cat (the six cats, Name), General (Start with Windows, Look, Hide from screen sharing), Shortcuts (Open TaDock, Snap), and Tools (Notifications, Small pins, Save new files in, Your calendar, Picking a case also copies it, Shelf clears after). Notifications and Save new files in open a page of their own. Since `d25.patch` a fifth one, About, is at the end.
 - **How to use TaDock** is the first row (asked by Pau, Dec 25). It's a tour in nine topics: the basics, Reminders, Snap, Pins, Convert, Snippets, Case, Shelf, and Make it yours. Each has two to five short pages, and every page shows what to do in a small moving scene. The arrow keys turn the pages, Esc goes back, and Try it opens the real thing.
 - "Start with Windows" points to where `TaDock.exe` was last opened, so keep the app in one folder.
 - **Both shortcuts can be changed** (built Dec 26, after someone's other app already used them). Click the keys, then press new ones. It takes at least two of Ctrl, Alt and Shift, or the Windows key, or one of them with an F key, because a shortcut stops working in every other app. If the keys can't be used, the reason shows and it goes on waiting. Esc keeps the old ones, and Turn off frees the keys completely.
@@ -455,7 +456,7 @@ In four patches, so Pau can test each one:
 5. **Remind me on the shelf and on pins**, so nothing has to be snapped again.
 6. **The end of the settings:** the user's cat in a box with its name on it, the version, and Check for updates, which opens the releases page in the browser. After a month the button turns green. TaDock never goes online itself, so it only knows how old it is.
 
-`d26.patch`
+`d26.patch`, built on Dec 31
 
 7. **Your calendar:** None, Google or Other in the settings. Then every reminder has Add. Google opens in the browser with everything filled in, and the user presses Save there. Other makes a calendar file, which Outlook and most calendar apps can open.
 8. **TaDock asks when an added reminder changes** (asked by Pau, Dec 30): "Update it in your Google Calendar too?" after a change, and "Remove it from your Google Calendar too?" when it's deleted or done early. TaDock can't reach into the calendar, so it opens the right page and stays on top as one line that says what to press. She picked its look on the boards: the paw.
@@ -525,7 +526,7 @@ The calendar:
 - While the calendar is open, one line on top says "Press Save in the calendar". "I saved it" makes it Added, and the x leaves it at Add. So TaDock never says Added just because a page opened.
 - An added reminder has Open, which shows that day in the calendar (the link works on Pau's laptop, Dec 30), and an x, "It's not in my calendar". With the x TaDock forgets about it and Add is back, for when nothing was saved there or it was deleted by hand.
 - In the calendar a line says "Added from TaDock on Dec 30. Changes in TaDock don't show up here by themselves."
-- Other: the calendar file goes in the folder for new files, and never on top of another one. If no app can open it, the card says where it is.
+- Other: the calendar file goes in the folder for new files, and never on top of another one. If no app can open it, that folder opens, and the line says "Import Dentist.ics into your calendar".
 
 The question about the calendar (idea by Pau, Dec 30):
 - **How it looks** (asked by Pau, because the first one was only text): the paw, picked by her on Dec 30 from three looks on the board "H. The calendar question, three looks". The card has a small calendar with the old and the new time. When it opens, the paw brings the event to its new time. With the mouse on Not now it goes back. For Remove the paw pulls it out. The title is the question, and below it "Saved", "Deleted" or "Done" with the name, and Undo beside it. Then the two buttons.
@@ -545,6 +546,20 @@ The question about the calendar (idea by Pau, Dec 30):
 - **Do again** on a finished reminder takes along what TaDock knows about the calendar.
 - **No internet, signed out, or another Google account:** nothing gets lost in TaDock. The x on the line stops, and the reminder still says what's left.
 - The pages it opens stay open in the browser. TaDock can't close them.
+
+As built in `d26.patch`:
+- **The row** is on the calendar screen of every reminder, also of a new one, a snap or something from the shelf. Not on Snooze until, because a snooze never goes in the calendar.
+- **In the calendar** it's 30 minutes long, because a reminder has no end. Google adds the notification that the user picked there. A calendar file rings at the time itself.
+- **The link** goes through Google's sign-in page, because the plain one forgets everything if nobody is signed in. Someone who is signed in goes straight on. A web address can have 2,000 letters, so a very long name loses its end.
+- **The time zone** is the one from Windows, with its summer time. Something that comes once is the same moment everywhere. What repeats follows the clock of the place where it was made.
+- **Every repeat**, in the link and in the file, was compared with two calendar libraries for six time zones, at more than 11,000 times.
+- **What TaDock knows** is saved with the reminder, and with one that was done early. So Put back and Do again take it along. The saved file was updated for this, and an older `TaDock.exe` can't open it anymore. The copy from before is right beside it.
+- **The reminder changes while the line is open**, for example because the time was wrong: TaDock can't know which one the user saved there. So it compares them after the last step, and asks once more if they aren't the same: "Changed meanwhile: Interview".
+- **Its time comes while TaDock asks:** the question goes away, because the calendar has reminded by then, too. Only if an old time in there is still to come, TaDock asks about that one. It's the same after Done on the card: if a reminder was moved from 4 PM to 2 PM and the calendar still has 4 PM, TaDock asks if it should go.
+- **One that repeats every day or on weekdays:** moving only its next day isn't a change for the calendar, because its days there stay the same.
+- **A question that was left alone** doesn't open the list after its answer, and never takes the keyboard when it comes back.
+- **The line** also shows over a browser that takes the whole screen.
+- **The calendar file** stays where it was saved. TaDock doesn't delete it.
 
 The end of the settings:
 - Check for updates only opens the releases page of TaDock.

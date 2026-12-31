@@ -57,7 +57,7 @@ cargo run --release --example dragging
 - `app/ui/`: the screens, in Slint.
   - `look.slint`: every colour, also the ones of the six cats. `cat.slint`: the cat, the markings of each kind, and its paw. `parts.slint`: buttons, icons, switches and fields.
   - `tadock.slint`: the notch, its sizes and what shows when.
-  - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker, and the picture, the file or the link of a reminder. `cards.slint`: due, missed, saved, the snap cards, and settings. `notices.slint`: the banner for something that is due while TaDock is in use, and the Notifications page.
+  - `list.slint`: quick add and the list. `history.slint`: what was finished, by day. `edit.slint`: the edit screen with the date picker, the picture, the file or the link of a reminder, and the row for the user's own calendar. `ask.slint`: the question with the paw after something changed that is also in there, and the line on top that says what to press. `cards.slint`: due, missed, saved, the snap cards, and settings. `notices.slint`: the banner for something that is due while TaDock is in use, and the Notifications page.
   - `drawer.slint`: snippets, the screen to add or change one, and letter case. `shelf.slint`: the shelf, and the screen for a snap or a text that is open.
   - `convert.slint`: converting a file, and the card for a file that is dropped on the cat. `saving.slint`: picking the folder for new files.
   - `about.slint`: the end of the settings: the cat in its box, the version, and Check for updates. `badge.slint`: the badge that Slint's free licence asks for. It shows there and has to stay.
@@ -67,6 +67,7 @@ cargo run --release --example dragging
 - `app/src/reminders.rs`: connects the screens to the saved reminders and the snaps. No Windows code, so it can be tested anywhere.
 - `app/src/drawer.rs`: the same for snippets and letter case. `app/src/shelf.rs`: the same for the shelf. `app/src/history.rs`: the same for what was finished. All three lists use `rows.rs`.
 - `app/src/viewer.rs`: what a reminder is about: its picture, its file or its link, on the edit screen, on the card when it's due, and on the banner. Looking at it never answers the reminder. The picture of a snap that is open on the shelf goes the same way.
+- `app/src/calendar.rs`: the user's own calendar: what its row says, when TaDock asks, and the steps after a yes. It opens a page or makes a file, and remembers what the user says they did there.
 - `app/src/convert.rs`: the same for converting files, and for the card when something is dropped on the cat.
 - `app/src/saving.rs`: the same for the folder that new files go in.
 - `app/src/workshop.rs`: where files are converted: a second copy of TaDock that closes right after, like the reader. The windows to choose a file or a folder, opening one, and the Recycle Bin also run there.
@@ -79,7 +80,7 @@ cargo run --release --example dragging
 - `app/src/pinned.rs`: what is in that window: the picture, the part that shows, what was drawn, and picking a colour. `app/src/book.rs`: the pages of something from the shelf, each with its own crop and lines, and what the shelf remembers of them. `app/src/note.rs`: a text as pages of paper. No Windows code in these three. `app/src/turned.rs`: lays the drawing of the cat on its side, for a small pin.
 - `app/src/show.rs`: opens a picture or a PDF for a pin in a second copy of TaDock, which hands over one page at a time and closes a little later, or right away if there's only one.
 - `app/src/reader.rs`: lets Windows read the text in a snap. It runs in a second copy of TaDock that closes right after, so the memory it needs is given back.
-- `app/src/computer.rs`: what TaDock asks Windows for: the time, the alarm, starting with Windows, and saving and reading its own pictures.
+- `app/src/computer.rs`: what TaDock asks Windows for: the time and the time zone, the alarm, starting with Windows, and saving and reading its own pictures.
 - `app/src/sound.rs`: plays the sound of a reminder, and turns a file that the user picked into a short WAV, with the media tools of Windows. That part runs in the second copy.
 - `app/src/picture.rs`: the picture in memory that Slint draws into, and how it gets on the screen.
 - `app/src/clipboard.rs`: copy and paste, also of files.
@@ -92,6 +93,7 @@ cargo run --release --example dragging
 - `core/src/reading.rs`: turns "pasa report bukas 3pm" into a name, a day, a time and a repeat.
 - `core/src/store.rs`: saves reminders, snippets, the shelf, the history and settings, with a daily backup. To add a table, add a step to `STEPS`, so older files are updated by themselves. A copy from before that update stays next to it, because an older TaDock can't open the new one.
 - `core/src/clock.rs`, `repeat.rs`, `say.rs`: days and times, what repeats, and how a time is written.
+- `core/src/calendar.rs`: what TaDock put in the user's calendar for a reminder, what is different now, and the steps that make both the same again. Also the link for Google and the file for any other one. `zone.rs`: the time zone, because a calendar also shows on other devices.
 - `core/src/snap.rs`: finds the name, the day and the time in the text of a snap.
 - `core/src/sound.rs`: TaDock's own sounds, how loud a sound is, and the part of the user's own that plays. The chime and the bell are made by code. The meow is in `core/sounds/`, with where it's from.
 - `core/src/keys.rs`: which keys can be a shortcut, and what they're called.
@@ -142,9 +144,9 @@ cargo run --release --example dragging
   - `d25.patch`: the shelf opens a snap as a picture first, Remind me on the shelf and on pins, and the end of the settings with the cat in a box and Check for updates
   - `d26.patch`: Google Calendar or another calendar app, without any sign-in in TaDock. When a reminder that was added there changes, TaDock asks if the calendar should change too, with the look that Pau picked: the paw
   - `d27.patch`: the guide, the README with its pictures, the docs and the version
-- **Built, waits for Pau's test:** `d24.patch` and `d25.patch`
+- **Built, waits for Pau's test:** `d24.patch`, `d25.patch` and `d26.patch`
 - **Later, maybe:** a connected Google Calendar, where changes follow by themselves, and a box in Draw that covers names or numbers before a snap is shared
-- **Next:** `d26.patch`, then `d27`. Android after that
+- **Next:** `d27.patch`, then the release of `v0.1.4`. Android after that
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
@@ -162,6 +164,8 @@ cargo run --release --example dragging
 - What comes from the shelf goes back to its own row and stays what it was. Never make a new row out of it (asked by Pau, Dec 26).
 - The picture of a reminder is its own copy. It's not a pin and not a thing on the shelf, so none of their rules may apply to it (asked by Pau, Dec 30).
 - Looking at the picture, the file or the link of a reminder never answers it. Only Done, Snooze or a new time does (asked by Pau, Dec 30).
+- TaDock never changes the user's calendar by itself. It asks first, and only says that something is in there after the user said so (agreed with Pau, Dec 30).
+- Only the name, the time and the repeat of a reminder go in a calendar. Never its picture, its text or the name of a file.
 - Snippets are not for passwords. Say so in the app.
 - The cat is neutral: "the cat", "it", or the name the user gave it. Never she or he, also not in comments (asked by Pau, Dec 25).
 - Reminders about pending work cover this project only.
