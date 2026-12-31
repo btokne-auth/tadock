@@ -81,6 +81,11 @@ export component TaDock inherits Window {
     out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert;
     property <bool> with-tools: mode == Mode.open || mode == Mode.history || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
+    // The panel isn't as large as it will be. A field can still be outside of it then, and as soon as the mouse
+    // moves, Slint takes the keyboard away from that field. The screens where this can happen get this, and give
+    // it back.
+    out property <bool> grows: w != goal.w || h != goal.h || top != goal.top;
+    property <bool> grows-for-keys: takes-keys && grows;
     out property <bool> on-cat: cat-area.has-hover;
     out property <bool> on-text: (mode == Mode.open && list.on-text) || (mode == Mode.history && history.on-text) || (mode == Mode.edit && edit.on-text)
         || (mode == Mode.snippets && snippets.on-text) || (mode == Mode.snippet && snippet.on-text)
@@ -399,7 +404,7 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.edit;
                 x: 0px; y: 0px; width: edit.full-w; height: edit.full-h;
-                edit := EditScreen { room: screen-h - 48px - 12px; }
+                edit := EditScreen { room: screen-h - 48px - 12px; grows: mode == Mode.edit && grows-for-keys; }
             }
             Screen {
                 on: mode == Mode.settings;
@@ -432,12 +437,12 @@ export component TaDock inherits Window {
             Screen {
                 on: mode == Mode.snippet;
                 x: 0px; y: 0px; width: 424px; height: snippet.full-h;
-                snippet := SnippetScreen { room: screen-h - 48px - 12px; }
+                snippet := SnippetScreen { room: screen-h - 48px - 12px; grows: mode == Mode.snippet && grows-for-keys; }
             }
             Screen {
                 on: mode == Mode.case;
                 x: 0px; y: 0px; width: 424px; height: case.full-h;
-                case := CaseScreen { room: screen-h - 48px - 12px; }
+                case := CaseScreen { room: screen-h - 48px - 12px; grows: mode == Mode.case && grows-for-keys; }
             }
             Screen {
                 on: mode == Mode.convert;

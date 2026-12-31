@@ -359,6 +359,7 @@ impl Laptop {
         for _ in 0..ms.div_ceil(16) {
             CLOCK.set(CLOCK.get() + 16);
             slint::platform::update_timers_and_animations();
+            self.ui.get_grows(); // like drawing. If nobody looks at its size, the panel jumps to the next one
         }
         let size = PhysicalSize::new(self.ui.get_canvas_w() as u32, self.ui.get_canvas_h() as u32);
         self.view.set_size(size);
@@ -2080,6 +2081,109 @@ fn snippets_with_the_mouse() {
     assert_eq!(l.snippets(), ["*Email"]);
     l.click(380.0, 32.0);
     assert_eq!((l.ui.get_mode(), s.get_name().as_str(), s.get_can_delete()), (Mode::Snippet, "Email", false));
+}
+
+/// The panel needs a moment to grow as far as the field in it. When the mouse moves before that, or a key of a
+/// shortcut comes up, Slint takes the keyboard away from that field.
+#[test]
+fn the_keyboard_waits_for_the_panel_to_grow() {
+    type Way = (&'static str, fn(&Laptop));
+    fn change(l: &Laptop, with_name: bool) {
+        l.close();
+        l.ui.invoke_open();
+        l.wait(400);
+        l.ui.global::<Reminders>().invoke_change(1, with_name);
+    }
+    let ways: [Way; 9] = [
+        ("quick add", |l| l.ui.invoke_open()),
+        // The picture is so wide that the calendar starts outside of the panel.
+        ("time", |l| {
+            l.remind("Team lunch bukas 12nn");
+            change(l, false);
+        }),
+        ("name", |l| {
+            l.remind("Team lunch bukas 12nn");
+            change(l, true);
+        }),
+        ("time", |l| {
+            l.snap("Team lunch bukas 12nn");
+            l.ui.global::<Snap>().invoke_edit();
+        }),
+        ("time", |l| {
+            l.remind("Team lunch 3pm");
+            l.close();
+            l.clock("2026-12-24 15:00");
+            l.wait(400);
+            l.ui.global::<Card>().invoke_until();
+        }),
+        // A long note, without a picture. The time is far below it.
+        ("time", |l| {
+            l.ui.invoke_open();
+            l.wait(400);
+            l.add("team lunch 3pm");
+            l.ui.global::<Reminders>().invoke_change(1, false);
+            l.ui.global::<Picker>().set_note("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight".into());
+            l.ui.global::<Picker>().invoke_save();
+            change(l, false);
+        }),
+        // From the sleeping cat, which is the smallest.
+        ("snippet", |l| {
+            l.ui.invoke_open();
+            l.wait(400);
+            l.tool(2);
+            l.add("Leave form");
+            l.write("Reason: ");
+            l.close();
+            l.ui.invoke_open();
+        }),
+        ("snippet name", |l| {
+            l.ui.global::<Snippets>().invoke_begin();
+            l.ui.global::<Snippets>().invoke_add();
+        }),
+        ("case", |l| {
+            l.ui.global::<LetterCase>().invoke_begin();
+            l.ui.invoke_open_case();
+        }),
+    ];
+    // What the typed line is in.
+    let typed = |l: &Laptop| {
+        l.write("jan 2 5pm");
+        let (picker, snippets) = (l.ui.global::<Picker>(), l.ui.global::<Snippets>());
+        let all = [
+            ("quick add", l.ui.global::<Reminders>().get_typed()),
+            ("time", picker.get_when()),
+            ("name", picker.get_name()),
+            ("note", picker.get_note()),
+            ("snippet", snippets.get_text()),
+            ("snippet name", snippets.get_name()),
+            ("case", l.ui.global::<LetterCase>().get_text()),
+        ];
+        let found = all.iter().filter(|(_, text)| text.contains("jan 2 5pm"));
+        found.map(|(field, text)| format!("{field}: {text}")).collect::<Vec<_>>().join(", ")
+    };
+    for (i, (field, open)) in ways.into_iter().enumerate() {
+        for after in [0, 16, 48, 160] {
+            for key in [false, true] {
+                let l = Laptop::new();
+                l.shot.set((1362, 706));
+                open(&l);
+                l.wait(after);
+                l.ui.get_grows();
+                let position = LogicalPosition::new(l.ui.get_canvas_w() / 2.0 + 60.0, 90.0);
+                l.view.dispatch_event(match key {
+                    true => WindowEvent::KeyReleased { text: Key::Control.into() },
+                    false => WindowEvent::PointerMoved { position },
+                });
+                l.wait(400);
+                let start = if i == 6 { "Reason: " } else { "" };
+                assert_eq!(
+                    typed(&l),
+                    format!("{field}: {start}jan 2 5pm"),
+                    "way {i}, after {after} ms, a key: {key}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

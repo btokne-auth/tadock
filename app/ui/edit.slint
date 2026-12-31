@@ -154,6 +154,7 @@ component AboutLine inherits Rectangle {
 
 component Calendar inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
+    in property <bool> grows; // the panel isn't that large yet
     // What is in the box with the note: a picture above it, or a line below it.
     property <length> above: Picker.view.open && !Picker.beside ? Picker.view.h + 24px : 0px;
     property <length> below: Picker.thing.sign != Sign.nothing ? 45px : 0px;
@@ -164,14 +165,22 @@ component Calendar inherits Rectangle {
     property <int> weeks: ceil(Picker.cells.length / 7);
     property <bool> choosing; // the repeat menu is open
     property <int> typed-in; // where the keyboard was. 1: the name, 2: the note
+    property <bool> untouched; // the screen just opened, and what was in that field is still selected
+    property <bool> robbed: grows && !name.active && !note.active && !when.active;
+    changed robbed => { if (robbed) { if (untouched) { start(typed-in == 1); } else { resume(); } } }
     out property <length> full-h: (Picker.whole-month ? 272px + 32px * weeks : 408px) + grow;
     out property <bool> on-text: name.has-hover || when.has-hover || note.has-hover;
     public function start(with-name: bool) {
         choosing = false;
         note.to-top();
+        typed-in = with-name ? 1 : 0;
+        untouched = true;
         if (with-name) { name.select-all(); } else { when.select-all(); }
     }
-    public function pause() { typed-in = name.active ? 1 : note.active ? 2 : 0; }
+    public function pause() {
+        typed-in = name.active ? 1 : note.active ? 2 : 0;
+        untouched = false;
+    }
     // The keyboard goes back to where it was, and nothing that was typed there is selected.
     public function resume() { if (typed-in == 1) { name.to-end(); } else if (typed-in == 2) { note.keep-view(); } else { when.select-all(); } }
 
@@ -312,6 +321,7 @@ component Large inherits Rectangle {
 // The calendar, and the picture of the reminder next to it.
 export component EditScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
+    in property <bool> grows;
     property <bool> beside: Picker.view.open && Picker.beside;
     property <bool> large: Picker.large.open;
     property <length> side: beside ? Picker.view.w + 28px : 0px;
@@ -333,6 +343,6 @@ export component EditScreen inherits Rectangle {
         photo := Photo { view: Picker.view; middle-x: parent.width / 2; middle-y: parent.height / 2; hot: area.has-hover; }
         area := TouchArea { x: photo.x; y: photo.y; width: photo.width; height: photo.height; clicked => { Picker.look(); } }
     }
-    calendar := Calendar { x: side; width: 480px; height: with-calendar; room: root.room; }
+    calendar := Calendar { x: side; width: 480px; height: with-calendar; room: root.room; grows: root.grows && !large; }
     if large: Rectangle { background: Look.panel; Large { } }
 }

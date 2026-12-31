@@ -79,9 +79,14 @@ export component SnippetsScreen inherits Rectangle {
 // Add a snippet, or change one.
 export component SnippetScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
+    in property <bool> grows; // the panel isn't that large yet
     out property <length> full-h: 114px + text.full-h;
     out property <bool> on-text: name.has-hover || text.has-hover;
+    property <bool> in-name; // the keyboard started there
+    property <bool> robbed: grows && !name.active && !text.active;
+    changed robbed => { if (robbed) { start(in-name); } }
     public function start(with-name: bool) {
+        in-name = with-name;
         text.start(false);
         if (with-name) { name.to-end(); }
     }
@@ -119,9 +124,12 @@ export component SnippetScreen inherits Rectangle {
 // Type or paste text, pick a case, and copy it or keep it on the shelf.
 export component CaseScreen inherits Rectangle {
     in property <length> room;
+    in property <bool> grows; // the panel isn't that large yet
     out property <length> full-h: 134px + text.full-h;
     out property <bool> on-text: text.has-hover;
     public function start() { text.start(true); }
+    property <bool> robbed: grows && !text.active;
+    changed robbed => { if (robbed) { start(); } }
     Box {
         x: 10px; y: 10px; width: parent.width - 20px; height: text.full-h;
         active: text.active;
