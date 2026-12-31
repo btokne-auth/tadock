@@ -1,5 +1,6 @@
 //! Keeps reminders, the ones already finished, snippets, and what is on the shelf in one file on the laptop.
 
+use crate::calendar::{self, Event};
 use crate::clock::{Day, Moment};
 use crate::reading::past_day;
 use crate::repeat::Repeat;
@@ -26,12 +27,29 @@ pub struct Reminder {
     /// It has already shown itself as due.
     pub told: bool,
     pub about: Option<About>,
+    /// What TaDock put in the user's own calendar for it. More than one if an old one was never taken out.
+    pub calendar: Vec<Event>,
 }
 
 impl Reminder {
     /// When it rings.
     pub fn when(&self) -> Moment {
         self.snoozed.unwrap_or(self.due)
+    }
+
+    /// How it is after this change. If the time stays the same, a snooze stays too.
+    pub fn changed(&self, draft: &Draft) -> Reminder {
+        let same = draft.due == self.when();
+        Reminder {
+            name: if draft.name.trim().is_empty() { self.name.clone() } else { draft.name().into() },
+            note: draft.note.trim().into(),
+            repeat: draft.repeat,
+            due: if same { self.due } else { draft.due },
+            snoozed: self.snoozed.filter(|_| same),
+            date: if same && draft.date.is_none() { self.date } else { draft.date() },
+            told: self.told && same,
+            ..self.clone()
+        }
     }
 }
 
@@ -66,13 +84,22 @@ pub struct Draft {
     pub repeat: Repeat,
     /// The typed day of the month, if it was more than the month has: "every 31st" in February.
     pub date: Option<u32>,
-    /// Only for a new one. A change keeps what the reminder is about.
+    /// These two are only for a new one. A change keeps what the reminder is about, and what is in the calendar.
     pub about: Option<About>,
+    pub calendar: Vec<Event>,
 }
 
 impl Draft {
     pub fn new(name: &str, due: Moment) -> Draft {
-        Draft { name: name.into(), note: String::new(), due, repeat: Repeat::Once, date: None, about: None }
+        Draft {
+            name: name.into(),
+            note: String::new(),
+            due,
+            repeat: Repeat::Once,
+            date: None,
+            about: None,
+            calendar: Vec::new(),
+        }
     }
 
     fn name(&self) -> &str {
@@ -84,6 +111,22 @@ impl Draft {
 
     fn date(&self) -> u32 {
         self.date.unwrap_or(self.due.day().parts().2)
+    }
+
+    /// How a new reminder will be. It has no number before it's saved.
+    pub fn as_new(&self) -> Reminder {
+        Reminder {
+            id: 0,
+            name: self.name().into(),
+            note: self.note.trim().into(),
+            due: self.due,
+            snoozed: None,
+            repeat: self.repeat,
+            date: self.date(),
+            told: false,
+            about: self.about.clone(),
+            calendar: self.calendar.clone(),
+        }
     }
 }
 
@@ -101,6 +144,8 @@ pub struct Finished {
     pub gone: bool,
     /// Its picture is here for a few days more, see `forget_pictures`.
     pub about: Option<About>,
+    /// What is still in the calendar, if it was finished before its time.
+    pub calendar: Vec<Event>,
 }
 
 /// One row in the history: a day, or something that was finished on it.
@@ -117,7 +162,8 @@ pub struct Ticked {
     pub before: Reminder,
     /// The next one, if it repeats.
     pub next: Option<Moment>,
-    history: i64,
+    /// Its number in the history.
+    pub history: i64,
 }
 
 /// A piece of text to copy again and again.
@@ -256,10 +302,14 @@ const STEPS: &[&str] = &[
     ALTER TABLE finished ADD COLUMN value TEXT NOT NULL DEFAULT '';
     ALTER TABLE finished ADD COLUMN words TEXT NOT NULL DEFAULT '';
 ",
+    "
+    ALTER TABLE reminders ADD COLUMN calendar TEXT NOT NULL DEFAULT '';
+    ALTER TABLE finished ADD COLUMN calendar TEXT NOT NULL DEFAULT '';
+",
 ];
 
-const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told, what, value, words";
-const FINISHED: &str = "id, name, note, due, at, gone, what, value, words";
+const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told, what, value, words, calendar";
+const FINISHED: &str = "id, name, note, due, at, gone, what, value, words, calendar";
 const SHELVED: &str = "id, what, name, value, words, pin, since, kept, gone";
 /// How much of a snippet's text a list needs.
 const GLIMPSE: usize = 120;
@@ -348,8 +398,8 @@ impl Store {
     pub fn add(&self, draft: &Draft) -> Result<i64> {
         let [what, value, words] = About::parts(draft.about.as_ref());
         self.db.execute(
-            "INSERT INTO reminders (name, note, due, snoozed, repeat, date, told, what, value, words)
-             VALUES (?1, ?2, ?3, NULL, ?4, ?5, 0, ?6, ?7, ?8)",
+            "INSERT INTO reminders (name, note, due, snoozed, repeat, date, told, what, value, words, calendar)
+             VALUES (?1, ?2, ?3, NULL, ?4, ?5, 0, ?6, ?7, ?8, ?9)",
             params![
                 draft.name(),
                 draft.note.trim(),
@@ -358,7 +408,8 @@ impl Store {
                 draft.date(),
                 what,
                 value,
-                words
+                words,
+                calendar::write(&draft.calendar)
             ],
         )?;
         Ok(self.db.last_insert_rowid())
@@ -373,21 +424,10 @@ impl Store {
         Ok(self.reminders("WHERE id = ?1", [id])?.pop())
     }
 
-    /// Saves a change. If the time stays the same, a snooze stays too.
-    /// Gives back the reminder as it was, for Undo.
+    /// Saves a change. Gives back the reminder as it was, for Undo.
     pub fn change(&self, id: i64, draft: &Draft) -> Result<Option<Reminder>> {
         let Some(before) = self.get(id)? else { return Ok(None) };
-        let same = draft.due == before.when();
-        self.put(&Reminder {
-            name: if draft.name.trim().is_empty() { before.name.clone() } else { draft.name().into() },
-            note: draft.note.trim().into(),
-            repeat: draft.repeat,
-            due: if same { before.due } else { draft.due },
-            snoozed: before.snoozed.filter(|_| same),
-            date: if same && draft.date.is_none() { before.date } else { draft.date() },
-            told: before.told && same,
-            ..before.clone()
-        })?;
+        self.put(&before.changed(draft))?;
         Ok(Some(before))
     }
 
@@ -397,6 +437,25 @@ impl Store {
         let sql = "UPDATE reminders SET what = ?2, value = ?3, words = ?4 WHERE id = ?1";
         self.db.execute(sql, params![id, what, value, words])?;
         Ok(())
+    }
+
+    /// What is in the user's calendar for it now, as far as TaDock knows.
+    pub fn set_calendar(&self, id: i64, events: &[Event]) -> Result<()> {
+        let sql = "UPDATE reminders SET calendar = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id, calendar::write(events)])?;
+        Ok(())
+    }
+
+    /// The same for one in the history.
+    pub fn set_finished_calendar(&self, id: i64, events: &[Event]) -> Result<()> {
+        let sql = "UPDATE finished SET calendar = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id, calendar::write(events)])?;
+        Ok(())
+    }
+
+    /// An ID for a calendar file, which nothing else in the world has.
+    pub fn new_id(&self) -> Result<String> {
+        self.db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
     }
 
     /// Rings again at a later time. Gives back the reminder as it was, for Undo.
@@ -419,7 +478,7 @@ impl Store {
         self.db.execute(
             &format!(
                 "INSERT OR REPLACE INTO reminders ({REMINDER})
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
             ),
             params![
                 r.id,
@@ -432,7 +491,8 @@ impl Store {
                 r.told,
                 what,
                 value,
-                words
+                words,
+                calendar::write(&r.calendar)
             ],
         )?;
         Ok(())
@@ -444,9 +504,11 @@ impl Store {
         let next = before.repeat.next(before.due, before.date, now);
         self.together(|| {
             let [what, value, words] = About::parts(before.about.as_ref());
+            // The one that repeats goes on, and so does what is in the calendar for it.
+            let events: &[Event] = if next.is_none() { &before.calendar } else { &[] };
             self.db.execute(
-                "INSERT INTO finished (reminder, name, note, due, repeat, date, at, what, value, words)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO finished (reminder, name, note, due, repeat, date, at, what, value, words, calendar)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     before.id,
                     before.name,
@@ -457,7 +519,8 @@ impl Store {
                     now.to_string(),
                     what,
                     value,
-                    words
+                    words,
+                    calendar::write(events)
                 ],
             )?;
             let history = self.db.last_insert_rowid();
@@ -548,7 +611,8 @@ impl Store {
         let mut ask = self.db.prepare(&format!(
             "WITH found AS (SELECT *, substr(at, 1, 10) AS day FROM finished WHERE {MATCHES})
              SELECT 0 AS kind, 0 AS id, '' AS name, '' AS note, day || ' 00:00' AS due, '' AS at,
-                 count(*) - sum(gone) AS gone, '' AS what, '' AS value, '' AS words, day FROM found GROUP BY day
+                 count(*) - sum(gone) AS gone, '' AS what, '' AS value, '' AS words, '' AS calendar, day
+             FROM found GROUP BY day
              UNION ALL SELECT 1, {FINISHED}, day FROM found
              ORDER BY day DESC, kind, at DESC, id DESC LIMIT {most} OFFSET {skip}"
         ))?;
@@ -581,7 +645,7 @@ impl Store {
 
     /// "Put back" for one ticked by mistake. A repeating one goes back to the time that was ticked.
     pub fn put_back(&self, id: i64) -> Result<Option<Reminder>> {
-        let sql = "SELECT reminder, name, note, due, NULL, repeat, date, 0, what, value, words
+        let sql = "SELECT reminder, name, note, due, NULL, repeat, date, 0, what, value, words, calendar
             FROM finished WHERE id = ?1 AND gone = 0";
         let Some(old) = self.db.query_row(sql, [id], reminder).optional()? else { return Ok(None) };
         self.together(|| {
@@ -1019,6 +1083,10 @@ fn about(r: &Row, from: usize) -> Result<Option<About>> {
     Ok(Some(About { what: What::from_word(&what), value: r.get(from + 1)?, words: r.get(from + 2)? }))
 }
 
+fn events(r: &Row, at: usize) -> Result<Vec<Event>> {
+    Ok(calendar::read(&r.get::<_, String>(at)?))
+}
+
 /// `from` is the first column that is about it.
 fn finished(r: &Row, from: usize) -> Result<Finished> {
     Ok(Finished {
@@ -1029,6 +1097,7 @@ fn finished(r: &Row, from: usize) -> Result<Finished> {
         at: needed(moment(r, from + 4)?)?,
         gone: r.get(from + 5)?,
         about: about(r, from + 6)?,
+        calendar: events(r, from + 9)?,
     })
 }
 
@@ -1053,5 +1122,6 @@ fn reminder(r: &Row) -> Result<Reminder> {
         date: r.get(6)?,
         told: r.get(7)?,
         about: about(r, 8)?,
+        calendar: events(r, 11)?,
     })
 }

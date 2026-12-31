@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tadock_core::calendar::{App, Event};
 use tadock_core::store::{About, Draft, Opened, Past, Reminder, Shelved, Store, What};
 use tadock_core::{Moment, Repeat, read};
 
@@ -395,8 +396,9 @@ fn a_missing_or_empty_file_comes_back_from_the_backup() {
     clean(folder, store);
 }
 
-/// Until 0.1.3, a reminder didn't know what it was about.
+/// Until 0.1.3, a reminder didn't know what it was about, or what is in the calendar for it.
 const UNTIL_0_1_3: &str = "
+    ALTER TABLE reminders DROP COLUMN calendar; ALTER TABLE finished DROP COLUMN calendar;
     ALTER TABLE reminders DROP COLUMN what; ALTER TABLE reminders DROP COLUMN value;
     ALTER TABLE reminders DROP COLUMN words; ALTER TABLE finished DROP COLUMN what;
     ALTER TABLE finished DROP COLUMN value; ALTER TABLE finished DROP COLUMN words;
@@ -471,7 +473,7 @@ fn a_copy_is_made_before_the_file_changes() {
     assert_eq!(store.finished("", now()).unwrap()[0].about, None);
     assert!(store.reminder_pictures().unwrap().is_empty());
     // The copy is what it was before, so an older TaDock can still read it.
-    assert_eq!((steps(&copy), steps(&folder.join("tadock.db"))), (5, 6));
+    assert_eq!((steps(&copy), steps(&folder.join("tadock.db"))), (5, 7));
     assert!(!folder.join("tadock-before-update.new").exists());
     clean(folder, store);
 }
@@ -562,6 +564,83 @@ fn a_reminder_knows_what_it_is_about() {
     assert_eq!(about(id), None);
     let plain = add(&store, "pasa report bukas 3pm");
     assert_eq!(about(plain), None);
+}
+
+/// The reminder, the way it is in the calendar.
+fn event(store: &Store, id: i64) -> Event {
+    Event::of(&store.get(id).unwrap().unwrap(), App::Google)
+}
+
+#[test]
+fn what_is_in_the_calendar() {
+    let store = Store::in_memory().unwrap();
+    let id = add(&store, "pasa report bukas 3pm");
+    let known = |id| store.get(id).unwrap().unwrap().calendar;
+    assert_eq!(known(id), []);
+    let first = event(&store, id);
+    store.set_calendar(id, std::slice::from_ref(&first)).unwrap();
+    assert_eq!(known(id), vec![first.clone()]);
+    // A change and a snooze leave it alone, because the calendar still has the old time.
+    let later = Draft::new("Pasa report", at("2026-12-25 17:00"));
+    let before = store.change(id, &later).unwrap().unwrap();
+    assert_eq!((known(id), &before.calendar), (vec![first.clone()], &vec![first.clone()]));
+    store.snooze(id, at("2026-12-25 18:00")).unwrap();
+    assert_eq!(known(id), vec![first.clone()]);
+    // A snooze never goes in the calendar.
+    assert_eq!(event(&store, id).at, at("2026-12-25 17:00"));
+    let gone = store.remove(id).unwrap().unwrap();
+    store.put(&gone).unwrap();
+    assert_eq!(known(id), vec![first.clone()]);
+
+    // Finished before its time: it's still in the calendar, and comes back with that.
+    let ticked = store.tick(id, now()).unwrap().unwrap();
+    assert_eq!(store.finished("", now()).unwrap()[0].calendar, vec![first.clone()]);
+    assert_eq!(store.one_finished(ticked.history).unwrap().unwrap().calendar, vec![first.clone()]);
+    let back = store.put_back(ticked.history).unwrap().unwrap();
+    assert_eq!((back.id, known(id)), (id, vec![first.clone()]));
+    let ticked = store.tick(id, now()).unwrap().unwrap();
+    store.set_finished_calendar(ticked.history, &[]).unwrap();
+    store.put_back(ticked.history).unwrap();
+    assert_eq!(known(id), []);
+
+    // One that repeats goes on in both.
+    let daily = add(&store, "vitamins every day 7am");
+    let series = event(&store, daily);
+    store.set_calendar(daily, std::slice::from_ref(&series)).unwrap();
+    let ticked = store.tick(daily, now()).unwrap().unwrap();
+    assert_eq!(known(daily), vec![series.clone()]);
+    assert_eq!(store.one_finished(ticked.history).unwrap().unwrap().calendar, []);
+    assert!(series.same(&event(&store, daily)));
+    store.untick(&ticked).unwrap();
+    assert_eq!(known(daily), vec![series.clone()]);
+    // A new one can take along what an old one had, for "Do again".
+    let again = store.add(&Draft { calendar: vec![first.clone()], ..later }).unwrap();
+    assert_eq!(known(again), [first]);
+    let ids: Vec<String> = (0..3).map(|_| store.new_id().unwrap()).collect();
+    assert!(ids.iter().all(|id| id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit())), "{ids:?}");
+    assert!(ids[0] != ids[1] && ids[1] != ids[2]);
+}
+
+#[test]
+fn a_file_from_before_the_calendar_still_opens() {
+    let folder = folder("before-calendar");
+    let (store, _) = Store::open(&folder).unwrap();
+    let id = add(&store, "pasa report bukas 3pm");
+    store.set_about(id, Some(&picture("Pasa report"))).unwrap();
+    let done = add(&store, "submit form 3pm");
+    store.tick(done, now()).unwrap();
+    drop(store);
+    let file = rusqlite::Connection::open(folder.join("tadock.db")).unwrap();
+    let older = "ALTER TABLE reminders DROP COLUMN calendar; ALTER TABLE finished DROP COLUMN calendar;
+        PRAGMA user_version = 6;";
+    file.execute_batch(older).unwrap();
+    drop(file);
+    let (store, opened) = Store::open(&folder).unwrap();
+    let old = store.get(id).unwrap().unwrap();
+    assert_eq!((opened, old.about, old.calendar), (Opened::Fine, Some(picture("Pasa report")), vec![]));
+    assert_eq!(store.finished("", now()).unwrap()[0].calendar, []);
+    assert_eq!(steps(&folder.join("tadock-before-update.db")), 6);
+    clean(folder, store);
 }
 
 #[test]
