@@ -1875,6 +1875,9 @@ impl Desk {
         let late = |id: &i64| matches!(self.store.get(*id), Ok(Some(r)) if r.when() <= now);
         self.due.borrow_mut().retain(late);
         self.missed.borrow_mut().retain(late);
+        if self.on_card.get().is_some_and(|id| !self.due.borrow().contains(&id)) {
+            self.on_card.take(); // it was answered somewhere else, like in the list
+        }
         let ui = self.ui();
         // What is due comes first, and then the question about the calendar or the line for it is back.
         let mode = ui.get_mode();
@@ -2090,8 +2093,11 @@ impl Desk {
         card.set_said(said.into());
         card.set_said_sorry("".into());
         card.set_can_undo(undo.is_some());
+        // Anything else leaves what is due waiting for its answer.
+        if matches!(undo, Some(Undo::Due(_))) {
+            self.answered();
+        }
         *self.undo.borrow_mut() = undo;
-        self.answered();
         self.refresh();
         ui.set_mode(Mode::Said);
         ui.invoke_wag();

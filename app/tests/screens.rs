@@ -7362,3 +7362,74 @@ fn done_when_the_calendar_has_more_days() {
     l.click(290.0, 154.0);
     assert_eq!(l.line(), "1/1 Click [3:00 PM Vitamins] [bin] [This and following events] | I deleted it");
 }
+
+/// It was due before the user went on with something else, so it still waits for its answer after that.
+#[test]
+fn what_is_due_waits_behind_everything_else() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview tomorrow 2pm");
+    l.add_reminder("call Ana 3pm");
+    l.close();
+    let due = |l: &Laptop| (l.ui.get_mode(), l.ui.global::<Card>().get_name().to_string());
+    let ana = (Mode::Due, "Call Ana".to_string());
+    l.clock("2026-12-24 15:00");
+    assert_eq!(due(&l), ana);
+    // Another reminder was changed meanwhile, and the calendar follows.
+    l.change("Interview", "tomorrow 4pm");
+    assert_eq!(l.ui.get_mode(), Mode::Ask);
+    l.ui.global::<Ask>().invoke_answer(true);
+    for _ in 0..2 {
+        l.wait(600);
+        l.did_it();
+    }
+    l.wait(400);
+    assert_eq!(l.said(), "Interview | 4 PM in both");
+    l.away();
+    l.wait(6000);
+    assert_eq!(due(&l), ana);
+    // It's in the list again after "Not now", and on the banner.
+    l.change("Interview", "tomorrow 5pm");
+    l.ui.global::<Ask>().invoke_answer(false);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Open, "Call Ana | Due now, 3:00 PM"));
+    l.ui.invoke_fold();
+    l.wait(400);
+
+    // The same after a new reminder from the shelf.
+    l.clock("2026-12-24 15:10");
+    l.change("Call Ana", "3:20pm");
+    l.close();
+    l.clock("2026-12-24 15:20");
+    assert_eq!(due(&l), ana);
+    l.ui.invoke_open();
+    l.desk.chosen(Wish::Shelf, &home(&["Report.pdf"]));
+    l.ui.global::<Shelf>().invoke_begin();
+    l.ui.invoke_open_shelf();
+    l.wait(400);
+    let shelf = l.ui.global::<Shelf>();
+    shelf.invoke_remind(shelf.get_rows().row_data(0).unwrap().id);
+    l.wait(600);
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "Report.pdf | Tomorrow, 9 AM");
+    l.away();
+    l.wait(6000);
+    assert_eq!(due(&l), ana);
+    // Ticked in the list, it's over. The next one that is due has its own card.
+    l.add_reminder("water the plants 3:30pm");
+    l.ui.global::<Reminders>().invoke_tick(2);
+    l.desk.chosen(Wish::Shelf, &home(&["Notes.pdf"]));
+    l.ui.global::<Shelf>().invoke_begin();
+    l.ui.invoke_open_shelf();
+    l.wait(400);
+    shelf.invoke_remind(shelf.get_rows().row_data(0).unwrap().id);
+    l.wait(600);
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(400);
+    l.away();
+    l.wait(6000);
+    assert_ne!(l.ui.get_mode(), Mode::Due);
+    l.clock("2026-12-24 15:30");
+    assert_eq!(due(&l), (Mode::Due, "Water the plants".into()));
+}
