@@ -129,6 +129,9 @@ pub fn read(text: &str, now: Moment) -> Heard {
     let part = said.and_then(|s| s.part).or(every.and_then(|e| e.1)).or_else(|| r.take(Reader::loose_part));
 
     let today = now.day();
+    if clock.is_some() {
+        r.drop_in();
+    }
     let name = r.name();
     let date = said.and_then(|s| s.date);
     let mut out = Heard {
@@ -1740,6 +1743,19 @@ impl<'a> Reader<'a> {
     }
 
     // The name is whatever is left.
+
+    /// "Interview in 4 pm" is at 4 PM. But "time in 8am" is about the time in.
+    fn drop_in(&mut self) {
+        const WITH_IN: &[&str] =
+            &["time", "clock", "log", "check", "sign", "punch", "come", "go", "turn", "hand", "drop", "opt"];
+        for i in 0..self.pieces.len().saturating_sub(1) {
+            let hour =
+                self.pieces[i + 1].used && self.pieces[i + 1].text.starts_with(|c: char| c.is_ascii_digit());
+            if hour && self.is(i, &["in"]) && !(i > 0 && self.is(i - 1, WITH_IN)) {
+                self.pieces[i].used = true;
+            }
+        }
+    }
 
     fn name(&self) -> String {
         let mut name = String::new();

@@ -328,6 +328,8 @@ This list is also the test. Each row is typed into TaDock, and the build fails i
 | pasa DTR bago mag 5pm | Pasa DTR | Thu, Dec 24, 5 PM | |
 | pasa DTR bukas bago mag-5pm | Pasa DTR | Fri, Dec 25, 5 PM | |
 | time in 8am weekdays | Time in | Fri, Dec 25, 8 AM | Weekdays |
+| interview in 4 pm | Interview | Thu, Dec 24, 4 PM | |
+| log in 8pm | Log in | Thu, Dec 24, 8 PM | |
 | laba every weekend 9am | Laba | Sat, Dec 26, 9 AM | Every Sat |
 | netflix every 15 ng buwan 9am | Netflix | Fri, Jan 15, 2027, 9 AM | Every 15th |
 | party sabado 3pm onwards | Party | Sat, Dec 26, 3 PM | |

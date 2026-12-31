@@ -60,8 +60,25 @@ pub fn find(lines: &[Vec<Piece>], now: Moment) -> Found {
     }
     match best {
         Some(plan) => Found { name: plan.name, time: Some(plan.heard), text },
-        None => Found { name: page.headline(&parts), time: None, text },
+        None => Found { name: page.headline(&parts), time: over_already(&parts, now), text },
     }
+}
+
+/// Nothing is ahead, but a day before today is in there, with a time: "by Dec 28, 5:00 PM". Then the user should hear
+/// that it's over, and not that there's no time.
+fn over_already(parts: &[Part], now: Moment) -> Option<Heard> {
+    let gone = |at: usize| {
+        let p = &parts[at];
+        let day = p.heard.passed.filter(|at| at.day() < now.day())?;
+        // Under a title in big letters it's when something is, and not when a message was sent.
+        let titled = parts[..at].iter().any(|title| title.can_name() && title.bigger_than(p.place.size));
+        // "December 20, 2026 | 6:00 PM": the time comes right after the day.
+        let after = || parts.get(at + 1).filter(|next| titled && next.bare && next.round())?.minute();
+        let minute = if day.minute() > 0 { Some(day.minute()) } else { after() }?;
+        let fits = p.knows == Knows::Gone && minute % 15 == 0 && !p.over && (!p.stamp || titled);
+        fits.then(|| Heard { passed: Some(Moment::new(day.day(), minute)), ..p.heard.clone() })
+    };
+    (0..parts.len()).rev().find_map(gone)
 }
 
 /// So far apart that two lines don't belong together.

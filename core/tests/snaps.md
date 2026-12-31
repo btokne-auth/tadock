@@ -545,6 +545,22 @@ You asked for a refund yesterday at 4:05 PM.
 You asked for a refund yesterday | no time
 
 ```
+Timesheets before the break
+Payroll, payroll@example.com
+Dec 16, 2026, 4:12 PM
+
+Please submit your timesheets by Monday, December 21, 5:00 PM so everyone gets paid on time.
+```
+Submit your timesheets | gone
+
+```
+# YEAR-END PARTY
+December 20, 2026 | 6:00 PM
+Function Hall, 3rd Floor
+```
+YEAR-END PARTY | gone
+
+```
 Seen by Ana 2 hours ago
 ```
 Seen by Ana 2 hours ago | no time

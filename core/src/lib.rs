@@ -17,6 +17,7 @@ pub mod say;
 pub mod snap;
 pub mod sound;
 pub mod store;
+pub mod typed;
 pub mod view;
 pub mod zone;
 
