@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 31, 2026
-Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. The next one, `v0.1.4`, is built in four patches, `d24.patch` to `d27.patch`, see "For v0.1.4".
+Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. The next one, `v0.1.4`, is built in five patches, `d24.patch` to `d28.patch`, see "For v0.1.4".
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -410,7 +410,7 @@ As built in D7:
 | Shortcut to open | Ctrl + Alt + Q |
 | Shortcut to snap | Ctrl + Alt + W |
 | Save new files in | Same folder as the original; or Downloads, or a folder of the user's own |
-| Your calendar | None; or Google, or Other |
+| Your calendar (hidden in `v0.1.4`) | None; or Google, or Other |
 | Shelf clears after | 7 days; or 1 day, or Never |
 | Picking a case also copies it | Off |
 | Colours of the four pens | Red, black, white and a yellow marker. Changed on the pin itself, and not in the settings |
@@ -463,12 +463,29 @@ In four patches, so Pau can test each one:
 
 `d27.patch`, built on Dec 31
 
-9. **Guide, README with its pictures, docs, version.** "How to use TaDock" has three new pages: "The picture stays with it" in Snap, "Have it in your calendar, too" in Reminders, and "Open a snap again" in Shelf. The README shows the same, with a clip of the paw and the steps in the calendar.
+9. **Guide, README with its pictures, docs, version.** "How to use TaDock" has three new pages: "The picture stays with it" in Snap, "Have it in your calendar, too" in Reminders (hidden with the calendar), and "Open a snap again" in Shelf. The README shows the same, with a clip of the paw and the steps in the calendar.
 10. **What is due always rings** (found while testing). Every time something is saved, TaDock sets its alarm again. If that happened in the very moment in which a reminder was due, the alarm moved on to the next one, and the first stayed quiet until then. It was like that since the first version, but it needed the right hundredth of a second.
+
+`d28.patch`, built on Dec 31 after Pau's test
+
+11. **A time works wherever it's typed.** In the name it changes the big line right away, and the words leave the name when it's saved. In the note TaDock offers it, because notes often have other times in them. Only what was typed counts, not what was in there already.
+12. **Nothing goes away until it's answered.** What isn't saved, added, copied or answered stays open when another window comes up. After a minute it's a small line at the top, and a click on that brings it back. The same goes for a snap and for a reminder that was missed. Back and the x still drop it, with Undo.
+13. **The same buttons everywhere.** Six on every row of the shelf. Snaps, pins and the pictures of reminders can be saved as PNG, in the folder that the user picks.
+14. **Passed days say so:** "Dec 28, 5 PM has passed" on the card of a snap, where it said "No time in this one".
+15. **The calendar is hidden** until TaDock can change Google Calendar by itself, in `v0.1.5`. Nothing of it was removed.
+
+Edge cases of 11 and 12, each with a test:
+- Picked by hand after a time in the name: the hand wins, and the words still leave the name. After Undo they stay as text.
+- "in 2 min" that is saved later counts from then. A time that has passed, or a day that doesn't exist, changes nothing.
+- Two things that weren't saved both wait, the last one first. If the time of one has passed when it's opened again, it says so and suggests the next hour.
+- If a reminder is done or deleted meanwhile, what was typed for it goes, too.
+- A snap that isn't saved yet gets its own picture right away, so the next snap can't change it. A snap that still waits goes on the shelf when a new one is made, or when TaDock closes.
+- "Snooze until" remembers what was picked there for as long as the reminder is due.
+- What wasn't saved only waits while TaDock runs. After Quit or a restart it's gone, because TaDock never saves a reminder that nobody confirmed.
 
 Not in it: a separate button for Outlook. Its links are different for private and work accounts, they can't repeat, and they stopped working for some people before.
 
-**Later, maybe: a connected Google Calendar**, so changes and deletes follow by themselves (Pau asked for this on Dec 30). TaDock would get a calendar of its own in there, called TaDock, and only change that one. Google has a permission just for this, `calendar.app.created`, so TaDock never sees the user's other events. It needs a sign-in to Google, and TaDock going online for it. If Google has to review the app first isn't clear: other developers say both, and Google's console shows it when the permission is added. Until such a review is done, at most 100 people can use it. TaDock stays the one that counts: what is changed in the calendar doesn't come back. The question stays the same then, and TaDock does the steps itself.
+**For `v0.1.5`: a connected Google Calendar**, so changes and deletes follow by themselves (Pau asked for this on Dec 30, and agreed on Dec 31). TaDock would get a calendar of its own in there, called TaDock, and only change that one. Google has a permission just for this, `calendar.app.created`, so TaDock never sees the user's other events. It needs a sign-in to Google, and TaDock going online for it. If Google has to review the app first isn't clear: other developers say both, and Google's console shows it when the permission is added. Until such a review is done, at most 100 people can use it. TaDock stays the one that counts: what is changed in the calendar doesn't come back. The question stays the same then, and TaDock does the steps itself.
 
 ### What it checks (asked by Pau, Dec 30)
 Every line gets a test before its patch goes out.

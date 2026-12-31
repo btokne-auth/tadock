@@ -61,8 +61,12 @@ time.
 | **Copy text** | Copies all the text in the box |
 | **Pin** | Leaves the picture on top of your other windows |
 | **Keep** | Puts the picture on your shelf, together with its text |
-| The arrow | Starts over, if the box was wrong |
+| The arrow that points down | Saves the picture as a PNG file |
+| The round arrow | Starts over, if the box was wrong |
 | The x | Drops the snap |
+
+If you don't press anything, the snap waits as a small line at the top of your
+screen. Click the line to go on.
 
 ### Pins
 
@@ -98,7 +102,8 @@ Point at a pin for its four buttons:
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/crop-dark.png"><img src="docs/pictures/crop-light.png" width="400" alt="A pin with a box around the first message. The rest of the snap is dimmed, with Show all and Done below"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/colours-dark.png"><img src="docs/pictures/colours-light.png" width="400" alt="A time in a pinned chat has a blue circle. Below the pin are twelve colours for the pen, and Any colour"></picture> |
 
 Right-click a pin for everything it can do, like copying the picture or the text
-in it. **Remind me** makes a reminder of it, the way it looks.
+in it. **Save as PNG** makes a file of it, and **Remind me** a reminder, both the
+way it looks.
 
 A small pin is half see-through, so it isn't in your way. Point at it to see
 what it is, and click it to open it. It's a cat, or a paw that holds the
@@ -150,6 +155,14 @@ If there's no time in it, TaDock offers two quick ones and a calendar. A day
 that doesn't exist, like Feb 30, is never saved. Click a reminder to change its
 name, note, day or time. Click its ring when it's done.
 
+The same words work in the name of a reminder. Change "Report.pdf" to "Report.pdf in
+20 min", and the time follows. If there's a time in the note, TaDock only offers it,
+because a note often has other times in it.
+
+Nothing you typed gets lost if you click somewhere else. TaDock stays open, and after
+a minute it folds into a small line that says **Not saved yet**. Click the line to go
+on.
+
 | Your list | Any day and time |
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/list-dark.png"><img src="docs/pictures/list-light.png" width="400" alt="Five reminders, the next one with its time in large numbers"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/time-dark.png"><img src="docs/pictures/time-light.png" width="400" alt="A reminder with its note, a week of days, and a bar for the time with a cat's paw on 3 PM"></picture> |
@@ -158,7 +171,8 @@ name, note, day or time. Click its ring when it's done.
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/due-dark.png"><img src="docs/pictures/due-light.png" width="400" alt="A reminder that is due, with buttons to snooze it and Done"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/missed-dark.png"><img src="docs/pictures/missed-light.png" width="400" alt="Three reminders that were missed while the laptop was off"></picture> |
 
-A reminder never disappears by itself. If you miss one, it waits for you. If
+A reminder never disappears by itself. If you miss one, it waits for you as a small
+line at the top of your screen, until you click it and answer. If
 you're busy in TaDock when one is due, it shows right below, so you can go on
 typing.
 
@@ -183,35 +197,6 @@ only **Done**, **Snooze** or a new time.
 A reminder from a file has **Open file**, and one from a link has **Open link**. To
 make one, pull the file or the link up to the cat and let go on **Remind me**, or
 use the small calendar on your [shelf](#shelf).
-
-#### Your own calendar
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/calendar-dark.webp">
-    <img src="docs/pictures/calendar-light.webp" width="720" alt="An interview is moved from 2 PM to 4 PM. A cat's paw shows the same in a small calendar and asks if the user's own calendar should change, too. Then one line at the top of the browser says what to press there.">
-  </picture>
-</p>
-
-Do you use Google Calendar, Outlook or another one? Right-click the cat, press
-**Settings**, and pick it at **Your calendar**. Then every reminder has a row for
-it, with **Add**:
-
-* **Google** opens in your browser with everything filled in. You press **Save**
-  there.
-* **Other** makes a calendar file and opens it in your calendar app.
-
-When you change a reminder that's in there, delete it, or finish it early, your cat
-asks if your calendar should change, too. If you say yes, TaDock opens the right
-page and shows you what to press, one step at a time.
-
-* TaDock can't look into your calendar, and it never changes anything there by
-  itself.
-* Only the name, the time and the repeat go there. The picture and your notes stay
-  on your laptop.
-* **Not now** is fine, too. The row then says what's different, like "Added for
-  2 PM", until you press **Update**.
-* Did you delete it there yourself? Press the x in the row, and **Add** is back.
 
 ### Convert
 
@@ -294,17 +279,19 @@ while you do that. A click on a [pin](#pins) puts it back on your screen.
 
 | Point at one for more | Open a snap |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Pin, a calendar, Open, an x and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/open-dark.png"><img src="docs/pictures/open-light.png" width="400" alt="A snap from the shelf: its picture, with Picture and Text beside its name, and Back, Pin, Remind me and Copy picture below it"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, a pin, a calendar, copy, Open, an x and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/open-dark.png"><img src="docs/pictures/open-light.png" width="400" alt="A snap from the shelf: its picture, with Picture and Text beside its name, and Back, a pin, a calendar, Save as PNG and Copy picture below it. Under those, Save in says where the file goes"></picture> |
 
 | Its text is one click away | |
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> | Click **Text** next to its name.<br><br>You can change it, copy it, or make it<br>a snippet or a TXT file.<br><br>**Save in** is the folder for that file.<br><br>A note and a text file open the same way. |
 
 * The pencil gives a file a new name. That renames the real file.
-* **Pin** puts a picture, a PDF or a text on your screen, on top of your other
-  windows. See [Pins](#pins).
-* The small calendar makes a reminder of it. For a snap or a text file it's
-  **Remind me** on the screen that **Open** shows.
+* The pin puts a picture, a PDF or a text on your screen, on top of your other
+  windows. See [Pins](#pins). It's grey for what can't be pinned.
+* The small calendar makes a reminder of it.
+* The two sheets copy it. For a snap or a text file, that's the text in it.
+* **Save as PNG**, after **Open**, makes a file of a snap. **Save in** is the folder
+  for it.
 * A real text file can be read and copied here. It only changes in its own app.
 * The x only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
@@ -421,9 +408,7 @@ TaDock never goes online. There's no account and no tracking. Windows itself
 reads the text in a picture, on your laptop.
 
 A page only opens in your browser when you press something that says so, like
-**Open link** or **Check for updates**. If you add a reminder to Google Calendar,
-its name, its time and its repeat are in the address of that page, and nothing
-else of yours.
+**Open link** or **Check for updates**.
 
 Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 

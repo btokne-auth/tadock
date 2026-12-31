@@ -111,6 +111,7 @@ cargo run --release --example dragging
   - `picture.rs`: writes a PNG, puts pictures in a PDF, and turns a photo the right way up. `gif.rs`: reads and writes GIF, also one that moves. `colours.rs`: finds the 256 colours for it.
 - `core/src/files.rs`: names for new files, and their order. Never on top of another one.
 - `core/tests/files/`: documents to test with, and next to each one what should come out.
+- `core/src/typed.rs`: a time that is typed in the name or the note of a reminder that is open. Only what was typed counts.
 - `core/tests/phrases.md`, `core/tests/snaps.md` and `core/tests/cases.md`: every phrase, every kind of screenshot and every kind of text TaDock understands. They are also the tests, so add a row or a box to teach it something new.
 
 ## People
@@ -144,8 +145,10 @@ cargo run --release --example dragging
   - `d25.patch`: the shelf opens a snap as a picture first, Remind me on the shelf and on pins, and the end of the settings with the cat in a box and Check for updates
   - `d26.patch`: Google Calendar or another calendar app, without any sign-in in TaDock. When a reminder that was added there changes, TaDock asks if the calendar should change too, with the look that Pau picked: the paw
   - `d27.patch`: the guide, the README with its pictures, the docs and the version
-- **Built, waits for Pau's test:** all four, `d24.patch` to `d27.patch`
-- **Later, maybe:** a connected Google Calendar, where changes follow by themselves, and a box in Draw that covers names or numbers before a snap is shared
+- **Tested by Pau on Dec 31:** `d24.patch` to `d27.patch`. What worked: the picture with a reminder, links, adding to Google Calendar. What didn't: a time in the name or the note wasn't heard, what she typed was gone after a click in another window, not every row on the shelf had the same buttons, a snap couldn't be saved as a picture, and the steps for the calendar opened many tabs and left doubles
+- **Built, waits for Pau's test:** `d28.patch`, for all of that. The calendar is hidden in `v0.1.4` (`Settings.calendars` is false, and only the tests turn it on). All of its code stays
+- **Agreed on Dec 31 for `v0.1.5`:** Google Calendar with one sign-in, so TaDock adds, changes and removes by itself. The question with the paw stays, "Other" goes, and the list shows what is in there. A sketch comes first
+- **Later, maybe:** a box in Draw that covers names or numbers before a snap is shared
 - **Next:** the release of `v0.1.4`, as soon as Pau says that it works. Android after that
 
 ## Project rules
@@ -163,6 +166,8 @@ cargo run --release --example dragging
 - Clearing the shelf never deletes or moves the user's original files.
 - What comes from the shelf goes back to its own row and stays what it was. Never make a new row out of it (asked by Pau, Dec 26).
 - The picture of a reminder is its own copy. It's not a pin and not a thing on the shelf, so none of their rules may apply to it (asked by Pau, Dec 30).
+- What someone typed is never thrown away because another window came up. What isn't saved, added or answered stays open, then waits on the line at the top (`Reminders.waits`), and only Back or the x drops it, with Undo (asked by Pau, Dec 31).
+- Every row on the shelf has the same buttons in the same places. What can't be done is grey (asked by Pau, Dec 31).
 - Looking at the picture, the file or the link of a reminder never answers it. Only Done, Snooze or a new time does (asked by Pau, Dec 30).
 - TaDock never changes the user's calendar by itself. It asks first, and only says that something is in there after the user said so (agreed with Pau, Dec 30).
 - Only the name, the time and the repeat of a reminder go in a calendar. Never its picture, its text or the name of a file.

@@ -431,6 +431,7 @@ fn shelf(dark: bool) {
 fn calendar(dark: bool) {
     let film = desktop(Place::Nothing, dark, "");
     film.done_with(2);
+    film.ui.global::<Settings>().set_calendars(true);
     film.ui.global::<Settings>().invoke_set_calendar(1);
     // It's in there already, for 2 PM.
     let (list, ask) = (film.ui.global::<Reminders>(), film.ui.global::<Ask>());
@@ -495,7 +496,11 @@ fn calendar(dark: bool) {
 
 /// Only TaDock, on a desktop with nothing else on it.
 fn alone(height: f32, dark: bool) -> Film {
-    let film = Film::new((520.0, height), 2.0, dark, "");
+    alone_on(520.0, height, dark)
+}
+
+fn alone_on(width: f32, height: f32, dark: bool) -> Film {
+    let film = Film::new((width, height), 2.0, dark, "");
     film.ui.invoke_open();
     pass(700);
     film
@@ -603,7 +608,7 @@ fn about_it(dark: bool) {
 
 /// A snap that was kept, opened from the shelf.
 fn opened(height: f32, dark: bool) -> Film {
-    let film = alone(height, dark);
+    let film = alone_on(556.0, height, dark);
     snap_is(Some(visit_picture(dark, VISIT)));
     film.ui.invoke_fold();
     pass(1000);
@@ -615,7 +620,7 @@ fn opened(height: f32, dark: bool) -> Film {
 }
 
 fn open(dark: bool) {
-    opened(372.0, dark).still("open");
+    opened(406.0, dark).still("open");
 }
 
 fn due(dark: bool) {
@@ -804,6 +809,7 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     std::fs::create_dir_all("docs/pictures").unwrap();
     let only = std::env::args().nth(1);
+    // "calendar" isn't on the page right now, because `Settings.calendars` is off.
     let all: [(&str, Scene); 31] = [
         ("snap", snap),
         ("pin", pin),
