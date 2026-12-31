@@ -315,6 +315,22 @@ pub fn free_spot(taken: &[i32], want: i32, tall: i32, (top, bottom): (i32, i32))
     [want].into_iter().chain(beside).filter(free).min_by_key(|at| (at - want).abs()).unwrap_or(want)
 }
 
+/// Where a new pin goes so that it isn't behind TaDock: below the panel, or beside it, or else in the lower corner of
+/// the screen. `size` is the pin with its frame, and the others are left, top, right and bottom.
+pub fn beside_panel(panel: [i32; 4], room: [i32; 4], (w, h): (i32, i32), gap: i32) -> (i32, i32) {
+    let [left, top, right, bottom] = panel;
+    let inside = |x: i32| x.min(room[2] - gap - w).max(room[0] + gap);
+    if bottom + 2 * gap + h <= room[3] {
+        (inside((left + right - w) / 2), bottom + gap)
+    } else if right + 2 * gap + w <= room[2] {
+        (right + gap, top)
+    } else if left - 2 * gap - w >= room[0] {
+        (left - gap - w, top)
+    } else {
+        (inside(room[2]), (room[3] - gap - h).max(room[1] + gap))
+    }
+}
+
 /// Everything that is needed to pin a snap again the way it was.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Details {

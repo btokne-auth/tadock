@@ -33,6 +33,8 @@ mod saving;
 mod shelf;
 #[path = "../../src/turned.rs"]
 mod turned;
+#[path = "../../src/viewer.rs"]
+mod viewer;
 
 mod stage {
     slint::slint! {

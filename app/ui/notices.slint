@@ -1,13 +1,16 @@
 // What happens when something is due: the small banner under an open panel, and the page in the settings.
 import { Look } from "look.slint";
-import { Button, Choices, Drawings, FileName, Group, IconButton, Setting, Slider } from "parts.slint";
-import { Card, Settings } from "data.slint";
+import { Button, Choices, Drawings, FileName, Group, IconButton, Mat, Setting, Slider } from "parts.slint";
+import { Card, Settings, Sign } from "data.slint";
 
 // Something is due while TaDock is in use. It never takes the keyboard, so typing goes on.
 export component Banner inherits Rectangle {
     property <bool> said: Card.banner-said != "";
+    property <bool> sorry: !said && Card.banner-sorry != "";
+    property <bool> with-thing: !said && Card.banner-thing.sign != Sign.nothing;
+    property <bool> open: !said && Card.banner-view.open;
     out property <bool> has-hover: area.has-hover;
-    height: 56px;
+    height: open ? 56px + Card.banner-view.h + 26px : 56px;
     border-radius: 18px;
     background: Look.panel;
     drop-shadow-offset-y: 6px;
@@ -27,19 +30,28 @@ export component Banner inherits Rectangle {
         }
         Text {
             x: 16px; y: 29px; height: 18px; width: buttons.x - 24px;
-            text: said ? Card.banner-said : Card.banner-line;
-            color: said ? Look.muted : Look.accent-text;
+            text: said ? Card.banner-said : sorry ? Card.banner-sorry : Card.banner-line;
+            color: said || sorry ? Look.muted : Look.accent-text;
             font-size: 13px;
             font-weight: 500;
             vertical-alignment: center;
             overflow: elide;
         }
         buttons := Rectangle {
-            x: parent.width - self.width - 10px; y: 10px; width: said ? 58px : 152px; height: 36px;
+            x: parent.width - self.width - 10px; y: 10px; width: said ? 58px : 152px + (with-thing ? 44px : 0px) + (open ? 58px : 0px); height: 36px;
             if said: Button { width: 58px; link: true; pad: 8px; text: "Undo"; clicked => { Card.banner-undo(); } }
-            if !said: Button { x: 0px; width: 80px; pad: 8px; text: "Snooze"; clicked => { Card.banner-snooze(); } }
-            if !said: Button { x: 88px; width: 64px; pad: 8px; text: "Done"; clicked => { Card.banner-done(); } }
+            if open: Button { x: 0px; width: 50px; pad: 8px; text: "Pin"; clicked => { Card.banner-pin(); } }
+            if with-thing: IconButton {
+                x: parent.width - 196px; width: 36px; height: 36px;
+                radius: 10px;
+                icon: Drawings.of(Card.banner-thing.sign);
+                tint: open ? Look.accent-text : Look.text;
+                clicked => { Card.banner-open(); }
+            }
+            if !said: Button { x: parent.width - 152px; width: 80px; pad: 8px; text: "Snooze"; clicked => { Card.banner-snooze(); } }
+            if !said: Button { x: parent.width - 64px; width: 64px; pad: 8px; text: "Done"; clicked => { Card.banner-done(); } }
         }
+        if open: Mat { x: 10px; y: 56px; width: parent.width - 20px; view: Card.banner-view; }
     }
     Rectangle { border-radius: 18px; border-width: 1px; border-color: Look.panel-edge; }
 }

@@ -6,13 +6,13 @@
 
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{TooLong, copy, paste};
-use crate::computer::{Alarm, Laptop, folder, message_open, say_sorry, shelf_pictures, wide};
+use crate::computer::{Alarm, Laptop, finish_writing, folder, lost_pictures, message_open, say_sorry, wide};
 use crate::convert::News;
 use crate::full_screen::{FullScreen, class};
 use crate::keyboard::{Keyboard, held, is_held_key};
 use crate::picture::Picture;
 use crate::pin::{self, FEED, Pin, Style, UNPIN};
-use crate::pinned::ToPin;
+use crate::pinned::{Pixels, ToPin};
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
@@ -76,6 +76,10 @@ pub const CHOSEN: u32 = WM_APP + 10;
 const PULL: u32 = WM_APP + 11;
 /// Someone clicked a pin on the shelf. (WM_APP + 12 puts one there.)
 const PIN_FED: u32 = WM_APP + 13;
+/// The picture of a reminder is ready to show, or it couldn't be saved. (WM_APP + 14 is a page of a pin.) Both come
+/// from another thread.
+pub const DRAWN: u32 = WM_APP + 15;
+pub const LOST: u32 = WM_APP + 16;
 /// Windows sends this when the mouse leaves the window.
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Ctrl + Alt + Q opens TaDock from anywhere, and Ctrl + Alt + W starts a snap.
@@ -276,7 +280,8 @@ pub fn run() {
     notch.desk.use_shortcuts();
     notch.desk.use_sharing();
     // Pictures that the list doesn't know, because it was damaged.
-    let lost = if opened == Opened::Fine { Vec::new() } else { shelf_pictures() };
+    let known = if opened == Opened::Fine { None } else { notch.desk.pictures() };
+    let lost = known.map(|known| lost_pictures(&known)).unwrap_or_default();
     match opened {
         Opened::Fine => {}
         Opened::FromBackup => say_sorry(
@@ -485,6 +490,7 @@ impl Notch {
             GetMonitorInfoW(main, &mut screen);
             self.screen.set(screen.rcWork);
             let scale = GetDpiForWindow(self.hwnd).max(96) as f32 / 96.0;
+            self.ui.set_screen_w((screen.rcWork.right - screen.rcWork.left) as f32 / scale);
             self.ui.set_screen_h((screen.rcWork.bottom - screen.rcWork.top) as f32 / scale);
             if scale != self.scale.replace(scale) || self.fresh.get() {
                 self.fresh.set(true);
@@ -852,6 +858,7 @@ impl Notch {
         }
         pin::take_all_off();
         self.unpinned.take();
+        finish_writing();
     }
 
     /// Something from the shelf goes on the screen.
@@ -1088,6 +1095,14 @@ impl Notch {
                     self.desk.pinned(row, why);
                 }
             }
+            DRAWN => {
+                let picture = unsafe { Box::from_raw(l as *mut Option<Pixels>) };
+                self.desk.drawn(w as u32, *picture);
+            }
+            LOST => {
+                let lost = unsafe { Box::from_raw(l as *mut (PathBuf, &'static str)) };
+                self.desk.picture_lost(&lost.0, lost.1);
+            }
             CHOSEN => {
                 let files = unsafe { Box::from_raw(l as *mut Vec<PathBuf>) };
                 let wishes = [Wish::Convert, Wish::Shelf, Wish::Sound, Wish::Part, Wish::Folder];
@@ -1198,6 +1213,20 @@ fn on_panel(notch: &Notch, x: i32, y: i32) -> (f32, f32) {
     let middle = (screen.left + screen.right) / 2 + notch.place.get();
     let left = notch.ui.get_shift() - notch.ui.get_goal_w() / 2.0;
     ((x - middle) as f32 / scale - left, (y - screen.top) as f32 / scale - notch.ui.get_goal_top())
+}
+
+/// Where TaDock's panel is on the screen.
+pub fn panel() -> RECT {
+    let place = |notch: &Notch| {
+        // The panel's own top left corner is where nothing is left to count.
+        let (x, y) = on_panel(notch, 0, 0);
+        let scale = notch.scale.get();
+        let px = |size: f32| (size * scale).round() as i32;
+        let (left, top) = (px(-x), px(-y));
+        let (w, h) = (px(notch.ui.get_goal_w()), px(notch.ui.get_goal_h()));
+        Some(RECT { left, top, right: left + w, bottom: top + h })
+    };
+    with_notch(place).unwrap_or_default()
 }
 
 fn with_notch<T: Default>(act: impl FnOnce(&Notch) -> T) -> T {

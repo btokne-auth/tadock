@@ -16,6 +16,7 @@ pub mod say;
 pub mod snap;
 pub mod sound;
 pub mod store;
+pub mod view;
 
 pub use clock::{Day, Moment};
 pub use keys::Keys;

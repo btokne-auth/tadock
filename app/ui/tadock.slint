@@ -5,7 +5,7 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Cat, Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood, Turned } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
-import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Folder, Picker, Reminders, Saving, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour } from "data.slint";
+import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Folder, Picker, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, View } from "data.slint";
 import { ListScreen } from "list.slint";
 import { HistoryScreen } from "history.slint";
 import { EditScreen } from "edit.slint";
@@ -19,7 +19,7 @@ import { PenColours, PinList, PinMode, Pinned } from "pin.slint";
 import { SavingScreen } from "saving.slint";
 import { TourScreen } from "tour.slint";
 
-export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, NotePage, Past, Folder, Picker, PenColours, PinList, PinMode, Pinned, Reminders, Saving, Settings, Shelf, Shelved, Snap, Snippet, Snippets, Tour, Turned }
+export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, NotePage, Past, Folder, Picker, PenColours, PinList, PinMode, Pinned, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, Turned, View }
 
 // nap: only the cat. rest: the pill. open (the list), history, edit, settings, notices (a page of the settings), saving
 // (where new files go), tour ("How to use"), snippets, snippet (adding or changing one), case, convert, shelf and text
@@ -57,6 +57,7 @@ export component TaDock inherits Window {
 
     // From the app.
     in property <length> shift; // moves a wide panel back inside the screen
+    in property <length> screen-w: 1280px;
     in property <length> screen-h: 800px;
     in property <bool> sliding;
     in property <bool> hidden; // behind a full screen app, or for an hour
@@ -88,7 +89,11 @@ export component TaDock inherits Window {
     out property <bool> on-link: aim.on-link;
     out property <bool> on-banner: Card.banner && banner.has-hover;
     out property <length> goal-w: goal.w;
+    out property <length> goal-h: goal.h;
     out property <length> goal-top: goal.top;
+    // How high these are without a picture.
+    out property <length> calendar-h: edit.calendar-h;
+    out property <length> card-h: due.closed-h;
     callback check-mouse();
     callback opening();
     callback folded();
@@ -179,6 +184,8 @@ export component TaDock inherits Window {
         root.go(Mode.edit);
         edit.start(with-name);
     }
+    public function pause-edit() { edit.pause(); }
+    public function resume-edit() { edit.resume(); }
     public function fold() {
         menu = false;
         if (!small) {
@@ -200,7 +207,7 @@ export component TaDock inherits Window {
         : mode == Mode.rest ? { w: rest-w, h: 36px, r: 18px, top: 30px, cat: 42px, cat-x: 16px, cat-y: -22px, tail: 0.05 }
         : mode == Mode.open ? { w: 424px, h: list.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.history ? { w: 424px, h: history.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
-        : mode == Mode.edit ? { w: 480px, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.edit ? { w: edit.full-w, h: edit.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.snippets ? { w: 424px, h: snippets.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.snippet ? { w: 424px, h: snippet.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.case ? { w: 424px, h: case.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -216,10 +223,10 @@ export component TaDock inherits Window {
         : mode == Mode.settings ? { w: 424px, h: settings.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.notices ? { w: 424px, h: notices.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.saving ? { w: 424px, h: saving.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
-        : mode == Mode.due ? { w: 392px, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
+        : mode == Mode.due ? { w: due.full-w, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
-        : { w: mode == Mode.said ? said.full-w : 384px, h: 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
+        : { w: mode == Mode.said ? said.full-w : 384px, h: mode == Mode.said ? said.full-h : 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover || on-banner;
     property <bool> stays: near || menu || sliding || Reminders.peek;
@@ -254,8 +261,9 @@ export component TaDock inherits Window {
         triggered => { look-again(); }
     }
     Timer {
-        interval: mode == Mode.said ? 5s : mode == Mode.made ? 20s : 60s;
-        running: (mode == Mode.said || mode == Mode.due || mode == Mode.snapped || mode == Mode.made || mode == Mode.problem)
+        interval: mode == Mode.said ? (Card.said-sorry == "" ? 5s : 10s) : mode == Mode.made ? 20s : 60s;
+        // While someone looks at the picture of a reminder, it waits.
+        running: (mode == Mode.said || (mode == Mode.due && !Card.view.open) || mode == Mode.snapped || mode == Mode.made || mode == Mode.problem)
             && !Convert.renaming && !panel-area.has-hover && !on-banner && !hidden;
         triggered => { card-over(); }
     }
@@ -390,7 +398,7 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.edit;
-                x: 0px; y: 0px; width: 480px; height: edit.full-h;
+                x: 0px; y: 0px; width: edit.full-w; height: edit.full-h;
                 edit := EditScreen { room: screen-h - 48px - 12px; }
             }
             Screen {
@@ -457,7 +465,7 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.due;
-                x: 0px; y: 0px; width: 392px; height: due.full-h;
+                x: 0px; y: 0px; width: due.full-w; height: due.full-h;
                 due := DueCard { }
             }
             Screen {
@@ -467,7 +475,7 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.said;
-                x: 0px; y: 0px; width: said.full-w; height: 44px;
+                x: 0px; y: 0px; width: said.full-w; height: said.full-h;
                 said := SaidCard { }
             }
             Screen {
@@ -531,7 +539,7 @@ export component TaDock inherits Window {
     // Something is due, but the panel is in use. On a small screen this covers the end of a long panel.
     banner := Banner {
         x: left; width: w;
-        y: min(top + h + 8px, max(top, screen-h - 64px));
+        y: min(top + h + 8px, max(top, screen-h - self.height - 8px));
         opacity: Card.banner && !small ? 1 : 0;
         visible: self.opacity > 0;
         animate opacity { duration: Look.quick; }
@@ -564,5 +572,5 @@ export component TaDock inherits Window {
 
     // How much room the window needs right now. The app keeps it as small as it can.
     out property <length> canvas-w: goal.w + 2 * (shift < 0px ? -shift : shift) + (!small ? 96px : mode == Mode.nap && watches ? 80px : 32px);
-    out property <length> canvas-h: small ? (menu ? 204px : 84px) : goal.top + goal.h + (Card.banner ? 120px : 56px);
+    out property <length> canvas-h: small ? (menu ? 204px : 84px) : goal.top + goal.h + (Card.banner ? banner.height + 64px : 56px);
 }

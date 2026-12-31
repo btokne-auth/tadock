@@ -5,10 +5,11 @@
 use crate::convert::{Converter, News, Why, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
-use crate::pinned::{Feed, Pinning, ToPin};
+use crate::pinned::{Feed, Pinning, Pixels, ToPin};
 use crate::rows::show;
 use crate::saving::Saving;
 use crate::shelf::{LONGEST_NAME, Load, Put, SORRY, Shelf, in_short as named};
+use crate::viewer::{Source, Viewer};
 use crate::{
     Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker,
     Reminders, Settings, Shelf as Screen, Snap, TaDock,
@@ -23,8 +24,8 @@ use tadock_core::convert::{Kind, Way};
 use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
 use tadock_core::snap::{Found, Piece, find};
 use tadock_core::sound::{Hold, Own, Part};
-use tadock_core::store::{Draft, Reminder, Shelved, Store, Ticked, What};
-use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, read, reading, say};
+use tadock_core::store::{About, Draft, Reminder, Shelved, Store, Ticked, What};
+use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, files, read, reading, say};
 
 /// What the user picks a file for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,6 +41,14 @@ pub enum Wish {
     Part,
     /// A folder for new files.
     Folder,
+}
+
+/// TaDock's own folders for pictures. They never share one, so clearing the shelf can't take the picture of a
+/// reminder along.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pictures {
+    Shelf,
+    Reminders,
 }
 
 /// Can't be a file, because a name never has this in it.
@@ -96,6 +105,14 @@ pub trait Computer {
     /// Saves the last snap as a picture in TaDock's own folder. None if it didn't work. The user already
     /// knows then.
     fn save_snap(&self, name: &str) -> Option<PathBuf>;
+    /// The same for a reminder. If it doesn't work, this says why, for the user. Writing a large one goes on after
+    /// this, and if that doesn't work, `Desk::picture_lost` hears it.
+    fn keep_snap(&self, name: &str) -> Result<PathBuf, &'static str>;
+    /// How many pixels a saved snap has, and None is the last one. Nothing if it's gone, or not a picture of
+    /// TaDock.
+    fn picture_size(&self, file: Option<&Path>) -> Option<(u32, u32)>;
+    /// Makes that picture this large. It comes later, with `Desk::drawn` and this number.
+    fn draw_picture(&self, number: u32, file: Option<&Path>, size: (u32, u32));
     /// The same for a picture that was dragged from a web page. `name` has its ending, like "cat.jpg".
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf>;
     /// What is in a text file. If it doesn't work, this says why, for the user.
@@ -110,7 +127,7 @@ pub trait Computer {
     /// Leaves TaDock out of everything that shares or records the screen. False if this Windows can't.
     fn hide_from_sharing(&self, on: bool) -> bool;
     /// Moves the pictures in that folder to the Recycle Bin, except the ones with these names.
-    fn clean_up(&self, except: &[PathBuf]);
+    fn clean_up(&self, folder: Pictures, except: &[PathBuf]);
 }
 
 /// Later than this, a reminder was missed, not just due.
@@ -130,6 +147,8 @@ const AWAY: Duration = Duration::from_secs(55);
 /// How long something just ticked or deleted stays in the list, so it can be taken back.
 const UNDO: Duration = Duration::from_secs(5);
 const FRESH: Duration = Duration::from_millis(1200);
+/// The picture of a reminder stays for so many days after it was finished.
+const PICTURE_STAYS: i64 = 7;
 /// The list draws this many at most. The soonest ones come first.
 const MOST_ROWS: usize = 200;
 /// The most letters of a snap that go into the note.
@@ -169,19 +188,20 @@ enum Undo {
     Fed(Put),
 }
 
-/// A row on its way out of the list.
-struct Leaving {
-    number: u32,
-    how: How,
-}
-
-impl Leaving {
+impl How {
+    /// The reminder that comes back.
     fn reminder(&self) -> &Reminder {
-        match &self.how {
+        match self {
             How::Ticked(ticked) => &ticked.before,
             How::Was(reminder) => reminder,
         }
     }
+}
+
+/// A row on its way out of the list.
+struct Leaving {
+    number: u32,
+    how: How,
 }
 
 /// The most letters in the name of the cat, so it always fits on the pill.
@@ -228,6 +248,7 @@ struct Pick {
     repeat: Repeat,
     /// "Every 31st" stays 31 in a shorter month, as long as the day isn't changed.
     date: Option<u32>,
+    about: Option<Source>,
     /// The first of the seven days, counted from today.
     first: i32,
     /// The whole month is showing: how many months from this one.
@@ -246,6 +267,8 @@ pub struct Desk {
     converter: Rc<Converter>,
     shelf: Rc<Shelf>,
     history: Rc<History>,
+    /// What a reminder is about: its picture, its file or its link.
+    viewer: Rc<Viewer>,
     /// Where new files go.
     saving: Rc<Saving>,
     items: Rc<VecModel<Item>>,
@@ -334,7 +357,8 @@ impl Desk {
             drawer: Drawer::new(ui, store.clone(), computer.clone()),
             converter: Converter::new(ui, computer.clone(), saving.clone()),
             shelf: Shelf::new(ui, store.clone(), computer.clone()),
-            history: History::new(ui, store, computer),
+            history: History::new(ui, store, computer.clone()),
+            viewer: Viewer::new(ui, computer),
             saving: saving.clone(),
             items: Rc::default(),
             leaving: RefCell::default(),
@@ -391,7 +415,10 @@ impl Desk {
             on_look_again => |desk| desk.look_again();
             on_card_over => |desk| desk.card_ignored();
             on_next_card => |desk| desk.show_cards();
-            on_other_screen => |desk| desk.show_banner();
+            on_other_screen => |desk| {
+                desk.show_banner();
+                desk.viewer.screen_changed();
+            };
         );
         on!(self, ui.global::<Reminders>(),
             on_hear => |desk, _text| desk.hear();
@@ -934,16 +961,41 @@ impl Desk {
     }
 
     /// Keeps a copy of everything, once a day. If it doesn't work today, it tries again next time. And
-    /// clears what was on the shelf long enough.
+    /// clears what was on the shelf long enough, and the pictures of what was finished a while ago.
     pub fn tidy_up(&self, folder: &Path) {
-        let _ = self.store.back_up(folder, self.computer.now().day());
+        let now = self.computer.now();
+        let _ = self.store.back_up(folder, now.day());
         self.shelf.clear();
+        self.saved(self.store.forget_pictures(now.plus(-PICTURE_STAYS * 1440)));
+        self.clean_up();
     }
 
-    /// TaDock just started. `lost` are pictures that were on the shelf when its list was damaged.
+    /// TaDock just started. `lost` are pictures that its list doesn't know, because it was damaged.
     pub fn check_shelf(&self, lost: &[PathBuf]) {
         self.shelf.rescue(lost);
         self.shelf.clean_up();
+        self.clean_up();
+    }
+
+    /// The pictures that reminders are about, also the ones that can still come back.
+    pub fn pictures(&self) -> Option<Vec<PathBuf>> {
+        let mut still = self.saved(self.store.reminder_pictures())?;
+        let (leaving, undo, banner) = (self.leaving.borrow(), self.undo.borrow(), self.banner_undo.borrow());
+        let card = if let Some(Undo::Due(how)) = &*undo { Some(how) } else { None };
+        let hows =
+            leaving.iter().map(|leaving| &leaving.how).chain(card).chain(banner.iter().map(|(_, how)| how));
+        still.extend(hows.filter_map(|how| Some(how.reminder().about.as_ref()?.value.clone())));
+        if let Some(Pick { about: Some(Source::Saved(about)), .. }) = &*self.pick.borrow() {
+            still.push(about.value.clone());
+        }
+        Some(still.into_iter().map(PathBuf::from).collect())
+    }
+
+    /// Nobody can ask for the other ones anymore, so they go to the Recycle Bin.
+    fn clean_up(&self) {
+        if let Some(still) = self.pictures() {
+            self.computer.clean_up(Pictures::Reminders, &still);
+        }
     }
 
     /// When to look again: the next reminder, some minutes before one (the pill peeks out), when one rings
@@ -981,7 +1033,8 @@ impl Desk {
             time: time.into(),
             half: half.into(),
             repeats: reminder.repeat != Repeat::Once,
-            noted: !reminder.note.is_empty(),
+            sign: self.viewer.sign(reminder.about.as_ref()),
+            noted: !own_note(reminder).is_empty(),
             done: false,
             gone: false,
             fresh: self.fresh.get() == reminder.id,
@@ -1004,11 +1057,11 @@ impl Desk {
         });
 
         let leaving = self.leaving.borrow();
-        let here = waiting.iter().filter(|r| !leaving.iter().any(|l| l.reminder().id == r.id));
+        let here = waiting.iter().filter(|r| !leaving.iter().any(|l| l.how.reminder().id == r.id));
         let mut rows: Vec<(&Reminder, Item)> = here.take(MOST_ROWS).map(|r| (r, self.item(r, now))).collect();
         rows.extend(leaving.iter().map(|l| {
-            let gone = matches!(l.how, How::Was(_));
-            (l.reminder(), Item { gone, done: !gone, ..self.item(l.reminder(), now) })
+            let (gone, reminder) = (matches!(l.how, How::Was(_)), l.how.reminder());
+            (reminder, Item { gone, done: !gone, ..self.item(reminder, now) })
         }));
         rows.sort_by_key(|(r, _)| (r.when(), r.id));
         // The first one has room to say more.
@@ -1017,8 +1070,9 @@ impl Desk {
             if r.repeat != Repeat::Once {
                 line += &format!(" · {}", say::repeats(r.repeat, r.due.day(), r.date));
             }
-            if !r.note.is_empty() {
-                line += &format!(" · {}", r.note.split_whitespace().take(20).collect::<Vec<_>>().join(" "));
+            let note = own_note(r);
+            if !note.is_empty() {
+                line += &format!(" · {}", note.split_whitespace().take(20).collect::<Vec<_>>().join(" "));
             }
             item.when = line.into();
         }
@@ -1091,7 +1145,7 @@ impl Desk {
     /// Takes a row back out of the ones that are leaving.
     fn came_back(&self, id: i64) -> Option<How> {
         let mut leaving = self.leaving.borrow_mut();
-        let at = leaving.iter().position(|l| l.reminder().id == id)?;
+        let at = leaving.iter().position(|l| l.how.reminder().id == id)?;
         Some(leaving.remove(at).how)
     }
 
@@ -1218,7 +1272,13 @@ impl Desk {
         let now = self.computer.now();
         let tomorrow = Moment::new(now.day().plus(1), old.due.minute());
         let at = if old.due > now { old.due } else { tomorrow };
-        let pick = Pick { origin: Origin::History, ..Pick::new(None, &old.name, at, Repeat::Once, None) };
+        // Its picture is gone after a while, and that's nothing to worry about.
+        let gone = |about: &About| {
+            about.what == What::Picture && self.computer.picture_size(Some(Path::new(&about.value))).is_none()
+        };
+        let about = old.about.filter(|about| !gone(about)).map(Source::Saved);
+        let pick =
+            Pick { origin: Origin::History, about, ..Pick::new(None, &old.name, at, Repeat::Once, None) };
         self.start_pick(pick, &old.note, false);
     }
 
@@ -1246,11 +1306,9 @@ impl Desk {
         // A missed one can't stay in the past, so suggest the next full hour.
         let at = if reminder.when() > now { reminder.when() } else { next_hour(now) };
         let date = (at.day() == reminder.due.day()).then_some(reminder.date);
-        self.start_pick(
-            Pick::new(Some(id), &reminder.name, at, reminder.repeat, date),
-            &reminder.note,
-            with_name,
-        );
+        let pick = Pick::new(Some(id), &reminder.name, at, reminder.repeat, date);
+        let about = reminder.about.map(Source::Saved);
+        self.start_pick(Pick { about, ..pick }, &reminder.note, with_name);
     }
 
     fn start_pick(&self, mut pick: Pick, note: &str, with_name: bool) {
@@ -1268,8 +1326,10 @@ impl Desk {
             Some(_) => "Save".into(),
             None => "Remind me".into(),
         });
+        let about = pick.about.clone();
         *self.pick.borrow_mut() = Some(pick);
         self.show_pick(false);
+        self.viewer.calendar(about);
         ui.invoke_start_edit(with_name);
     }
 
@@ -1454,6 +1514,7 @@ impl Desk {
                         due: before.when(),
                         repeat: before.repeat,
                         date: Some(before.date),
+                        about: None,
                     };
                     self.saved(self.store.change(id, &same));
                 }
@@ -1461,15 +1522,15 @@ impl Desk {
                 self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
             }
             _ if matches!(pick.origin, Origin::Snap | Origin::Drop) => {
-                let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
-                self.add_snap(
-                    &draft,
-                    now,
-                    if pick.origin == Origin::Drop { Undo::Dropped } else { Undo::Snap },
-                );
+                let draft =
+                    Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date, about: None };
+                let undo = if pick.origin == Origin::Drop { Undo::Dropped } else { Undo::Snap };
+                self.add_snap(draft, pick.about, now, undo);
             }
             id => {
-                let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date };
+                // A change keeps what it's about.
+                let about = if let Some(Source::Saved(about)) = pick.about { Some(about) } else { None };
+                let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date, about };
                 let saved = match id {
                     Some(id) => self.saved(self.store.change(id, &draft)).map(|_| id),
                     None => self.saved(self.store.add(&draft)),
@@ -1512,6 +1573,7 @@ impl Desk {
 
     fn escape(&self) {
         match self.ui().get_mode() {
+            Mode::Edit if self.viewer.leave() => {}
             Mode::Edit => self.back(),
             Mode::Settings => self.ui().invoke_open_list(),
             Mode::Notices => self.ui().set_mode(Mode::Settings),
@@ -1548,6 +1610,7 @@ impl Desk {
         self.undo.take();
         self.banner_undo.take();
         self.trying.take();
+        self.clean_up();
         self.show_cards();
     }
 
@@ -1604,9 +1667,13 @@ impl Desk {
             let more = if late.len() > 1 { format!(", and {} more", late.len() - 1) } else { String::new() };
             card.set_banner_name(first.name.as_str().into());
             card.set_banner_line(format!("{line}, {}{more}", clock(at.minute())).into());
+            self.viewer.banner(Some((first.id, first.about.clone())));
         } else if busy && self.trying.get().is_some() {
             card.set_banner_name("Just a test".into());
             card.set_banner_line(format!("Due now, {}", clock(now.minute())).into());
+            self.viewer.banner(None);
+        } else {
+            self.viewer.banner(None);
         }
         card.set_banner(!late.is_empty() || (busy && self.trying.get().is_some()));
     }
@@ -1684,11 +1751,7 @@ impl Desk {
     fn banner_back(&self) {
         let Some((_, how)) = self.banner_undo.take() else { return };
         self.take_back(&how);
-        let id = match &how {
-            How::Ticked(ticked) => ticked.before.id,
-            How::Was(before) => before.id,
-        };
-        self.due.borrow_mut().insert(0, id);
+        self.due.borrow_mut().insert(0, how.reminder().id);
         self.refresh();
     }
 
@@ -1702,7 +1765,8 @@ impl Desk {
         let card = Card::get(&ui);
         let (time, half) = say::clock(reminder.when().minute());
         card.set_name(reminder.name.as_str().into());
-        card.set_note(in_short(&reminder.note).into());
+        let there = self.viewer.card(reminder.id, reminder.about.as_ref());
+        card.set_note(in_short(if there { own_note(&reminder) } else { &reminder.note }).into());
         let line = if reminder.when().until(self.computer.now()) <= ON_TIME { "Due now" } else { "Missed" };
         card.set_line(if more == 0 { line.into() } else { format!("{line}, and {more} more").into() });
         card.set_time(time.into());
@@ -1735,6 +1799,7 @@ impl Desk {
                     self.shelf.clean_up();
                 }
                 self.snapped.take();
+                self.clean_up(); // the picture of a reminder that was taken back
             }
             Mode::Made | Mode::Problem => self.converter.closed(),
             Mode::Missed => {
@@ -1743,6 +1808,7 @@ impl Desk {
             _ => {
                 self.on_card.take();
                 self.due.take();
+                self.viewer.card_over();
             }
         }
         ui.set_mode(Mode::Rest);
@@ -1761,9 +1827,11 @@ impl Desk {
         let card = Card::get(&ui);
         card.set_said_name(name.into());
         card.set_said(said.into());
+        card.set_said_sorry("".into());
         *self.undo.borrow_mut() = Some(undo);
         if let Some(id) = self.on_card.take() {
             self.due.borrow_mut().retain(|other| *other != id);
+            self.viewer.card_over();
         }
         self.refresh();
         ui.set_mode(Mode::Said);
@@ -1794,6 +1862,7 @@ impl Desk {
         let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
         let pick = Pick {
             origin: Origin::Due,
+            about: reminder.about.map(Source::Saved),
             ..Pick::new(Some(reminder.id), &reminder.name, tomorrow, Repeat::Once, None)
         };
         self.start_pick(pick, &reminder.note, false);
@@ -1832,10 +1901,7 @@ impl Desk {
             None => return self.card_over(),
         };
         self.take_back(&how);
-        let id = match &how {
-            How::Ticked(ticked) => ticked.before.id,
-            How::Was(before) => before.id,
-        };
+        let id = how.reminder().id;
         self.due.borrow_mut().insert(0, id);
         self.on_card.set(Some(id));
         self.refresh();
@@ -1892,18 +1958,69 @@ impl Desk {
             let heard = found.time.as_ref()?;
             let due = heard.when().filter(|at| *at > now)?;
             let (name, note) = (found.name.clone(), note_from(found));
-            Some(Draft { name, note, due, repeat: heard.repeat, date: heard.date })
+            Some((
+                Draft { note, repeat: heard.repeat, date: heard.date, ..Draft::new(&name, due) },
+                Source::Snap(words_of(found)),
+            ))
         });
         match draft {
-            Some(draft) => self.add_snap(&draft, now, Undo::Snap),
+            Some((draft, about)) => self.add_snap(draft, Some(about), now, Undo::Snap),
             None => self.edit_snap(),
         }
     }
 
-    fn add_snap(&self, draft: &Draft, now: Moment, undo: fn(i64) -> Undo) {
-        if let Some(id) = self.saved(self.store.add(draft)) {
-            self.say(&draft.name, &soon(draft.due, now), undo(id));
+    /// Adds a reminder for a snap, or for something that was dropped. The picture is saved after it, so whatever
+    /// happens to that, the reminder is there.
+    fn add_snap(&self, mut draft: Draft, about: Option<Source>, now: Moment, undo: fn(i64) -> Undo) {
+        let words = match about {
+            Some(Source::Snap(words)) => Some(words),
+            Some(Source::Saved(about)) => {
+                draft.about = Some(about);
+                None
+            }
+            None => None,
+        };
+        let Some(id) = self.saved(self.store.add(&draft)) else { return };
+        let kept = words.map(|words| self.keep_picture(id, &draft.name, words));
+        self.say(&draft.name, &soon(draft.due, now), undo(id));
+        if let Some(Err(why)) = kept {
+            self.say_lost(why);
         }
+    }
+
+    /// The reminder gets its own copy of the picture in the last snap.
+    fn keep_picture(&self, id: i64, name: &str, words: String) -> Result<(), &'static str> {
+        let name = files::from_text(name).unwrap_or("Screenshot".into());
+        let path = self.computer.keep_snap(&name)?;
+        let about = About { words, ..About::new(What::Picture, &path.to_string_lossy()) };
+        self.store.set_about(id, Some(&about)).map_err(|_| "Windows couldn’t save it.")
+    }
+
+    /// The small card is there, and also says that.
+    fn say_lost(&self, why: &str) {
+        let sorry = format!("Saved, but without its picture. {why}");
+        Card::get(&self.ui()).set_said_sorry(sorry.into());
+    }
+
+    /// The picture of a reminder couldn't be written, for example because the disk is full.
+    pub fn picture_lost(&self, path: &Path, why: &str) {
+        let value = path.to_string_lossy();
+        let mut waiting = self.store.waiting().unwrap_or_default().into_iter();
+        let lost = waiting.find(|r| r.about.as_ref().is_some_and(|about| about.value == value));
+        let Some(reminder) = lost else { return };
+        self.saved(self.store.set_about(reminder.id, None));
+        self.refresh();
+        let still = matches!(&*self.undo.borrow(), Some(Undo::Snap(id)) if *id == reminder.id);
+        if still && self.ui().get_mode() == Mode::Said {
+            self.say_lost(why);
+        } else {
+            self.computer.trouble(&format!("“{}” is there, but without its picture. {why}", reminder.name));
+        }
+    }
+
+    /// A picture that `Viewer` asked for is here. None if it can't be read.
+    pub fn drawn(&self, number: u32, picture: Option<Pixels>) {
+        self.viewer.drawn(number, picture);
     }
 
     fn edit_snap(&self) {
@@ -1917,7 +2034,8 @@ impl Desk {
             }
             None => (next_hour(now), Repeat::Once, None),
         };
-        let pick = Pick { origin: Origin::Snap, ..Pick::new(None, &found.name, at, repeat, date) };
+        let about = Some(Source::Snap(words_of(&found)));
+        let pick = Pick { origin: Origin::Snap, about, ..Pick::new(None, &found.name, at, repeat, date) };
         self.start_pick(pick, &note_from(&found), false);
     }
 
@@ -2121,8 +2239,10 @@ impl Desk {
         let now = self.computer.now();
         let tomorrow = Moment::new(now.day().plus(1), 9 * 60);
         let (mut name, mut at, mut repeat, mut date) = (load.name(), tomorrow, Repeat::Once, None);
+        let about = about(load);
         let note = match load {
             Load::Files(_) | Load::Pin => "",
+            Load::Link { .. } | Load::Picture { .. } if about.is_some() => "",
             Load::Link { address, .. } | Load::Picture { address, .. } => address,
             Load::Text(text) => {
                 let heard = read(&name, now);
@@ -2133,7 +2253,8 @@ impl Desk {
             }
         };
         let note: String = note.trim().chars().take(LONGEST_NOTE).collect();
-        let pick = Pick { origin: Origin::Drop, ..Pick::new(None, &name, at, repeat, date) };
+        let about = about.map(Source::Saved);
+        let pick = Pick { origin: Origin::Drop, about, ..Pick::new(None, &name, at, repeat, date) };
         self.start_pick(pick, &note, false);
     }
 }
@@ -2155,10 +2276,43 @@ fn in_short(note: &str) -> String {
     lines.join(if lines.len() > 4 { "\u{a0}· " } else { "\n" })
 }
 
-/// The text of a snap, to keep with the reminder. Not if it says the same as the name.
+/// The text in a snap, to keep with the reminder.
+fn words_of(found: &Found) -> String {
+    let text: String = found.text.replace('\t', "   ").chars().take(LONGEST_NOTE).collect();
+    text.trim().into()
+}
+
+/// The same for the note, so it can be changed. Not if it says the same as the name.
 fn note_from(found: &Found) -> String {
-    let text = found.text.replace('\t', "   ");
-    if text == found.name { String::new() } else { text.chars().take(LONGEST_NOTE).collect() }
+    let words = words_of(found);
+    if words == found.name { String::new() } else { words }
+}
+
+/// What the user wrote. The text that was read in a picture isn't shown together with it: that would be the same
+/// twice. Without the picture, it's all there is.
+fn own_note(reminder: &Reminder) -> &str {
+    let same = |about: &About| about.what == What::Picture && about.words == reminder.note;
+    if reminder.about.as_ref().is_some_and(same) { "" } else { &reminder.note }
+}
+
+/// What a reminder for something that was dropped is about, so it can be opened when it's due. A few files that are
+/// in the same folder: that folder. Only web addresses count as a link, because anything else could start a
+/// program.
+fn about(load: &Load) -> Option<About> {
+    let place = |path: &Path| About::new(What::File, &path.to_string_lossy());
+    match load {
+        Load::Files(files) if files.len() == 1 => Some(place(&files[0])),
+        Load::Files(files) => {
+            let folder = files.first()?.parent()?;
+            files.iter().all(|path| path.parent() == Some(folder)).then(|| place(folder))
+        }
+        Load::Link { address, .. } | Load::Picture { address, .. } => {
+            let (kind, _) = address.trim().split_once("://")?;
+            let is_web = ["http", "https"].contains(&kind.to_lowercase().as_str());
+            is_web.then(|| About::new(What::Link, address.trim()))
+        }
+        Load::Text(_) | Load::Pin => None,
+    }
 }
 
 impl Pick {
@@ -2170,6 +2324,7 @@ impl Pick {
             at,
             repeat,
             date,
+            about: None,
             first: 0,
             month: None,
             bad: None,

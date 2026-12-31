@@ -6,25 +6,27 @@
 
 use crate::book::{Book, Shown, first_width};
 use crate::clipboard::{copy, copy_picture};
-use crate::computer::{or_sorry, read_pixels, read_snap, save_pixels, say_sorry, shelf_folder, wide};
+use crate::computer::{
+    or_sorry, pictures_folder, read_pixels, read_snap, save_pixels, say_sorry, shot_pixels, wide,
+};
 use crate::convert::Why;
 use crate::keyboard::{Keyboard, held};
 use crate::note::Note;
 use crate::picture::Picture;
 use crate::pinned::{Fed, Feed, Pinning, Pixels, Sheet, ToPin, inks, offer, tidy_name};
 use crate::reader::Shot;
+use crate::reminders::Pictures;
 use crate::show::{Answer, Shower};
 use crate::turned::turned;
 use crate::window::{
-    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, mouse, newest_view, no_fading, on_shelf, pens,
-    say_when_it_leaves, set_pen,
+    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, last_shot, mouse, newest_view, no_fading,
+    on_shelf, panel, pens, say_when_it_leaves, set_pen,
 };
 use crate::{Cat, Look, PenColours, PinList, PinMode, Pinned, Turned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{
-    ComponentHandle, Global, Image, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, Timer,
-    VecModel,
+    ComponentHandle, Global, Image, LogicalPosition, ModelRc, PhysicalSize, SharedString, Timer, VecModel,
 };
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
@@ -34,7 +36,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tadock_core::convert::Kind;
 use tadock_core::files;
-use tadock_core::pinned::{Bookmark, Crop, Details, MOST_PINS, Pen, free_spot};
+use tadock_core::pinned::{Bookmark, Crop, Details, MOST_PINS, Pen, beside_panel, free_spot};
 use tadock_core::resize::Side;
 use tadock_core::store::{Shelved, What};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -334,7 +336,8 @@ struct Place {
 
 /// Where a pin comes from.
 enum Origin {
-    Snap,
+    /// If it's the picture of a reminder: which one. That stays where it is, whatever happens to the pin.
+    Snap(Option<PathBuf>),
     /// A snap on the shelf. TaDock has its picture, and what is needed to pin it again.
     Kept(Fed),
     /// A picture, a PDF or a text on the shelf. The pin only shows it.
@@ -396,18 +399,30 @@ pub struct Pin {
     keyboard: Keyboard,
 }
 
+const DAMAGED: &str = "TaDock can't read that picture. The file may be damaged.";
+
 /// Pins a snap right where it was taken. `at` is where its top left corner was.
 pub fn add(owner: HWND, shot: &Shot, at: POINT, name: &str, words: &str, style: Style) {
-    let mut picture = Pixels::new(shot.w as u32, shot.h as u32);
-    for (new, old) in picture.make_mut_slice().iter_mut().zip(shot.pixels.chunks_exact(4)) {
-        *new = Rgb8Pixel { r: old[2], g: old[1], b: old[0] };
-    }
-    if let Some(pin) = Pin::new(owner, Sheet::new(picture), at, name, words, Origin::Snap) {
-        let (room, (w, h)) = (pin.room(), pin.size.get());
-        let most = |side: i32| side as f32 * MOST_AT_FIRST;
-        let most = most(room.right - room.left).min(most(room.bottom - room.top) * w as f32 / h as f32);
-        pin.set_width(most.min(w as f32));
+    if let Some(pin) = Pin::new(owner, Sheet::new(shot_pixels(shot)), at, name, words, Origin::Snap(None)) {
+        pin.start_small();
         pin.move_inside();
+        pin.draw(style);
+        put_back(pin);
+    }
+}
+
+/// Pins the picture of a reminder next to TaDock, where the reminder still shows.
+fn add_beside(owner: HWND, name: &str, words: &str, file: Option<PathBuf>, style: Style) {
+    let picture = match &file {
+        Some(file) => read_pixels(file),
+        None => last_shot().map(|shot| shot_pixels(&shot)),
+    };
+    let Some(picture) = picture else { return say_sorry(DAMAGED) };
+    let at = panel();
+    let corner = POINT { x: at.left, y: at.top };
+    if let Some(pin) = Pin::new(owner, Sheet::new(picture), corner, name, words, Origin::Snap(file)) {
+        pin.start_small();
+        pin.go_beside(at);
         pin.draw(style);
         put_back(pin);
     }
@@ -428,6 +443,10 @@ pub fn add_from_shelf(owner: HWND, what: ToPin, style: Style) -> Option<Went> {
     let (on, name, words, source) = match what {
         ToPin::Kept(fed) => {
             add_kept(owner, fed, style);
+            return None;
+        }
+        ToPin::Reminder { name, words, file } => {
+            add_beside(owner, &name, &words, file, style);
             return None;
         }
         ToPin::Text { on, name, text } => {
@@ -522,13 +541,14 @@ fn add_kept(owner: HWND, fed: Fed, style: Style) {
     let details = fed.details.parse::<Details>().ok();
     // The whole snap, or the picture on the shelf if that one is gone.
     let whole = details.as_ref().filter(|details| !details.whole.is_empty());
-    let whole = whole.and_then(|details| read_pixels(&shelf_folder()?.join(&details.whole)));
+    let whole =
+        whole.and_then(|details| read_pixels(&pictures_folder(Pictures::Shelf)?.join(&details.whole)));
     let sheet = match (whole, &details) {
         (Some(whole), Some(details)) => Some(Sheet::from(whole, details)),
         _ => read_pixels(&fed.path).map(Sheet::new),
     };
     let Some(sheet) = sheet else {
-        return say_sorry("TaDock can't read that picture. The file may be damaged.");
+        return say_sorry(DAMAGED);
     };
     let at = details.as_ref().map_or(mouse(), |details| POINT { x: details.at.0, y: details.at.1 });
     let (name, words) = (fed.name.clone(), fed.words.clone());
@@ -625,6 +645,7 @@ fn from_shelf(what: &ToPin) -> Option<Rc<Pin>> {
         (Origin::Shelf(Pages { on: its, .. }), ToPin::File { on, .. } | ToPin::Text { on, .. }) => {
             its.id == on.id || (its.what, &its.value) == (on.what, &on.value)
         }
+        (Origin::Snap(Some(its)), ToPin::Reminder { file: Some(file), .. }) => its == file,
         _ => false,
     };
     PINS.with_borrow(|pins| pins.iter().find(|pin| its(pin)).cloned())
@@ -1060,10 +1081,30 @@ impl Pin {
         self.turn(if far < 0 { 1 } else { -1 });
     }
 
-    /// To the middle of the screen, or a little beside the ones that are there already.
+    /// A very large snap starts smaller, so there's still something to see of what is behind it.
+    fn start_small(&self) {
+        let ((wide, high), (w, h)) = (self.room_size(), self.size.get());
+        let (w, h) = (w as f32, h as f32);
+        self.set_width(w.min(wide * MOST_AT_FIRST).min(high * MOST_AT_FIRST * w / h));
+    }
+
+    /// Next to TaDock, so the two don't cover each other.
+    fn go_beside(&self, panel: RECT) {
+        let sides = |r: RECT| [r.left, r.top, r.right, r.bottom];
+        let (room, frame) = (room_at(self.at.get()), self.frame());
+        let (w, h) = (frame.right - frame.left, frame.bottom - frame.top);
+        let (x, y) = beside_panel(sides(panel), sides(room), (w, h), self.pane.px(EDGE));
+        self.go_to(POINT { x: x + w / 2, y: y + h / 2 });
+    }
+
     fn go_to_middle(&self) {
-        let (room, at, now) = (self.room(), self.at.get(), self.middle());
-        let mut middle = POINT { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 };
+        let room = self.room();
+        self.go_to(POINT { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 });
+    }
+
+    /// Its middle goes here, or a little beside the ones that are there already.
+    fn go_to(&self, mut middle: POINT) {
+        let (at, now) = (self.at.get(), self.middle());
         let taken = |spot: POINT| {
             let near = |a: i32, b: i32| (a - b).abs() < self.pane.px(ASIDE / 2.0);
             let there = |pin: &Rc<Pin>| {
@@ -1338,7 +1379,7 @@ impl Pin {
     /// What it is on the shelf right now. None if it never was there, or if someone took it off.
     fn on_shelf(&self) -> Option<Shelved> {
         match &self.origin {
-            Origin::Snap => None,
+            Origin::Snap(_) => None,
             Origin::Kept(fed) => on_shelf(fed.id?, What::Picture, &fed.path.to_string_lossy()),
             Origin::Shelf(Pages { on, .. }) => on_shelf(on.id, on.what, &on.value),
         }

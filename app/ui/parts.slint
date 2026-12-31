@@ -1,6 +1,6 @@
 // Small pieces used on every screen: icons, buttons and the text field.
 import { Look } from "look.slint";
-import { Names } from "data.slint";
+import { Names, Sign, Thing, View } from "data.slint";
 
 export component Icon inherits Path {
     in property <length> size: 22px;
@@ -47,6 +47,11 @@ export global Drawings {
     out property <string> to-left: "M4.5 5.5V18.5M19.5 12H9M12.5 8.5L9 12L12.5 15.5";
     out property <string> undo: "M5 9H14.5A4.5 4.5 0 0 1 14.5 18H9M8.5 5.5L5 9L8.5 12.5";
     out property <string> moon: "M19 14.5A7.5 7.5 0 0 1 9.5 5A7.5 7.5 0 1 0 19 14.5Z";
+
+    // What a reminder is about.
+    public pure function of(sign: Sign) -> string {
+        return sign == Sign.picture ? picture : sign == Sign.folder ? folder : sign == Sign.link ? link : file;
+    }
 }
 
 // Something to click. It also says when the mouse holds it and pulls it away.
@@ -70,6 +75,7 @@ export component Button {
     in property <bool> link; // only green text
     in property <bool> good; // green text on a plain button, like "Copied"
     in property <string> icon; // sits after the text
+    in property <string> front; // and this one before it
     in property <length> radius: 10px;
     in property <length> pad: 14px;
     in property <length> size: 14px;
@@ -77,7 +83,8 @@ export component Button {
     callback clicked();
     callback pulled <=> area.pulled;
     height: 36px;
-    min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px);
+    min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px) + before;
+    property <length> before: front == "" ? 0px : 25px;
 
     Rectangle {
         border-radius: radius;
@@ -87,9 +94,16 @@ export component Button {
         border-radius: radius;
         background: off ? transparent : area.pressed ? Look.pressed : area.has-hover ? (link ? Look.button : Look.hover) : transparent;
     }
+    if front != "": Icon {
+        x: pad;
+        y: (parent.height - self.height) / 2;
+        size: 18px;
+        tint: label.color;
+        commands: root.front;
+    }
     label := Text {
-        x: icon == "" ? 0px : pad;
-        width: icon == "" ? parent.width : self.preferred-width;
+        x: icon == "" && front == "" ? 0px : pad + before;
+        width: icon == "" && front == "" ? parent.width : self.preferred-width;
         text: root.text;
         color: off ? Look.muted : link || good ? Look.accent-text : main ? Look.on-accent : Look.text;
         font-size: size;
@@ -568,6 +582,58 @@ export component FileName inherits Rectangle {
         overflow: whole ? clip : elide;
     }
     if crossed: Rectangle { x: 0px; y: parent.height / 2 + 1px; width: used; height: 1px; background: Look.muted; }
+}
+
+// "Report.pdf not found": what a reminder is about, but it isn't there anymore.
+export component Lost inherits Rectangle {
+    in property <Thing> thing;
+    in property <length> size: 14px;
+    in property <length> gap: 7px;
+    name := FileName {
+        x: 18px + gap; width: min(self.needs, parent.width - self.x - end.preferred-width);
+        text: thing.name;
+        whole: thing.sign == Sign.file;
+        size: root.size;
+        weight: 400;
+        ink: Look.muted;
+    }
+    Icon { x: 0px; y: (parent.height - 18px) / 2; size: 18px; tint: Look.muted; commands: Drawings.of(thing.sign); }
+    end := Text { x: name.x + name.width; text: " not found"; color: Look.muted; font-size: size; vertical-alignment: center; }
+}
+
+// The picture of a reminder, in its own pixels. Everything around it counts in whole pixels of the screen, or it
+// would get blurry.
+export component Photo inherits Rectangle {
+    in property <View> view;
+    in property <bool> hot; // the mouse is on it, and a click does something
+    in property <length> middle-x; // of the place it's in
+    in property <length> middle-y;
+    x: round((middle-x - self.width / 2) / 1phx) * 1phx;
+    y: round((middle-y - self.height / 2) / 1phx) * 1phx;
+    width: view.w;
+    height: view.h;
+    border-radius: min(8px, min(self.width, self.height) / 4);
+    clip: true;
+    Image {
+        width: 100%; height: 100%;
+        image-fit: fill;
+        source: view.picture;
+        opacity: self.source.width > 0 ? 1 : 0;
+        animate opacity { duration: Look.quick; }
+    }
+    Rectangle { border-radius: parent.border-radius; border-width: hot ? 2px : 1px; border-color: hot ? Look.focus : Look.rim; }
+}
+
+// The same on a grey mat. This is as high as the picture and a little more, and as wide as it's told.
+export component Mat inherits Rectangle {
+    in property <View> view;
+    in property <bool> opens; // a click shows it larger
+    callback look();
+    height: view.h + 16px;
+    border-radius: 9px;
+    background: Look.button;
+    photo := Photo { view: root.view; middle-x: parent.width / 2; middle-y: parent.height / 2; hot: area.has-hover; }
+    area := TouchArea { enabled: opens; x: photo.x; y: photo.y; width: photo.width; height: photo.height; clicked => { root.look(); } }
 }
 
 // One setting: its name, and what can be changed on the right.

@@ -1,7 +1,7 @@
 // The open panel: quick add and the list.
 import { Look } from "look.slint";
 import { Box, Button, Chip, Drawings, Icon, More, Ring, RowText, Spot, Typing } from "parts.slint";
-import { Heard, Item, Reminders } from "data.slint";
+import { Heard, Item, Reminders, Sign } from "data.slint";
 
 // A time like 3:00 PM, with a smaller PM.
 export component Time inherits Rectangle {
@@ -61,27 +61,27 @@ component RowView inherits Rectangle {
             font-weight: 600;
         }
         if first: RowText {
-            x: 4px; y: 24px; width: parent.width - 8px; height: 18px;
+            x: 4px; y: 24px; width: min(self.preferred-width, parent.width - 8px - (item.sign == Sign.nothing ? 0px : 20px)); height: 18px;
             text: item.when;
             color: Look.muted;
             font-size: 13px;
+            if item.sign != Sign.nothing: Icon { x: parent.width + 6px; y: 2px; size: 14px; tint: Look.muted; commands: Drawings.of(item.sign); }
         }
-        if !first: small-name := RowText {
+        // After the name, a small sign for everything else there is to know.
+        property <[string]> signs: item.sign == Sign.nothing ? (item.repeats && item.noted ? [Drawings.repeat, Drawings.note] : item.repeats ? [Drawings.repeat] : item.noted ? [Drawings.note] : [])
+            : item.repeats && item.noted ? [Drawings.repeat, Drawings.of(item.sign), Drawings.note] : item.repeats ? [Drawings.repeat, Drawings.of(item.sign)]
+            : item.noted ? [Drawings.of(item.sign), Drawings.note] : [Drawings.of(item.sign)];
+        if !first: RowText {
             x: 4px;
-            width: min(self.preferred-width, parent.width - 8px - (item.repeats ? 20px : 0px) - (item.noted ? 20px : 0px));
+            width: min(self.preferred-width, parent.width - 8px - signs.length * 20px);
             text: item.name;
             crossed: item.done || item.gone;
             font-size: 15px;
         }
-        if !first && item.repeats: Icon {
-            x: 4px + min(measure.preferred-width, parent.width - 8px - 20px - (item.noted ? 20px : 0px)) + 6px;
-            y: (parent.height - 14px) / 2;
-            size: 14px; tint: Look.muted; commands: Drawings.repeat;
-        }
-        if !first && item.noted: Icon {
-            x: 4px + min(measure.preferred-width, parent.width - 28px - (item.repeats ? 20px : 0px)) + 6px + (item.repeats ? 20px : 0px);
-            y: (parent.height - 14px) / 2;
-            size: 14px; tint: Look.muted; commands: Drawings.note;
+        if !first: Rectangle {
+            x: 4px + min(measure.preferred-width, parent.width - 8px - signs.length * 20px) + 6px;
+            width: signs.length * 20px;
+            for sign[i] in signs: Icon { x: i * 20px; y: (parent.height - 14px) / 2; size: 14px; tint: Look.muted; commands: sign; }
         }
         measure := Text { text: item.name; font-size: 15px; visible: false; }
     }

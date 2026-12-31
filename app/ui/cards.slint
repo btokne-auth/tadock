@@ -1,9 +1,9 @@
 // The cards that come up by themselves, and the settings.
 import { Cat, Look } from "look.slint";
 import { CatOnLedge, Mood } from "cat.slint";
-import { Box, Button, Choices, Drawings, Group, Icon, IconButton, More, Ring, Setting, Switch, Typing } from "parts.slint";
+import { Box, Button, Choices, Drawings, Group, Icon, IconButton, Lost, Mat, More, Ring, Setting, Switch, Typing } from "parts.slint";
 import { MadeWithSlint } from "badge.slint";
-import { Card, Saving, Settings, Snap } from "data.slint";
+import { Card, Saving, Settings, Sign, Snap } from "data.slint";
 import { Time } from "list.slint";
 
 component Title inherits Text {
@@ -25,10 +25,13 @@ component Under inherits Text {
     vertical-alignment: center;
 }
 
-// A reminder that is due.
+// A reminder that is due. Its picture opens right here, because it's a part of it and not a window of its own.
 export component DueCard inherits Rectangle {
     property <length> note-h: Card.note == "" ? 0px : min(note.preferred-height, 4 * 1.3 * note.font-size + 1px) + 6px;
-    out property <length> full-h: 162px + note-h;
+    property <bool> open: Card.view.open;
+    out property <length> closed-h: 162px + note-h + (Card.thing.sign == Sign.nothing ? 0px : 38px);
+    out property <length> full-w: open ? max(392px, Card.view.w + 40px) : 392px;
+    out property <length> full-h: closed-h + (open ? Card.view.h + 24px : 0px);
     Title { text: Card.name; width: parent.width - 36px - time.width - 16px; }
     Under { text: Card.line; color: Look.accent-text; font-weight: 500; }
     time := Time { x: parent.width - self.width - 18px; y: 16px; height: 38px; time: Card.time; half: Card.half; size: 28px; half-size: 15px; }
@@ -40,6 +43,29 @@ export component DueCard inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
     }
+    if Card.thing.sign != Sign.nothing: Rectangle {
+        y: 61px + note-h; height: 32px;
+        if Card.thing.lost: Lost { x: 18px; width: parent.width - 36px; thing: Card.thing; }
+        if !Card.thing.lost: Button {
+            x: 10px; width: self.min-width; height: 32px;
+            radius: 8px;
+            pad: 8px;
+            link: true;
+            front: Drawings.of(Card.thing.sign);
+            text: Card.thing.button;
+            clicked => { Card.open(); }
+        }
+        if open && Card.sorry != "": Text { x: parent.width - self.width - 18px; text: Card.sorry; color: Look.muted; font-size: 13px; vertical-alignment: center; }
+        if open && Card.sorry == "": Button {
+            x: parent.width - self.width - 10px; y: 1px; width: self.min-width; height: 30px;
+            radius: 8px;
+            pad: 12px;
+            size: 13px;
+            text: "Pin";
+            clicked => { Card.pin(); }
+        }
+    }
+    if open: Mat { x: 12px; y: 101px + note-h; width: parent.width - 24px; view: Card.view; }
     Text { x: 18px; y: full-h - 92px; height: 36px; text: "Snooze for"; color: Look.muted; font-size: 14px; vertical-alignment: center; }
     Choices {
         x: parent.width - self.width - 12px; y: full-h - 92px; height: 36px;
@@ -60,22 +86,25 @@ export component MissedCard inherits Rectangle {
     Button { x: parent.width / 2 + 4px; y: parent.height - 48px; width: (parent.width - 32px) / 2; main: true; text: "See them"; clicked => { Card.see(); } }
 }
 
-// "Pasa report   Tomorrow, 9 AM | Undo"
+// "Pasa report   Tomorrow, 9 AM | Undo". If something went wrong, a second line says what.
 export component SaidCard inherits Rectangle {
+    property <bool> sorry: Card.said-sorry != "";
     // As wide as the name and the time need.
-    out property <length> full-w: max(384px, min(480px, 128px + name.preferred-width + said.preferred-width + 1px));
-    Ring { x: 12px; y: 12px; on: true; }
-    name := Text { x: 42px; width: said.x - 52px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
+    out property <length> full-w: max(384px, min(480px, 128px + max(name.preferred-width + said.preferred-width, why.preferred-width - 10px) + 1px));
+    out property <length> full-h: sorry ? 62px : 44px;
+    Ring { x: 12px; y: (full-h - 20px) / 2; on: true; }
+    name := Text { x: 42px; y: sorry ? 10px : 0px; width: said.x - 52px; height: sorry ? 21px : 44px; text: Card.said-name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; overflow: elide; }
     said := Text {
-        x: parent.width - self.width - 76px;
+        x: parent.width - self.width - 76px; y: name.y; height: name.height;
         text: Card.said;
         color: Look.muted;
         font-size: 14px;
         vertical-alignment: center;
     }
-    Rectangle { x: parent.width - 65px; y: 13px; width: round(1px / 1phx) * 1phx; height: 18px; background: Look.line; }
+    why := Text { x: 42px; y: 32px; width: parent.width - 118px; height: 18px; visible: sorry; text: Card.said-sorry; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    Rectangle { x: parent.width - 65px; y: (full-h - 18px) / 2; width: round(1px / 1phx) * 1phx; height: 18px; background: Look.line; }
     Button {
-        x: parent.width - 60px; y: 6px; width: 54px; height: 32px;
+        x: parent.width - 60px; y: (full-h - 32px) / 2; width: 54px; height: 32px;
         radius: 8px;
         pad: 8px;
         link: true;

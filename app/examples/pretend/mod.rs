@@ -1,16 +1,18 @@
 //! What the examples that draw pictures need: a computer that is only pretended, and a clock that only
 //! moves when we say so.
 
-use crate::pinned::{Pinning, ToPin};
-use crate::reminders::Wish;
+use crate::pinned::{Pinning, Pixels, ToPin};
+use crate::reminders::{Desk, Pictures, Wish};
 use crate::shelf::Load;
 use crate::{convert, reminders};
 use slint::PlatformError;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 use tadock_core::convert::{Kind, Way};
+use tadock_core::resize::resize;
 use tadock_core::snap::Piece;
 use tadock_core::sound::{self, Listener, Own, Part};
 use tadock_core::{Keys, Moment, Sound};
@@ -18,6 +20,9 @@ use tadock_core::{Keys, Moment, Sound};
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
 thread_local!(static FULL: Cell<bool> = const { Cell::new(false) });
 thread_local!(static VIEW: Cell<Option<Rc<MinimalSoftwareWindow>>> = const { Cell::new(None) });
+// The pictures of reminders that the screens wait for, and how large they are.
+thread_local!(static WANTED: RefCell<Vec<(u32, (u32, u32))>> = const { RefCell::new(Vec::new()) });
+thread_local!(static SNAP: RefCell<Option<Pixels>> = const { RefCell::new(None) });
 
 pub struct Paper;
 impl Platform for Paper {
@@ -50,6 +55,27 @@ pub fn pass(ms: u64) {
 #[allow(dead_code)]
 pub fn too_many_pins(full: bool) {
     FULL.set(full);
+}
+
+/// Every reminder with a picture has this one from now on. None: they're all gone.
+#[allow(dead_code)]
+pub fn snap_is(picture: Option<Pixels>) {
+    SNAP.replace(picture);
+}
+
+/// The pictures that the screens wait for.
+#[allow(dead_code)]
+pub fn pictures_come(desk: &Desk) {
+    for (number, (w, h)) in WANTED.take() {
+        let picture = SNAP.with_borrow(|snap| {
+            let old = snap.as_ref()?;
+            let from = (old.width() as usize, old.height() as usize);
+            let mut new = Pixels::new(w, h);
+            new.make_mut_bytes().copy_from_slice(&resize(old.as_bytes(), from, (w as usize, h as usize)));
+            Some(new)
+        });
+        desk.drawn(number, picture);
+    }
 }
 
 /// What is in every text file here.
@@ -124,6 +150,15 @@ impl reminders::Computer for Pretend {
     fn save_snap(&self, name: &str) -> Option<PathBuf> {
         Some(format!("{name}.png").into())
     }
+    fn keep_snap(&self, name: &str) -> Result<PathBuf, &'static str> {
+        Ok(format!("{name}.png").into())
+    }
+    fn picture_size(&self, _file: Option<&Path>) -> Option<(u32, u32)> {
+        SNAP.with_borrow(|snap| snap.as_ref().map(|snap| (snap.width(), snap.height())))
+    }
+    fn draw_picture(&self, number: u32, _file: Option<&Path>, size: (u32, u32)) {
+        WANTED.with_borrow_mut(|wanted| wanted.push((number, size)));
+    }
     fn save_picture(&self, name: &str, _bytes: &[u8]) -> Option<PathBuf> {
         Some(name.into())
     }
@@ -140,7 +175,7 @@ impl reminders::Computer for Pretend {
     fn hide_from_sharing(&self, _on: bool) -> bool {
         true
     }
-    fn clean_up(&self, _except: &[PathBuf]) {}
+    fn clean_up(&self, _folder: Pictures, _except: &[PathBuf]) {}
 }
 
 /// Lines the way they are read from a screenshot.

@@ -1,6 +1,6 @@
 use tadock_core::pinned::{
-    Bookmark, Crop, Details, Leaf, Marks, Pen, Stroke, draw, free_spot, is_own, is_pin, pens_in_words,
-    read_pens,
+    Bookmark, Crop, Details, Leaf, Marks, Pen, Stroke, beside_panel, draw, free_spot, is_own, is_pin,
+    pens_in_words, read_pens,
 };
 use tadock_core::resize::Side;
 
@@ -196,6 +196,25 @@ fn a_place_at_the_side() {
     let full: Vec<i32> = (0..20).map(|i| 40 + i * 48).collect();
     assert_eq!(spot(&full, 500), 500);
     assert_eq!(free_spot(&[0], 5, 68, (0, 30)), 0);
+}
+
+#[test]
+fn a_new_pin_is_not_behind_tadock() {
+    let room = [0, 0, 1920, 1140];
+    // The card of a reminder in the middle, and one that was moved to the right.
+    let (card, moved) = ([715, 65, 1205, 315], [1420, 65, 1910, 315]);
+    assert_eq!(beside_panel(card, room, (440, 420), 10), (740, 325));
+    assert_eq!(beside_panel(moved, room, (800, 420), 10), (1110, 325));
+    // Too tall for below it, so it goes to the right. Or to the left, if there's more room.
+    assert_eq!(beside_panel(card, room, (600, 900), 10), (1215, 65));
+    assert_eq!(beside_panel(moved, room, (600, 900), 10), (810, 65));
+    // The calendar with a picture leaves no room on a small screen. A part of it still shows.
+    let calendar = [153, 60, 1213, 661];
+    assert_eq!(beside_panel(calendar, [0, 0, 1366, 708], (440, 420), 10), (916, 278));
+    // It never starts above the screen or left of it, however large it is. The second screen can be on the left.
+    let (x, y) = beside_panel(calendar, [0, 0, 1366, 708], (1400, 900), 10);
+    assert_eq!((x, y), (10, 10));
+    assert_eq!(beside_panel([-1200, 60, -800, 300], [-1920, 0, 0, 1040], (440, 420), 10), (-1220, 310));
 }
 
 #[test]

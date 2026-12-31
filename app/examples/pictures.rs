@@ -29,16 +29,19 @@ mod saving;
 mod shelf;
 #[path = "../src/turned.rs"]
 mod turned;
+#[path = "../src/viewer.rs"]
+mod viewer;
 
 use note::Note;
 use pinned::{Fed, Feed, Pixels, Sheet, offer};
-use pretend::{Paper, Pretend, made, newest_view, pass, too_many_pins, words};
+use pretend::{Paper, Pretend, made, newest_view, pass, pictures_come, snap_is, too_many_pins, words};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
-    Image, LogicalPosition, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel,
+    Image, LogicalPosition, Model, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, SharedString,
+    VecModel,
 };
 use std::path::PathBuf;
 use std::{cell::Cell, rc::Rc};
@@ -86,9 +89,12 @@ fn main() {
     let computer = Pretend { time: time.clone(), clipboard, dark: false };
     let desk = reminders::Desk::new(&ui, store, Rc::new(computer));
     desk.check("While your laptop was off");
+    let logical = |side: f32| (side * scale) as u32;
+    snap_is(Some(chat(logical(340.0), logical(210.0)))); // every snap in here looks like this
 
     let count = Cell::new(1);
     let snap = |name: &str| {
+        pictures_come(&desk);
         pass(700);
         let (w, h) = ((ui.get_canvas_w() * scale) as u32, (ui.get_canvas_h() * scale) as u32);
         view.set_size(PhysicalSize::new(w, h));
@@ -811,6 +817,131 @@ fn main() {
     ui.invoke_fold();
     pass(1000);
 
+    // What a reminder is about.
+    let dark = |on: bool| ui.global::<Look>().set_dark(on);
+    let picker = ui.global::<Picker>();
+    let on_card = ui.global::<Card>();
+    let looks = |what: &str| {
+        snap(what);
+        dark(true);
+        snap(&format!("{what}, dark"));
+        dark(false);
+    };
+    let lines = pretend::words(&[
+        "Your interview is in Room 204",
+        "Use the stairs, the lift is broken",
+        "Bring your ID",
+    ]);
+    let start = |day: &str| {
+        time.set(format!("2027-02-{day} 14:15").parse().unwrap());
+        ui.invoke_fold();
+        view.dispatch_event(WindowEvent::PointerExited);
+        pass(1000);
+    };
+    let remind = || {
+        desk.snap(&lines);
+        ui.global::<Snap>().invoke_remind();
+        pass(400);
+    };
+    let due = |day: &str| {
+        picker.invoke_type("today 3pm".into());
+        picker.invoke_save();
+        pass(6000);
+        time.set(format!("2027-02-{day} 15:00").parse().unwrap());
+        desk.check("While your laptop was off");
+        pass(400);
+    };
+    ui.set_screen_w(1536.0);
+    ui.set_screen_h(912.0);
+    snap_is(Some(chat(logical(340.0), logical(210.0))));
+    start("01");
+    desk.check("While your laptop was off");
+    on_card.invoke_later();
+    // The ones from the first part would be in front of the new ones.
+    let list = ui.global::<Reminders>();
+    let old: Vec<i32> = list.get_items().iter().filter(|item| !item.repeats).map(|item| item.id).collect();
+    old.into_iter().for_each(|id| list.invoke_tick(id));
+    list.set_typed("".into());
+    list.invoke_hear("".into());
+    pass(6000);
+    remind();
+    looks("edit, with a picture");
+    point(150.0, 200.0);
+    snap("edit, mouse on the picture");
+    click(150.0, 200.0);
+    view.dispatch_event(WindowEvent::PointerExited);
+    looks("the picture, large");
+    too_many_pins(true);
+    picker.invoke_pin();
+    snap("the picture, large, too many pins");
+    picker.invoke_leave();
+    snap_is(Some(chat(logical(330.0), logical(60.0))));
+    ui.invoke_fold();
+    remind();
+    looks("edit, with a low picture");
+    snap_is(Some(chat(logical(340.0), logical(210.0))));
+    ui.invoke_fold();
+    remind();
+    due("01");
+    looks("due, with a picture");
+    on_card.invoke_open();
+    looks("due, looking at the picture");
+    on_card.invoke_pin();
+    snap("due, too many pins");
+    too_many_pins(false);
+    on_card.invoke_done();
+    // On the small banner, while TaDock is in use.
+    start("02");
+    remind();
+    due("02");
+    ui.invoke_open();
+    snap("open, something with a picture is due");
+    on_card.invoke_banner_open();
+    looks("open, looking at the picture on the banner");
+    on_card.invoke_banner_done();
+    // The picture is gone, or it couldn't be saved.
+    start("03");
+    remind();
+    due("03");
+    snap_is(None);
+    on_card.invoke_open();
+    looks("due, the picture is gone");
+    on_card.invoke_until();
+    snap("edit, the picture is gone");
+    picker.invoke_back();
+    on_card.invoke_done();
+    on_card.set_said_sorry("Saved, but without its picture. The disk is full.".into());
+    looks("saved, without its picture");
+    // Files and links.
+    let link = Load::Link { address: "https://meet.example.com/team".into(), name: "Team call".into() };
+    for (day, name, load) in [
+        ("04", "a file", &file("Report.pdf")),
+        ("05", "a link", &link),
+        ("06", "a lost file", &file("Old invoice.pdf")),
+    ] {
+        start(day);
+        desk.over(load);
+        desk.dropped(load, 190.0, 50.0);
+        looks(&format!("edit, with {name}"));
+        due(day);
+        looks(&format!("due, with {name}"));
+        on_card.invoke_done();
+    }
+    start("07");
+    for load in [&file("Report.pdf"), &link] {
+        desk.over(load);
+        desk.dropped(load, 190.0, 50.0);
+        picker.invoke_save();
+        pass(6000);
+    }
+    snap_is(Some(chat(logical(340.0), logical(210.0))));
+    remind();
+    picker.invoke_save();
+    pass(6000);
+    ui.invoke_open();
+    looks("the list, with what everything is about");
+    ui.invoke_fold();
+
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     pins(scale, card, |name, page, w, h, dark| {
         let name = format!("{:02} {name}", count.replace(count.get() + 1));
@@ -1047,6 +1178,24 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
         let size = ((colours.get_canvas_w() * scale) as u32, (colours.get_canvas_h() * scale) as u32);
         done(name, &draw(&view, size), size.0, size.1, dark);
     }
+}
+
+/// The picture of a snap: a chat, but without any words.
+fn chat(w: u32, h: u32) -> Pixels {
+    let mut chat = Pixels::new(w, h);
+    for (i, pixel) in chat.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let mine = y / 70 % 3 == 2;
+        let wide = if mine { w * 2 / 5..w - 16 } else { 16..w * 3 / 4 };
+        let on_it = (14..58).contains(&(y % 70)) && wide.contains(&x);
+        let [r, g, b] = match (on_it, mine) {
+            (false, _) => [255, 255, 255],
+            (true, false) => [233, 234, 236],
+            (true, true) => [10, 124, 255],
+        };
+        *pixel = Rgb8Pixel { r, g, b };
+    }
+    chat
 }
 
 fn draw(view: &MinimalSoftwareWindow, (w, h): (u32, u32)) -> Vec<PremultipliedRgbaColor> {

@@ -3,19 +3,23 @@
 use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
 use crate::pin;
 use crate::pinned::{Pinning, Pixels, ToPin};
-use crate::reminders::{Computer, Wish};
+use crate::reader::Shot;
+use crate::reminders::{Computer, Pictures, Wish};
 use crate::shelf::Load;
 use crate::window::{
-    MESSAGE_CLOSED, PIN_AGAIN, hide_from_sharing, last_shot, listen, our_window, pin_fed, pull,
+    DRAWN, LOST, MESSAGE_CLOSED, PIN_AGAIN, hide_from_sharing, last_shot, listen, our_window, pin_fed, pull,
 };
+use crate::workshop::send;
 use crate::{office, sound, workshop};
 use std::collections::HashSet;
-use std::io::Read;
+use std::io::{Error, ErrorKind, Read, Result as Io};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tadock_core::convert::{Kind, Picture, Way, text_of};
+use tadock_core::resize::resize;
 use tadock_core::sound::Part;
 use tadock_core::{Day, Keys, Moment, Sound, files};
 use windows_sys::Win32::Foundation::{
@@ -196,25 +200,52 @@ impl Computer for Laptop {
     }
 
     fn save_snap(&self, name: &str) -> Option<PathBuf> {
-        let (shot, folder) = (last_shot()?, shelf_folder()?);
-        let (path, file) = std::fs::create_dir_all(&folder)
-            .and_then(|()| files::start(&folder, name, "png"))
+        let window = our_window() as usize;
+        let sorry = move |_, why| say_sorry_to(window, &format!("TaDock couldn't save that.\n\n{why}"));
+        write_shot(Pictures::Shelf, name, last_shot()?, sorry)
             .inspect_err(|why| self.trouble(&why.to_string()))
-            .ok()?;
-        // Packing a large picture takes a moment, so it goes on beside everything else.
-        let (new, window) = (path.clone(), our_window() as usize);
+            .ok()
+    }
+
+    fn keep_snap(&self, name: &str) -> Result<PathBuf, &'static str> {
+        let window = our_window() as usize;
+        let lost = move |path, why| send(window, LOST, 0, (path, in_short(&why)));
+        let shot = last_shot().ok_or("The picture is gone.")?;
+        write_shot(Pictures::Reminders, name, shot, lost).map_err(|why| in_short(&why))
+    }
+
+    fn picture_size(&self, file: Option<&Path>) -> Option<(u32, u32)> {
+        let Some(file) = file else { return last_shot().map(|shot| (shot.w as u32, shot.h as u32)) };
+        png_size(file).or_else(|| {
+            // It may still be on its way to the disk.
+            let waits = WRITING.load(Ordering::Relaxed) > 0 && self.size(file) == 0;
+            waits.then(finish_writing).and_then(|()| png_size(file))
+        })
+    }
+
+    fn draw_picture(&self, number: u32, file: Option<&Path>, (w, h): (u32, u32)) {
+        let (window, file, shot) = (our_window() as usize, file.map(PathBuf::from), last_shot());
         std::thread::spawn(move || {
-            let pixels = shot.pixels.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-            let bytes = Picture { w: shot.w, h: shot.h, pixels }.to_png();
-            if let Err(why) = files::finish(&new, file, &bytes) {
-                say_sorry_to(window, &format!("TaDock couldn't save that.\n\n{why}"));
-            }
+            let picture = match file {
+                Some(file) => read_pixels(&file),
+                None => shot.map(|shot| shot_pixels(&shot)),
+            };
+            let resized = |old: Pixels| {
+                let (from, to) = ((old.width(), old.height()), (w, h));
+                if from == to {
+                    return old;
+                }
+                let [from, to] = [from, to].map(|(w, h)| (w as usize, h as usize));
+                let mut new = Pixels::new(w, h);
+                new.make_mut_bytes().copy_from_slice(&resize(old.as_bytes(), from, to));
+                new
+            };
+            send(window, DRAWN, number, picture.map(resized));
         });
-        Some(path)
     }
 
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf> {
-        let folder = shelf_folder()?;
+        let folder = pictures_folder(Pictures::Shelf)?;
         let (stem, ending) = name.rsplit_once('.')?;
         std::fs::create_dir_all(&folder)
             .and_then(|()| files::save(&folder, stem, ending, bytes))
@@ -261,11 +292,8 @@ impl Computer for Laptop {
     }
 
     /// Only the names of the files count, because Windows can write the same folder in more than one way.
-    fn clean_up(&self, except: &[PathBuf]) {
-        let name = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
-        let still: HashSet<Option<String>> = except.iter().map(name).collect();
-        let old: Vec<PathBuf> =
-            shelf_pictures().into_iter().filter(|path| !still.contains(&name(path))).collect();
+    fn clean_up(&self, folder: Pictures, except: &[PathBuf]) {
+        let old = others(folder, except);
         if !old.is_empty() {
             workshop::recycle(&old);
         }
@@ -287,12 +315,57 @@ pub fn or_sorry(copied: bool) -> bool {
     copied
 }
 
+/// How many pictures are on their way to the disk.
+static WRITING: AtomicU32 = AtomicU32::new(0);
+
+/// Saves a snap as a picture. Packing a large one takes a moment, so that goes on beside everything else. If it
+/// doesn't work in the end, `lost` hears why.
+fn write_shot(
+    folder: Pictures,
+    name: &str,
+    shot: Arc<Shot>,
+    lost: impl FnOnce(PathBuf, Error) + Send + 'static,
+) -> Io<PathBuf> {
+    let folder = pictures_folder(folder).ok_or(ErrorKind::NotFound)?;
+    std::fs::create_dir_all(&folder)?;
+    let (path, file) = files::start(&folder, name, "png")?;
+    let new = path.clone();
+    WRITING.fetch_add(1, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let pixels = shot.pixels.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+        let bytes = Picture { w: shot.w, h: shot.h, pixels }.to_png();
+        let done = files::finish(&new, file, &bytes);
+        WRITING.fetch_sub(1, Ordering::Relaxed);
+        if let Err(why) = done {
+            lost(new, why);
+        }
+    });
+    Ok(path)
+}
+
+/// Waits for them, but not forever.
+pub fn finish_writing() {
+    let start = Instant::now();
+    while WRITING.load(Ordering::Relaxed) > 0 && start.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Why something couldn't be saved, for a line on a card.
+fn in_short(why: &Error) -> &'static str {
+    match why.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full.",
+        ErrorKind::PermissionDenied => "Windows doesn’t allow that.",
+        _ => "Windows couldn’t save it.",
+    }
+}
+
 /// Saves a picture of a pin next to the other screenshots. This waits until it's done, because the pin goes
 /// away after it. None if it didn't work. The user already knows then.
 pub fn save_pixels(name: &str, picture: &Pixels) -> Option<PathBuf> {
     let pixels = picture.as_bytes().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
     let bytes = Picture { w: picture.width() as usize, h: picture.height() as usize, pixels }.to_png();
-    let folder = shelf_folder()?;
+    let folder = pictures_folder(Pictures::Shelf)?;
     std::fs::create_dir_all(&folder)
         .and_then(|()| files::save(&folder, name, "png", &bytes))
         .inspect_err(|why| Laptop.trouble(&why.to_string()))
@@ -304,15 +377,20 @@ pub fn read_pixels(path: &Path) -> Option<Pixels> {
     Picture::from_png(&std::fs::read(path).ok()?).map(pixels_of)
 }
 
+/// Only the start of the file is needed for this.
+fn png_size(path: &Path) -> Option<(u32, u32)> {
+    let mut start = [0; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut start).ok()?;
+    Picture::png_size(&start)
+}
+
 /// The same for a picture that may be from a web page. That one can be see-through, or larger than all screens
 /// together, and then this is None.
 pub fn read_snap(path: &Path) -> Option<Pixels> {
-    let mut head = [0; 24];
-    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
-    let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]) as u64;
+    let (w, h) = png_size(path)?;
     let screens =
         [SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|side| unsafe { GetSystemMetrics(side) } as u64);
-    if side(16).saturating_mul(side(20)) > screens[0] * screens[1] {
+    if w as u64 * h as u64 > screens[0] * screens[1] {
         return None;
     }
     let picture = Picture::from_png(&std::fs::read(path).ok()?)?;
@@ -327,17 +405,54 @@ fn pixels_of(picture: Picture) -> Pixels {
     pixels
 }
 
-/// Where screenshots are that only exist on the shelf.
-pub fn shelf_folder() -> Option<PathBuf> {
-    folder().map(|folder| folder.join("shelf"))
+/// The last snap, without the fourth byte of every pixel.
+pub fn shot_pixels(shot: &Shot) -> Pixels {
+    let mut pixels = Pixels::new(shot.w as u32, shot.h as u32);
+    for (new, old) in pixels.make_mut_bytes().chunks_exact_mut(3).zip(shot.pixels.chunks_exact(4)) {
+        new.copy_from_slice(&[old[2], old[1], old[0]]);
+    }
+    pixels
 }
 
-pub fn shelf_pictures() -> Vec<PathBuf> {
-    let files = shelf_folder().and_then(|folder| std::fs::read_dir(folder).ok());
+/// Where screenshots are that only exist on the shelf, and where a reminder keeps its own.
+pub fn pictures_folder(which: Pictures) -> Option<PathBuf> {
+    let name = match which {
+        Pictures::Shelf => "shelf",
+        Pictures::Reminders => "reminders",
+    };
+    folder().map(|folder| folder.join(name))
+}
+
+fn pictures_in(folder: Pictures) -> Vec<PathBuf> {
+    let files = pictures_folder(folder).and_then(|folder| std::fs::read_dir(folder).ok());
     let paths = files.into_iter().flatten().flatten().map(|file| file.path());
     // Snaps are PNG, and pictures from web pages are anything else.
     let is_picture = |path: &PathBuf| Kind::of(&path.to_string_lossy()).is_some_and(Kind::is_picture);
     paths.filter(is_picture).collect()
+}
+
+/// All the pictures in this folder except these. Only the names count, because Windows can write the same folder in
+/// more than one way.
+fn others(folder: Pictures, except: &[PathBuf]) -> Vec<PathBuf> {
+    let name = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    let still: HashSet<Option<String>> = except.iter().map(name).collect();
+    pictures_in(folder).into_iter().filter(|path| !still.contains(&name(path))).collect()
+}
+
+/// The saved list was damaged. These are the pictures for the shelf, also the ones of reminders that aren't in the
+/// list anymore. `known` are the ones that still are.
+pub fn lost_pictures(known: &[PathBuf]) -> Vec<PathBuf> {
+    if let Some(shelf) = pictures_folder(Pictures::Shelf)
+        && std::fs::create_dir_all(&shelf).is_ok()
+    {
+        for path in others(Pictures::Reminders, known) {
+            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            let _ = std::fs::read(&path)
+                .and_then(|bytes| files::save(&shelf, &name, "png", &bytes))
+                .and_then(|_| std::fs::remove_file(&path));
+        }
+    }
+    pictures_in(Pictures::Shelf)
 }
 
 /// How many messages are on the screen.

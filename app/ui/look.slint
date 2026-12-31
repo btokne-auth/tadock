@@ -90,6 +90,7 @@ export global Look {
     public pure function on-ink(ink: color) -> color {
         return ink.red * 0.3 + ink.green * 0.59 + ink.blue * 0.11 > 150 ? #1b1c1ecc : #ffffff;
     }
+    out property <color> rim: #00000029; // around the picture of a reminder, so a white one also has an end
     out property <color> box: #ffffff; // around the part of a snap that is kept
     out property <color> box-edge: #4c4f55; // so that also shows on white
     // Looks see-through, but still feels the mouse.

@@ -1,6 +1,25 @@
 // What the screens show, and what they ask for. `reminders.rs` fills these in and answers.
 import { Cat } from "look.slint";
 
+// What a reminder is about.
+export enum Sign { nothing, picture, file, folder, link }
+
+// The same as a line with a button.
+export struct Thing {
+    sign: Sign,
+    name: string, // "Report.pdf"
+    lost: bool, // it isn't there anymore
+    button: string, // "View picture" or "Open file". Empty if it's lost
+}
+
+// The picture of a reminder on one of the screens. It has its place before it's drawn.
+export struct View {
+    open: bool,
+    picture: image,
+    w: length,
+    h: length,
+}
+
 export struct Item {
     id: int,
     name: string,
@@ -8,7 +27,8 @@ export struct Item {
     time: string, // "3:00"
     half: string, // "PM"
     repeats: bool,
-    noted: bool,
+    sign: Sign,
+    noted: bool, // it has a note, and not only the text of its picture
     done: bool, // just ticked
     gone: bool, // just deleted
     fresh: bool, // just added or changed
@@ -118,6 +138,17 @@ export global Picker {
     in property <bool> can-delete;
     in property <string> ok; // "Save", "Remind me" or "Snooze"
 
+    // What the reminder is about. Only one of these two shows.
+    in property <Thing> thing; // a file or a link, or a picture that is lost
+    in property <View> view; // its picture
+    in property <bool> beside; // that is next to the calendar, and not above the note
+    in property <View> large; // the same picture as large as it fits, in the place of everything else
+    in property <string> sorry; // why it can't be pinned, for a moment
+    callback look(); // at the large one
+    callback leave(); // and back to the calendar
+    callback open(); // the file or the link
+    callback pin();
+
     callback type(string);
     callback stop-typing();
     callback step(int); // minutes
@@ -139,9 +170,15 @@ export global Card {
     in property <string> line; // "Due now", "Missed", or "Due now, and 2 more"
     in property <string> time;
     in property <string> half;
+    in property <Thing> thing; // what it's about
+    in property <View> view; // its picture
+    in property <string> sorry; // why it can't be pinned, for a moment
     callback done();
     callback snooze(int); // minutes
     callback until();
+    // These never answer the reminder.
+    callback open(); // shows the picture or hides it, or opens the file or the link
+    callback pin();
 
     in property <string> missed; // "3 missed"
     in property <string> missed-why; // "While your laptop was off"
@@ -151,6 +188,7 @@ export global Card {
 
     in property <string> said-name;
     in property <string> said; // "Tomorrow, 9 AM"
+    in property <string> said-sorry; // it's saved, but not all of it
     callback undo();
 
     // Something is due while TaDock is in use, so it shows on a small banner under the panel.
@@ -158,9 +196,14 @@ export global Card {
     in property <string> banner-name;
     in property <string> banner-line; // "Due now, 3:00 PM"
     in property <string> banner-said; // what a button did, with Undo. Empty before that
+    in property <Thing> banner-thing;
+    in property <View> banner-view;
+    in property <string> banner-sorry; // in the place of its line, for a moment
     callback banner-done();
     callback banner-snooze();
     callback banner-undo();
+    callback banner-open();
+    callback banner-pin();
 }
 
 // A box dragged on the screen, and the reminder found in it.

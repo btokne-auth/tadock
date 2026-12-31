@@ -25,12 +25,35 @@ pub struct Reminder {
     pub date: u32,
     /// It has already shown itself as due.
     pub told: bool,
+    pub about: Option<About>,
 }
 
 impl Reminder {
     /// When it rings.
     pub fn when(&self) -> Moment {
         self.snoozed.unwrap_or(self.due)
+    }
+}
+
+/// What a reminder is about, to look at it when the reminder comes.
+#[derive(Clone, PartialEq, Debug)]
+pub struct About {
+    /// A picture, a file or a link.
+    pub what: What,
+    /// Where the picture or the file is, or the web address. The picture is a copy of its own, in TaDock's folder.
+    pub value: String,
+    /// The text that was in the picture.
+    pub words: String,
+}
+
+impl About {
+    pub fn new(what: What, value: &str) -> About {
+        About { what, value: value.into(), words: String::new() }
+    }
+
+    /// The way it's saved.
+    fn parts(about: Option<&About>) -> [&str; 3] {
+        about.map_or(["", "", ""], |about| [about.what.word(), &about.value, &about.words])
     }
 }
 
@@ -43,11 +66,13 @@ pub struct Draft {
     pub repeat: Repeat,
     /// The typed day of the month, if it was more than the month has: "every 31st" in February.
     pub date: Option<u32>,
+    /// Only for a new one. A change keeps what the reminder is about.
+    pub about: Option<About>,
 }
 
 impl Draft {
     pub fn new(name: &str, due: Moment) -> Draft {
-        Draft { name: name.into(), note: String::new(), due, repeat: Repeat::Once, date: None }
+        Draft { name: name.into(), note: String::new(), due, repeat: Repeat::Once, date: None, about: None }
     }
 
     fn name(&self) -> &str {
@@ -74,6 +99,8 @@ pub struct Finished {
     pub at: Moment,
     /// Just removed, but it can still come back.
     pub gone: bool,
+    /// Its picture is here for a few days more, see `forget_pictures`.
+    pub about: Option<About>,
 }
 
 /// One row in the history: a day, or something that was finished on it.
@@ -165,6 +192,8 @@ pub struct Store {
 
 const FILE: &str = "tadock.db";
 const BACKUP: &str = "tadock-backup.db";
+/// The file from before the last update, because an older TaDock can't open an updated one.
+const BEFORE: &str = "tadock-before-update.db";
 const DAMAGED: &str = "tadock-damaged.db";
 
 /// The shape of the file. Later versions add steps to the end and never change the old ones,
@@ -219,10 +248,18 @@ const STEPS: &[&str] = &[
 ",
     "ALTER TABLE shelf ADD COLUMN words TEXT NOT NULL DEFAULT '';",
     "ALTER TABLE shelf ADD COLUMN pin TEXT NOT NULL DEFAULT '';",
+    "
+    ALTER TABLE reminders ADD COLUMN what TEXT NOT NULL DEFAULT '';
+    ALTER TABLE reminders ADD COLUMN value TEXT NOT NULL DEFAULT '';
+    ALTER TABLE reminders ADD COLUMN words TEXT NOT NULL DEFAULT '';
+    ALTER TABLE finished ADD COLUMN what TEXT NOT NULL DEFAULT '';
+    ALTER TABLE finished ADD COLUMN value TEXT NOT NULL DEFAULT '';
+    ALTER TABLE finished ADD COLUMN words TEXT NOT NULL DEFAULT '';
+",
 ];
 
-const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told";
-const FINISHED: &str = "id, name, note, due, at, gone";
+const REMINDER: &str = "id, name, note, due, snoozed, repeat, date, told, what, value, words";
+const FINISHED: &str = "id, name, note, due, at, gone, what, value, words";
 const SHELVED: &str = "id, what, name, value, words, pin, since, kept, gone";
 /// How much of a snippet's text a list needs.
 const GLIMPSE: usize = 120;
@@ -261,16 +298,17 @@ impl Store {
 
     /// Only in memory, for tests.
     pub fn in_memory() -> Result<Store> {
-        Store::prepare(Connection::open_in_memory()?)
+        Store::prepare(Connection::open_in_memory()?, None)
     }
 
     fn open_file(file: &Path) -> Result<Store> {
-        let store = Store::prepare(Connection::open(file)?)?;
+        let store = Store::prepare(Connection::open(file)?, Some(&file.with_file_name(BEFORE)))?;
         let health: String = store.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
         if health == "ok" { Ok(store) } else { Err(trouble(ffi::SQLITE_CORRUPT, &health)) }
     }
 
-    fn prepare(db: Connection) -> Result<Store> {
+    /// Gets the file ready for this TaDock. If an older one made it, `before` is where a copy of it goes first.
+    fn prepare(db: Connection, before: Option<&Path>) -> Result<Store> {
         // If another program holds the file, wait a second at most. A small cache keeps TaDock light.
         db.execute_batch(
             "PRAGMA busy_timeout = 1000; PRAGMA journal_mode = TRUNCATE; PRAGMA cache_size = -256;",
@@ -279,6 +317,9 @@ impl Store {
         let done = done as usize;
         if done > STEPS.len() {
             return Err(trouble(ffi::SQLITE_SCHEMA, "these reminders were saved by a newer TaDock"));
+        }
+        if let Some(before) = before.filter(|_| (1..STEPS.len()).contains(&done)) {
+            copy_to(&db, before)?;
         }
         for (n, step) in STEPS.iter().enumerate().skip(done) {
             db.execute_batch(&format!("BEGIN; {step} PRAGMA user_version = {}; COMMIT;", n + 1))?;
@@ -297,11 +338,7 @@ impl Store {
         if backup.exists() && self.setting("backed up")?.as_deref() == Some(&today) {
             return Ok(false);
         }
-        // Make the new copy first, so there is never a moment without one.
-        let fresh = folder.join("tadock-backup.new");
-        let _ = fs::remove_file(&fresh);
-        self.db.execute("VACUUM INTO ?1", [fresh.to_string_lossy()])?;
-        fs::rename(&fresh, &backup).map_err(from_disk)?;
+        copy_to(&self.db, &backup)?;
         self.set("backed up", &today)?;
         Ok(true)
     }
@@ -309,9 +346,20 @@ impl Store {
     // Reminders that are waiting.
 
     pub fn add(&self, draft: &Draft) -> Result<i64> {
+        let [what, value, words] = About::parts(draft.about.as_ref());
         self.db.execute(
-            "INSERT INTO reminders (name, note, due, snoozed, repeat, date, told) VALUES (?1, ?2, ?3, NULL, ?4, ?5, 0)",
-            params![draft.name(), draft.note.trim(), draft.due.to_string(), draft.repeat.word(), draft.date()],
+            "INSERT INTO reminders (name, note, due, snoozed, repeat, date, told, what, value, words)
+             VALUES (?1, ?2, ?3, NULL, ?4, ?5, 0, ?6, ?7, ?8)",
+            params![
+                draft.name(),
+                draft.note.trim(),
+                draft.due.to_string(),
+                draft.repeat.word(),
+                draft.date(),
+                what,
+                value,
+                words
+            ],
         )?;
         Ok(self.db.last_insert_rowid())
     }
@@ -343,6 +391,14 @@ impl Store {
         Ok(Some(before))
     }
 
+    /// What it's about, once that is known. A picture is only saved after its reminder.
+    pub fn set_about(&self, id: i64, about: Option<&About>) -> Result<()> {
+        let [what, value, words] = About::parts(about);
+        let sql = "UPDATE reminders SET what = ?2, value = ?3, words = ?4 WHERE id = ?1";
+        self.db.execute(sql, params![id, what, value, words])?;
+        Ok(())
+    }
+
     /// Rings again at a later time. Gives back the reminder as it was, for Undo.
     pub fn snooze(&self, id: i64, until: Moment) -> Result<Option<Reminder>> {
         let Some(before) = self.get(id)? else { return Ok(None) };
@@ -359,8 +415,12 @@ impl Store {
 
     /// Puts a reminder back exactly as it was. This is Undo for `change`, `snooze` and `remove`.
     pub fn put(&self, r: &Reminder) -> Result<()> {
+        let [what, value, words] = About::parts(r.about.as_ref());
         self.db.execute(
-            &format!("INSERT OR REPLACE INTO reminders ({REMINDER}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"),
+            &format!(
+                "INSERT OR REPLACE INTO reminders ({REMINDER})
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+            ),
             params![
                 r.id,
                 r.name,
@@ -369,7 +429,10 @@ impl Store {
                 r.snoozed.map(|m| m.to_string()),
                 r.repeat.word(),
                 r.date,
-                r.told
+                r.told,
+                what,
+                value,
+                words
             ],
         )?;
         Ok(())
@@ -380,8 +443,10 @@ impl Store {
         let Some(before) = self.get(id)? else { return Ok(None) };
         let next = before.repeat.next(before.due, before.date, now);
         self.together(|| {
+            let [what, value, words] = About::parts(before.about.as_ref());
             self.db.execute(
-                "INSERT INTO finished (reminder, name, note, due, repeat, date, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO finished (reminder, name, note, due, repeat, date, at, what, value, words)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     before.id,
                     before.name,
@@ -389,7 +454,10 @@ impl Store {
                     before.due.to_string(),
                     before.repeat.word(),
                     before.date,
-                    now.to_string()
+                    now.to_string(),
+                    what,
+                    value,
+                    words
                 ],
             )?;
             let history = self.db.last_insert_rowid();
@@ -409,6 +477,32 @@ impl Store {
             self.db.execute("DELETE FROM finished WHERE id = ?1", [ticked.history])?;
             self.put(&ticked.before)
         })
+    }
+
+    /// The pictures that reminders are about, also the ones that were finished. Nobody needs any other in
+    /// TaDock's folder for them.
+    pub fn reminder_pictures(&self) -> Result<Vec<String>> {
+        let mut ask = self.db.prepare(
+            "SELECT value FROM reminders WHERE what = ?1 UNION SELECT value FROM finished WHERE what = ?1",
+        )?;
+        ask.query_map([What::Picture.word()], |r| r.get(0))?.collect()
+    }
+
+    /// Whatever was finished before this moment only keeps its text.
+    pub fn forget_pictures(&self, before: Moment) -> Result<()> {
+        let sql = "UPDATE finished SET what = '', value = '', words = '' WHERE what = ?1 AND at <= ?2";
+        self.db.execute(sql, [What::Picture.word(), &before.to_string()])?;
+        Ok(())
+    }
+
+    /// TaDock gave a file another name, so the reminders about it follow.
+    pub fn file_moved(&self, old: &str, new: &str) -> Result<()> {
+        for table in ["reminders", "finished"] {
+            // Windows doesn't look at capitals in the name of a file.
+            let sql = format!("UPDATE {table} SET value = ?3 WHERE what = ?1 AND value = ?2 COLLATE NOCASE");
+            self.db.execute(&sql, [What::File.word(), old, new])?;
+        }
+        Ok(())
     }
 
     // What to show, and when to wake up.
@@ -454,8 +548,8 @@ impl Store {
         let mut ask = self.db.prepare(&format!(
             "WITH found AS (SELECT *, substr(at, 1, 10) AS day FROM finished WHERE {MATCHES})
              SELECT 0 AS kind, 0 AS id, '' AS name, '' AS note, day || ' 00:00' AS due, '' AS at,
-                 count(*) - sum(gone) AS gone, day FROM found GROUP BY day
-             UNION ALL SELECT 1, id, name, note, due, at, gone, day FROM found
+                 count(*) - sum(gone) AS gone, '' AS what, '' AS value, '' AS words, day FROM found GROUP BY day
+             UNION ALL SELECT 1, {FINISHED}, day FROM found
              ORDER BY day DESC, kind, at DESC, id DESC LIMIT {most} OFFSET {skip}"
         ))?;
         ask.query_map(params![like, day], |r| match r.get(0)? {
@@ -487,7 +581,8 @@ impl Store {
 
     /// "Put back" for one ticked by mistake. A repeating one goes back to the time that was ticked.
     pub fn put_back(&self, id: i64) -> Result<Option<Reminder>> {
-        let sql = "SELECT reminder, name, note, due, NULL, repeat, date, 0 FROM finished WHERE id = ?1 AND gone = 0";
+        let sql = "SELECT reminder, name, note, due, NULL, repeat, date, 0, what, value, words
+            FROM finished WHERE id = ?1 AND gone = 0";
         let Some(old) = self.db.query_row(sql, [id], reminder).optional()? else { return Ok(None) };
         self.together(|| {
             // It may have been renamed since. Then only its time goes back.
@@ -897,6 +992,14 @@ fn from_disk(why: std::io::Error) -> Error {
     trouble(ffi::SQLITE_IOERR, &why.to_string())
 }
 
+/// Copies everything into another file. The one that was there before only goes once the new one is finished.
+fn copy_to(db: &Connection, file: &Path) -> Result<()> {
+    let fresh = file.with_extension("new");
+    let _ = fs::remove_file(&fresh);
+    db.execute("VACUUM INTO ?1", [fresh.to_string_lossy()])?;
+    fs::rename(&fresh, file).map_err(from_disk)
+}
+
 fn moment(r: &Row, at: usize) -> Result<Option<Moment>> {
     let text: Option<String> = r.get(at)?;
     text.map(|t| {
@@ -905,6 +1008,15 @@ fn moment(r: &Row, at: usize) -> Result<Option<Moment>> {
         })
     })
     .transpose()
+}
+
+/// It's in this column and the two after it.
+fn about(r: &Row, from: usize) -> Result<Option<About>> {
+    let what: String = r.get(from)?;
+    if what.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(About { what: What::from_word(&what), value: r.get(from + 1)?, words: r.get(from + 2)? }))
 }
 
 /// `from` is the first column that is about it.
@@ -916,6 +1028,7 @@ fn finished(r: &Row, from: usize) -> Result<Finished> {
         due: needed(moment(r, from + 3)?)?,
         at: needed(moment(r, from + 4)?)?,
         gone: r.get(from + 5)?,
+        about: about(r, from + 6)?,
     })
 }
 
@@ -939,5 +1052,6 @@ fn reminder(r: &Row) -> Result<Reminder> {
         repeat: Repeat::from_word(&repeat).unwrap_or_default(),
         date: r.get(6)?,
         told: r.get(7)?,
+        about: about(r, 8)?,
     })
 }

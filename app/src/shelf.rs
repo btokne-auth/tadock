@@ -5,7 +5,7 @@
 use crate::convert::{Why, name, parts};
 use crate::drawer::{COPIED, FRESH, close};
 use crate::pinned::{Fed, Feed, Pinning, ToPin};
-use crate::reminders::{Computer, Wish, on};
+use crate::reminders::{Computer, Pictures, Wish, on};
 use crate::rows::{Part, ROWS, show};
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
@@ -26,7 +26,7 @@ const UNDO: Duration = Duration::from_secs(5);
 const UNDO_CHANGE: Duration = Duration::from_secs(120);
 /// How long it says why something didn't work.
 pub const SORRY: Duration = Duration::from_secs(4);
-const OPENING: Duration = Duration::from_millis(1600);
+pub const OPENING: Duration = Duration::from_millis(1600);
 /// The same while a pin opens. It's gone as soon as the pin is there.
 const PINNING: Duration = Duration::from_secs(60);
 /// The most letters in a name that is made from a text or a link.
@@ -99,7 +99,7 @@ pub fn in_short(text: &str) -> String {
 }
 
 /// A web address the way people say it: "docs.example.com/report".
-fn spoken(address: &str) -> String {
+pub fn spoken(address: &str) -> String {
     let short = address.split_once("://").map_or(address, |(_, rest)| rest);
     in_short(short.strip_prefix("www.").unwrap_or(short).trim_end_matches('/'))
 }
@@ -384,7 +384,7 @@ impl Shelf {
             let whole = |on: &Shelved| on.pin.parse::<Details>().map(|details| details.whole).ok();
             let still = pictures.into_iter().flat_map(|on| [whole(&on), Some(on.value)]).flatten();
             let still: Vec<PathBuf> = still.filter(|path| !path.is_empty()).map(PathBuf::from).collect();
-            self.computer.clean_up(&still);
+            self.computer.clean_up(Pictures::Shelf, &still);
         }
     }
 
@@ -859,6 +859,9 @@ impl Shelf {
         }
         let moved = Shelved { name: shown(on.what, new), value: place(new), ..on.clone() };
         self.saved(self.store.change_shelved(&moved));
+        if on.what == What::File {
+            self.saved(self.store.file_moved(&on.value, &moved.value)); // reminders about it, too
+        }
         if undo {
             self.can_undo(on.clone());
         }

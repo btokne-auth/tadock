@@ -1,8 +1,8 @@
 //! Saves, changes, ticks and undoes reminders, the way the screens will.
 
 use std::fs;
-use std::path::PathBuf;
-use tadock_core::store::{Draft, Opened, Past, Shelved, Store, What};
+use std::path::{Path, PathBuf};
+use tadock_core::store::{About, Draft, Opened, Past, Reminder, Shelved, Store, What};
 use tadock_core::{Moment, Repeat, read};
 
 fn at(text: &str) -> Moment {
@@ -395,14 +395,32 @@ fn a_missing_or_empty_file_comes_back_from_the_backup() {
     clean(folder, store);
 }
 
+/// Until 0.1.3, a reminder didn't know what it was about.
+const UNTIL_0_1_3: &str = "
+    ALTER TABLE reminders DROP COLUMN what; ALTER TABLE reminders DROP COLUMN value;
+    ALTER TABLE reminders DROP COLUMN words; ALTER TABLE finished DROP COLUMN what;
+    ALTER TABLE finished DROP COLUMN value; ALTER TABLE finished DROP COLUMN words;
+    PRAGMA user_version = 5;";
+
+/// Makes the file in this folder look like an older one.
+fn make_older(folder: &Path, how: &str) {
+    let file = rusqlite::Connection::open(folder.join("tadock.db")).unwrap();
+    file.execute_batch(&format!("{UNTIL_0_1_3} {how}")).unwrap();
+}
+
+/// How many steps the file is made of.
+fn steps(file: &Path) -> u32 {
+    let file = rusqlite::Connection::open(file).unwrap();
+    file.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+}
+
 #[test]
 fn a_file_from_before_snippets_still_opens() {
     let folder = folder("older");
     let (store, _) = Store::open(&folder).unwrap();
     add(&store, "pasa report bukas 3pm");
     drop(store);
-    let older = "DROP TABLE snippets; DROP TABLE shelf; PRAGMA user_version = 1";
-    rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
+    make_older(&folder, "DROP TABLE snippets; DROP TABLE shelf; PRAGMA user_version = 1");
     let (store, opened) = Store::open(&folder).unwrap();
     assert_eq!((opened, names(&store).len()), (Opened::Fine, 1));
     store.add_snippet("Email", "maya@example.com").unwrap();
@@ -422,13 +440,162 @@ fn a_shelf_from_an_older_version_still_opens() {
         let (store, _) = Store::open(&folder).unwrap();
         store.shelve(What::Picture, "Team lunch", r"C:\shelf\Team lunch.png", now()).unwrap();
         drop(store);
-        rusqlite::Connection::open(folder.join("tadock.db")).unwrap().execute_batch(older).unwrap();
+        make_older(&folder, older);
         let (store, opened) = Store::open(&folder).unwrap();
         let on = store.shelf("", 0, 5).unwrap().remove(0);
         assert_eq!((opened, on.name.as_str()), (Opened::Fine, "Team lunch"));
         assert_eq!((on.words.as_str(), on.pin.as_str()), ("", ""));
         clean(folder, store);
     }
+}
+
+#[test]
+fn a_copy_is_made_before_the_file_changes() {
+    let folder = folder("update");
+    let copy = folder.join("tadock-before-update.db");
+    let (store, _) = Store::open(&folder).unwrap();
+    let id = add(&store, "vitamins every day 7am");
+    store.tick(id, now()).unwrap();
+    store.back_up(&folder, now().day()).unwrap();
+    drop(store);
+    // A new one has nothing to copy, and neither has one that is up to date.
+    assert!(!copy.exists());
+    drop(Store::open(&folder).unwrap());
+    assert!(!copy.exists());
+
+    make_older(&folder, "");
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::Fine, 1));
+    // What was saved before isn't about anything, and that also goes for what is finished.
+    assert_eq!(store.get(id).unwrap().unwrap().about, None);
+    assert_eq!(store.finished("", now()).unwrap()[0].about, None);
+    assert!(store.reminder_pictures().unwrap().is_empty());
+    // The copy is what it was before, so an older TaDock can still read it.
+    assert_eq!((steps(&copy), steps(&folder.join("tadock.db"))), (5, 6));
+    assert!(!folder.join("tadock-before-update.new").exists());
+    clean(folder, store);
+}
+
+#[test]
+fn without_a_copy_nothing_changes() {
+    let folder = folder("no-copy");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    drop(store);
+    make_older(&folder, "");
+    let before = fs::read(folder.join("tadock.db")).unwrap();
+    // A folder is in the way, so the copy can't be saved there.
+    let in_the_way = folder.join("tadock-before-update.new");
+    fs::create_dir(&in_the_way).unwrap();
+    let why = Store::open(&folder).err().expect("it should not open").to_string();
+    assert!(!why.is_empty());
+    assert_eq!(fs::read(folder.join("tadock.db")).unwrap(), before);
+    assert!(!folder.join("tadock-damaged.db").exists());
+    // And it works as soon as that is gone.
+    fs::remove_dir(in_the_way).unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::Fine, 1));
+    clean(folder, store);
+}
+
+#[test]
+fn an_older_backup_also_gets_updated() {
+    let folder = folder("older-backup");
+    let (store, _) = Store::open(&folder).unwrap();
+    add(&store, "pasa report bukas 3pm");
+    drop(store);
+    make_older(&folder, "");
+    fs::rename(folder.join("tadock.db"), folder.join("tadock-backup.db")).unwrap();
+    fs::write(folder.join("tadock.db"), b"not a list of reminders at all, just some text").unwrap();
+    let (store, opened) = Store::open(&folder).unwrap();
+    assert_eq!((opened, names(&store).len()), (Opened::FromBackup, 1));
+    assert!(folder.join("tadock-damaged.db").exists());
+    clean(folder, store);
+}
+
+/// A picture that a snap left, with the text in it.
+fn picture(name: &str) -> About {
+    let place = format!(r"C:\TaDock\reminders\{name}.png");
+    About { words: "Interview\nRoom 204".into(), ..About::new(What::Picture, &place) }
+}
+
+#[test]
+fn a_reminder_knows_what_it_is_about() {
+    let store = Store::in_memory().unwrap();
+    let about = |id: i64| store.get(id).unwrap().unwrap().about;
+    let report = About::new(What::File, r"C:\Work\Report.pdf");
+    let id =
+        store.add(&Draft { about: Some(report.clone()), ..Draft::new("Report", at("2026-12-28 09:00")) });
+    let id = id.unwrap();
+    assert_eq!(about(id), Some(report.clone()));
+    // Whatever is changed about it, that stays.
+    store.change(id, &Draft::new("Send the report", at("2026-12-28 10:00"))).unwrap();
+    store.snooze(id, at("2026-12-28 11:00")).unwrap();
+    store.mark_told(id).unwrap();
+    assert_eq!(about(id), Some(report.clone()));
+    // Undo after a delete, after a tick, and Put back from the history.
+    let gone = store.remove(id).unwrap().unwrap();
+    store.put(&gone).unwrap();
+    assert_eq!(about(id), Some(report.clone()));
+    let ticked = store.tick(id, now()).unwrap().unwrap();
+    store.untick(&ticked).unwrap();
+    assert_eq!(about(id), Some(report.clone()));
+    store.tick(id, now()).unwrap();
+    let done = store.finished("", now()).unwrap().remove(0);
+    assert_eq!(done.about, Some(report.clone()));
+    let Past::One(row) = &store.past("", now(), 1, 1).unwrap()[0] else {
+        panic!("that should be the reminder")
+    };
+    assert_eq!(row, &done);
+    let back = store.put_back(done.id).unwrap().unwrap();
+    assert_eq!((back.about, about(id)), (Some(report.clone()), Some(report.clone())));
+
+    // The file got another name in TaDock. Capitals don't matter for Windows.
+    let other = About::new(What::Link, r"C:\Work\Report.pdf");
+    let link = store.add(&Draft { about: Some(other.clone()), ..Draft::new("Link", at("2026-12-29 09:00")) });
+    store.file_moved(r"c:\work\report.PDF", r"C:\Work\Year report.pdf").unwrap();
+    assert_eq!(about(id).unwrap().value, r"C:\Work\Year report.pdf");
+    assert_eq!(about(link.unwrap()), Some(other));
+
+    // And it can be about nothing.
+    store.set_about(id, None).unwrap();
+    assert_eq!(about(id), None);
+    let plain = add(&store, "pasa report bukas 3pm");
+    assert_eq!(about(plain), None);
+}
+
+#[test]
+fn pictures_that_someone_still_needs() {
+    let store = Store::in_memory().unwrap();
+    let still = || {
+        let names = store.reminder_pictures().unwrap();
+        names.iter().map(|path| path.rsplit('\\').next().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let new = |name: &str, repeat: Repeat| {
+        let id = store.add(&Draft { repeat, ..Draft::new(name, at("2026-12-25 09:00")) }).unwrap();
+        store.set_about(id, Some(&picture(name))).unwrap();
+        id
+    };
+    let (once, daily) = (new("Interview", Repeat::Once), new("Vitamins", Repeat::Daily));
+    let file = Draft { about: Some(About::new(What::File, r"C:\Photo.png")), ..Draft::new("Photo", now()) };
+    store.add(&file).unwrap();
+    assert_eq!(still(), ["Interview.png", "Vitamins.png"]);
+    // Finished ones keep theirs for a while.
+    for id in [once, daily] {
+        store.tick(id, at("2026-12-25 09:01")).unwrap();
+    }
+    assert_eq!(still(), ["Interview.png", "Vitamins.png"]);
+    store.forget_pictures(at("2026-12-25 09:00")).unwrap();
+    assert_eq!(still(), ["Interview.png", "Vitamins.png"]);
+    // After that, only the one that still repeats has one. The rest of what was finished stays.
+    store.forget_pictures(at("2026-12-25 09:01")).unwrap();
+    assert_eq!(still(), ["Vitamins.png"]);
+    let done = store.finished("", at("2026-12-25 10:00")).unwrap();
+    assert!(done.len() == 2 && done.iter().all(|done| done.about.is_none()));
+    let next: Reminder = store.get(daily).unwrap().unwrap();
+    assert_eq!((next.about, next.due), (Some(picture("Vitamins")), at("2026-12-26 09:00")));
+    store.remove(daily).unwrap();
+    assert!(still().is_empty());
 }
 
 #[test]

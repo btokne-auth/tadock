@@ -48,6 +48,13 @@ impl Picture {
         out
     }
 
+    /// How large a PNG is. The first 24 bytes of the file are enough for that. None if it isn't one.
+    pub fn png_size(start: &[u8]) -> Option<(u32, u32)> {
+        let head = start.strip_prefix(b"\x89PNG\r\n\x1A\n\0\0\0\x0DIHDR")?;
+        let (w, h) = (head.first_chunk::<4>()?, head.get(4..8)?.first_chunk::<4>()?);
+        Some((u32::from_be_bytes(*w), u32::from_be_bytes(*h))).filter(|(w, h)| *w > 0 && *h > 0)
+    }
+
     /// Reads a PNG that TaDock wrote, or that a simple app saved again: 8 bits for every number, and all rows
     /// in order. None for anything else, or if a part of it is missing.
     pub fn from_png(png: &[u8]) -> Option<Picture> {
@@ -522,6 +529,9 @@ mod tests {
             let png = picture.to_png();
             let back = Picture::from_png(&png).unwrap();
             assert_eq!((back.w, back.h), (picture.w, picture.h));
+            assert_eq!(Picture::png_size(&png[..24]), Some((picture.w as u32, picture.h as u32)));
+            assert_eq!(Picture::png_size(&png[..23]), None);
+            assert_eq!(Picture::png_size(&png[1..]), None);
             let first = back.pixels.iter().zip(&picture.pixels).position(|(a, b)| a != b);
             assert_eq!((first, back.pixels.len()), (None, picture.pixels.len()));
             // Every part of it is there, and nothing is damaged.

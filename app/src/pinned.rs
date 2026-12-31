@@ -42,6 +42,9 @@ pub enum ToPin {
     File { on: Shelved, name: String },
     /// `text` is what is in it, also if it's a file.
     Text { on: Shelved, name: String, text: String },
+    /// The picture of a reminder, which keeps its own. The pin is a snap like any other, and the shelf doesn't know
+    /// it. Without a file, it's the last snap.
+    Reminder { name: String, words: String, file: Option<PathBuf> },
 }
 
 /// What goes on the shelf when a pin leaves the screen.

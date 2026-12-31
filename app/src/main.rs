@@ -57,6 +57,8 @@ mod sound;
 #[cfg(windows)]
 mod turned;
 #[cfg(windows)]
+mod viewer;
+#[cfg(windows)]
 mod window;
 #[cfg(windows)]
 mod workshop;
