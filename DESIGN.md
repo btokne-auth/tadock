@@ -1,7 +1,7 @@
 # Design: TaDock
 
 Look F, locked by Pau on Dec 24, 2026.
-Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, and for pins G. Pinned snaps)
+Boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, for pins G. Pinned snaps, and for what a reminder is about and the calendar the ones with H)
 
 ## Direction
 A small cat peeks over a panel at the top edge of the screen. It sleeps when nothing is near, and the panel opens under its paws when needed.
@@ -79,14 +79,17 @@ Sizes are in px at 100% zoom, width x height.
 | Settings | 424 x 724, less on a small screen | 22 | 48 |
 | Notifications, a page of the settings | 424 x 298, or 382 with a sound of the user's own | 22 | 48 |
 | Save new files in | 424 wide, 118 high and 48 for every folder | 22 | 48 |
-| Banner, below a panel that is in use | as wide as the panel, 56 high | 18 | 8 below the panel |
+| Banner, below a panel that is in use | as wide as the panel, 56 high. 82 more than its picture, and that is 320 high at most | 18 | 8 below the panel |
 | Add or change a snippet | 424 wide, height fits | 22 | 48 |
-| Edit and date picker | 480 x 408 | 22 | 48 |
+| Edit and date picker | 480 x 408, higher with a longer note. 45 higher with a file or a link | 22 | 48 |
+| The same with a picture | beside it: 28 wider than the two together, and the picture is 440 wide at most. Above the note: higher by the picture and 24, and the picture is 140 high at most | 22 | 48 |
+| The picture of a reminder, large | 56 wider and 146 higher than the picture, 480 wide at least | 22 | 48 |
 | How to use: the topics, and one page | 424 x 424, 424 x 362 | 22 | 48 |
 | Cards: due, missed, snap, dropped file, can't convert | 372 to 392 wide | 24 | 52 to 58 |
+| The due card with its picture | 40 wider than the picture, which is 760 wide at most. Higher by the picture and 24 | 24 | 52 |
 | A pin over the cat: one place to let go | 300 x 76 | 24 | 58 |
 | Making a file, and the new file | 324 x 62, 364 x 62 | 22 | 48 |
-| One line: saved, "Drag a box around anything" | 384 x 44 | 22 | 34 |
+| One line: saved, "Drag a box around anything" | 384 x 44, or 62 high with a second line | 22 | 34 |
 | Pinned picture | the picture, plus 8 around it and 36 below | 18 | sits where the snap was |
 | Small pin | a head of 60 x 60, a third of it outside of the screen. 68 from the middle of one to the next | | at the side, 22 from the corners at least |
 | The list of a pin | 176 wide, lines of 32 | 12 | at the mouse |
@@ -136,6 +139,12 @@ Sizes are in px at 100% zoom, width x height.
 - **Copied:** the word "Copied" in green, right where it was clicked, and the cat looks happy. TaDock then closes by itself, and the app from before already has the keyboard. Nothing is ever copied, and nothing says "Copied", before the user clicks something that promises it: a snippet, Copy or Copy text (changed after Pau's test, Dec 24). The one exception is a setting, off at first: "Picking a case also copies it". Then TaDock also stays open for as long as the mouse is on it, so another case can be picked.
 - **The big time always shows completely.** The hint beside it gets the room that is left, and is cut first. Only what's wrong with a typed time comes before the time.
 - **Edit screen buttons:** Back, Delete, repeat, then the green one. Delete only shows when changing a reminder that exists. The boards don't have it (added Dec 24).
+- **The picture of a reminder** on the edit screen is beside the calendar, in a box like the one with the text, so both show at once (picked by Pau, Dec 30). A low and wide one is above the text, on a grey mat. It has corners of 8 and a thin dark line around it (16%), so a white one has an end, too. It's never larger than it is, so it's exactly as sharp as on the screen. With the mouse on it the line is green, and a click shows it as large as it fits, with its name, Back and Pin.
+- **A file or a link** there is a line below the text, with Open file, Open folder or Open link on the right.
+- **What a due reminder is about** has a row of its own on the card, below the text: a small drawing, and View picture, Open file, Open folder or Open link in green. The picture opens inside the card, because it's a part of the reminder. Only a pin floats by itself (asked by Pau, Dec 30). Then the row says Hide picture, with a small Pin on the right, and Snooze and Done are below the picture. On the banner there's only the small drawing, as a button.
+- **In the list** the same drawing is small and grey, after the name.
+- **What isn't there anymore** is said in the same place, in grey: "Picture not found", "Report.pdf not found".
+- **The small card, if something didn't work:** a second line in grey, like "Saved, but without its picture. The disk is full." It stays for 10 seconds.
 - **Delete, remove, rename:** happen right away, with Undo. No "are you sure?". Undo stays for 5 seconds, and for 2 minutes after a new name or a changed text on the shelf, also if TaDock was closed in between, because people first go and look at the file (changed after Pau's test, Dec 25).
 - **Snap:** the whole screen dims to 58%. The part inside the box stays bright, with a plain white line of 1.5 px around it.
 - **Pinned picture:** a thin frame in the panel's colour, with its name and a small resize mark below the picture. The mark is a hint: every side and corner can be dragged, and the mouse pointer changes there. The picture starts at its real size, exactly as sharp as on the screen. An open pin has no cat, because it can be on the screen for hours.

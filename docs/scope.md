@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
-Last updated: Dec 27, 2026
-Status: `v0.1.2` is out since Dec 26, with all 9 features (D4 to D9) and everything Pau asked for after the first release. `v0.1.3` is built, see "For v0.1.3". It works on Pau's laptop, also `d20.patch` and `d21.patch` with the changes after her first tests. `d22.patch` is the last one before the release.
+Last updated: Dec 30, 2026
+Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. Of the next one, `d24.patch` is built, see "For v0.1.4".
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -97,7 +97,7 @@ As built in D8:
 - **If something fails:** the card says why. `converting.txt` in TaDock's folder (`%LOCALAPPDATA%\TaDock`) keeps the last 40 problems in more detail, without the names of the files or what is in them, and it never leaves the laptop.
 - **Works with** the real Word and the real Excel on Pau's laptop (Dec 25).
 - **Memory:** converting happens in a second copy of TaDock that closes right after. A PDF of 1,600 pages took 2 seconds and 350 MB there, and TaDock itself stayed the same.
-- **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. **Keep** puts it on the shelf.
+- **Remind me** on a dropped file starts a reminder with its name, for tomorrow at 9 AM unless another time is picked. When it's due, the card can open that file (since `d24.patch`). **Keep** puts it on the shelf.
 
 ## Not in v1
 Accounts, sync, cloud AI, mobile, and audio or video conversion.
@@ -233,7 +233,7 @@ Stages 2 to 5 each end with a version Pau can install and use.
 ## The notch (chosen)
 A small notch at the top edge of the screen instead of a normal window. It grows and shrinks like a phone's dynamic island, with TaDock's own look.
 
-Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, and for pinned snaps G. Pinned snaps, try it and G. Pinned snaps)
+Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. TaDock, F. On a dark screen, for pinned snaps the ones with G, and for `v0.1.4` the ones with H)
 
 - Resting: only the cat, asleep on a small ledge, so it doesn't cover browser tabs or a title bar. The cat always goes back to that by itself, however soon the next reminder is (changed after Pau's test, Dec 24). The pill with the next reminder shows while the mouse is on the cat. Ten minutes before something is due it also comes out for 8 seconds, without a sound
 - Place: drag the cat to slide TaDock left or right along the top. It remembers the spot and always stays inside the screen. With two monitors it sits on the main one (proposed)
@@ -263,7 +263,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 - **Ringing again:** off at first. A reminder that nobody ticked, snoozed or changed can ring again every 5 or 15 minutes, for an hour at most.
 - **Sound:** the one Windows uses for reminders, or TaDock's own chime, bell and meow, or a file of the user's own, or none. All with their own volume. The chime and the bell are made by its code (`core/src/sound.rs`). The meow is a stock sound that Pau picked on Dec 26, and `core/sounds/README.md` says where it's from and what its licence allows.
 - **A sound of the user's own** (WAV, MP3, M4A, WMA, FLAC and what else Windows can play): the user picks the part that plays, from 0.3 to 15 seconds (asked by Pau, Dec 26). It starts with the first 5. Only that part is saved as a WAV, so it still plays when the first file is gone. To pick another part, the file has to be where it was. If it isn't, TaDock says so, and the part from before stays.
-- **Nobody touches the card for a minute:** the card closes, but the cat keeps its eyes open until the reminder is ticked, snoozed or changed. Pointing at the cat says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back.
+- **Nobody touches the card for a minute:** the card closes, but the cat keeps its eyes open until the reminder is ticked, snoozed or changed. Pointing at the cat says "Missed 3:00 PM". If nobody touched the laptop in that minute, the card waits until someone is back. It also waits while the picture of the reminder is open (since `d24.patch`).
 - **Repeat:** Once, Every day, Weekdays, weekly on that day (Every Fri), or monthly on that date (Every 25th). Set it with the Repeat button in the edit screen, or type it: "every friday 5pm", "araw-araw 9am", "tuwing linggo", "weekdays".
 - Finishing a repeating reminder makes the next one. If it was missed for several days, it shows once, not once per day.
 - A month without that date uses its last day, then goes back to the original date the month after. Save the original date, or a reminder on the 31st slowly turns into the 28th.
@@ -271,7 +271,7 @@ Design boards: https://claude.ai/artifact/Rc1UN26a2WHdPuSRhPsqTH (F. Try it, F. 
 
 ## Editing names, notes and files (as designed in look F)
 - **Reminder name and note:** both sit at the top of the same screen as the date and time. Clicking a name opens it with the name selected. A cleared name goes back to the old one. The note shows in the list, and up to four lines of it when the reminder is due. Opening the reminder shows all of it, up to ten lines before it scrolls.
-- **Snap:** the text it read is saved as the note, so the original message stays with the reminder.
+- **Snap:** the text it read is saved as the note, so the original message stays with the reminder. Since `d24.patch` its picture stays, too, see "For v0.1.4".
 - **Converted file:** click its name to rename the new file. The original is never renamed. Undo gives the old name back, for as long as the card is there.
 - **Shelf:** renaming a file renames the real file on the laptop (decided by Pau, Dec 24). "File renamed" and Undo show for 2 minutes, also after TaDock was closed. If Windows refuses because the file is open in another app, or a file with that name already exists, say so and change nothing. Renaming a web link changes only its label.
 - The file type (.pdf, .docx) can't be changed while renaming, and characters Windows doesn't allow are left out. Enter saves, Escape cancels.
@@ -438,6 +438,107 @@ In this order, one patch each:
 4. **Settings in four groups.** Before, a 1080p laptop at 125% zoom had to scroll to see the shortcuts. Built (`d19.patch`)
 5. **Clear all** on the page with the finished reminders, because clearing isn't a setting. Built (`d19.patch`)
 6. **Two small fixes:** a link that is saved as TXT keeps its words apart in the name ("github.com btokne-auth"), and a name that is cut in the middle has no gap after the dots. Built (`d19.patch`)
+
+## For v0.1.4 (planned with Pau on Dec 30)
+Someone who tried TaDock wanted to see the picture again when the reminder comes, and not only its text. How it looks: the boards that start with H on the design boards. Two of them can be clicked: "The picture stays, try it" and "Your calendar, try it".
+
+In four patches, so Pau can test each one:
+
+`d24.patch`, built on Dec 30
+1. **A reminder made from a snap keeps the picture**, as its own copy.
+2. **The calendar screen shows it next to the time** (C on the board). The right side is the screen as it was, with the text. A low, wide snap goes above the text, and so does every picture on a narrow screen. A click shows it large in the panel.
+3. **The due card has View picture.** It opens inside the card, and Pin makes a real pin of it. Reminders from files and links have Open file and Open link. The small banner gets the picture too.
+
+`d25.patch`
+
+4. **The shelf opens a snap as a picture first**, with its text one click away.
+5. **Remind me on the shelf and on pins**, so nothing has to be snapped again.
+6. **The end of the settings:** the user's cat in a box with its name on it, the version, and Check for updates, which opens the releases page in the browser. After a month the button turns green. TaDock never goes online itself, so it only knows how old it is.
+
+`d26.patch`
+
+7. **Your calendar:** None, Google or Other in the settings. Then every reminder has Add. Google opens in the browser with everything filled in, and the user presses Save there. Other makes a calendar file, which Outlook and most calendar apps can open.
+8. **TaDock asks when an added reminder changes** (asked by Pau, Dec 30): "Update it in your Google Calendar too?" after a change, and "Remove it from your Google Calendar too?" when it's deleted or done early. TaDock can't reach into the calendar, so it opens the right page and stays on top as one line that says what to press. She picked its look on the boards: the paw.
+
+`d27.patch`
+
+9. **Guide, README with its pictures, docs, version.**
+
+Not in it: a separate button for Outlook. Its links are different for private and work accounts, they can't repeat, and they stopped working for some people before.
+
+**Later, maybe: a connected Google Calendar**, so changes and deletes follow by themselves (Pau asked for this on Dec 30). TaDock would get a calendar of its own in there, called TaDock, and only change that one. Google has a permission just for this, `calendar.app.created`, so TaDock never sees the user's other events. It needs a sign-in to Google, and TaDock going online for it. If Google has to review the app first isn't clear: other developers say both, and Google's console shows it when the permission is added. Until such a review is done, at most 100 people can use it. TaDock stays the one that counts: what is changed in the calendar doesn't come back. The question stays the same then, and TaDock does the steps itself.
+
+### What it checks (asked by Pau, Dec 30)
+Every line gets a test before its patch goes out.
+
+The picture:
+- The reminder has its own copy. Clearing the shelf, taking off a pin or changing another reminder never touches it.
+- The reminder is saved first. If the picture can't be saved, the reminder stays, and the small card says "Saved, but without its picture. The disk is full."
+- Without a picture there's no View picture, and the calendar screen looks as before. Reminders from before `v0.1.4` have none.
+- If the picture is gone or broken, the card says "Picture not found". Everything else works.
+- It shows at its real size at most, and is never stretched. A snap of the whole screen gets smaller until the buttons fit on the screen.
+- Undo after Done or Delete also brings the picture back. 7 days after a reminder is done, its picture goes to the Recycle Bin, and the text stays with what was finished. A repeating one keeps it for as long as it repeats. Do again takes it along.
+- Before the saved file is updated for this, TaDock makes a copy of it.
+
+When it's due:
+- Only Done, Snooze or a new time answers it. View, Hide, Pin and Open never do. Without an answer it's missed, the same way as before.
+- The minute waits while the picture is open. For a file or a link it starts again at the click, because TaDock can't see when they're closed.
+- If two are due together, the next one starts with its picture closed, so nothing private pops up.
+- With ten pins up, Pin says "10 pins already. Unpin one first.", and the picture stays open.
+- Hide from screen sharing also covers the picture, because it's inside the card.
+
+Files and links:
+- A file that was moved or deleted says "Report.pdf not found". It works again when the file is back.
+- Only web addresses (http and https) open as a link.
+
+As built in `d24.patch`:
+- **The reminder's picture is not a pin and not a thing on the shelf** (asked by Pau, Dec 30). The pictures are in a folder of their own, `%LOCALAPPDATA%\TaDock\reminders`, so no rule of the shelf or of pins can reach them.
+- **The text of the snap** is still in the note, and it's also kept with the picture. As long as nobody changed the note, the list and the card don't show it, because the picture says the same. If the picture is gone, the card shows the text.
+- **In the list** a small sign after the name says what a reminder is about: a picture, a file, a folder or a link.
+- **A few files from one folder** have Open folder. A picture from a web page has Open link, because the page is where it's from. The note stays free for the user's own words.
+- **A pin from a reminder** goes below TaDock, or beside it if there's no room, so the two don't cover each other. It's a snap like any other, and Copy text works. Pressing Pin again brings the one that is there to the front.
+- **A file that gets another name on the shelf** has it in its reminders, too.
+- **The saved file:** an older `TaDock.exe` can't open it after this one updated it. The copy from before is right beside it, `tadock-before-update.db`. If that copy can't be made, for example because the disk is full, TaDock changes nothing and says why.
+- **If the saved list gets damaged,** the pictures of the reminders that were lost go on the shelf.
+- **Typing always goes into the field.** If the mouse moved while the panel was still opening, the field could lose the keyboard. It only happened if the field was far from where the panel starts: next to a wide picture, but also below a long note, or in a snippet that wasn't finished. The last two are in `v0.1.3`, too.
+- **Memory:** the same as `v0.1.3` after the same steps. Asleep after three snaps it's 37.8 MB in Wine, and 38.0 with `v0.1.3`. The calendar with a picture takes 0.6 MB more, for as long as it's open. 0 ms of work asleep.
+
+The calendar:
+- None at first, so nothing changes for people who don't use one.
+- Add saves the reminder first, so nothing gets lost without internet. A double click opens one page.
+- Only the name, the time and the repeat go there. Never the picture, its text or the name of a file.
+- Signs like & and #, emoji and ñ arrive the way they were typed. The & and the time work on Pau's laptop (tried with a link on Dec 30).
+- The time is right, also if the calendar is set to another time zone.
+- Every repeat of TaDock comes out the same there. One on the 31st uses the last day of a shorter month.
+- If the browser isn't signed in to Google, the sign-in comes first and the reminder is still filled in after it. The plain link loses it then: it ends on Google's page about its calendar (tried on Dec 30, up to the sign-in).
+- While the calendar is open, one line on top says "Press Save in the calendar". "I saved it" makes it Added, and the x leaves it at Add. So TaDock never says Added just because a page opened.
+- An added reminder has Open, which shows that day in the calendar (the link works on Pau's laptop, Dec 30), and an x, "It's not in my calendar". With the x TaDock forgets about it and Add is back, for when nothing was saved there or it was deleted by hand.
+- In the calendar a line says "Added from TaDock on Dec 30. Changes in TaDock don't show up here by themselves."
+- Other: the calendar file goes in the folder for new files, and never on top of another one. If no app can open it, the card says where it is.
+
+The question about the calendar (idea by Pau, Dec 30):
+- **How it looks** (asked by Pau, because the first one was only text): the paw, picked by her on Dec 30 from three looks on the board "H. The calendar question, three looks". The card has a small calendar with the old and the new time. When it opens, the paw brings the event to its new time. With the mouse on Not now it goes back. For Remove the paw pulls it out. The title is the question, and below it "Saved", "Deleted" or "Done" with the name, and Undo beside it. Then the two buttons.
+- **What TaDock knows:** a list of what it put into the calendar for each reminder: the name, the day, the time, the repeat, and which calendar. It can't look inside, so it shows what it added last.
+- **It saves or deletes in TaDock first.** The question is only about the calendar, and Undo is right there: it brings the reminder back, and the calendar was never touched.
+- **It asks** when the name, the day, the time or the repeat isn't what was added. And when the reminder is deleted, or done before its time.
+- **It doesn't ask** when only the text changed, when it's the same as in the calendar again, when the old time has passed, after a snooze (the calendar has already reminded), when a repeating one is ticked, when it was never added, and when the setting is None.
+- **Not now:** nothing is lost. The reminder says "Added for 2 PM" with Update, until both are the same. A later Save only asks again if the name, the time or the repeat changed that time. For a deleted one the button is Keep it there, and that's the end of it, because no reminder is left to say it.
+- **It waits for an answer.** A click somewhere else doesn't close it, Esc means Not now, and opening TaDock does, too. A double click on Save, Delete or the tick never answers it by accident, and neither does Enter pressed twice.
+- **Update it there:** first the new one, filled in, and the user presses Save. Then the day of the old one, and the line shows what to press there: its time and name, then a trash can. The new one comes first, so there's never a moment without one. Only when both would be at the same time of the same day (just the name or the repeat changed), the old one goes first, so there are never two that look the same.
+- **The line** sits at the very top, over the tabs and the address, and doesn't cover the page. In Pau's two browsers the page starts at 76 and 81, and the line ends at 78. It never takes the keyboard. It shows the things to press as small pictures of them, and a paw print for every step. Its green button says "I saved it" or "I deleted it", because TaDock can't see what happened there.
+- **Stopped halfway,** the calendar closed, or the laptop turned off: TaDock knows how far they got. The reminder says "The old one is still there" with Remove. If it's changed once more after that, every old one gets its own step. If it's changed back to the old time, only the other one has to go.
+- **Something else is due** in the middle: that card comes first, and the line or the question comes back after it.
+- **It repeats:** Google asks which ones to delete. After the trash can the line shows All events, because those go to Google's trash and can be brought back. If some of its days have passed already, it shows This and following events, so the old days stay in the calendar. Google can't bring those back, but TaDock still has the reminder.
+- **Another calendar app:** a change is a new calendar file with the same ID and a higher number. Some apps then change the old one, others add a second one. So the second step says "Delete 2:00 PM (the name) if it's there", with "I looked" as its button. For a delete TaDock can't open that app at the right day, so the line says the day, too.
+- **The setting changes later:** what was added to Google stays with Google. With None there are no rows and no questions.
+- **Do again** on a finished reminder takes along what TaDock knows about the calendar.
+- **No internet, signed out, or another Google account:** nothing gets lost in TaDock. The x on the line stops, and the reminder still says what's left.
+- The pages it opens stay open in the browser. TaDock can't close them.
+
+The end of the settings:
+- Check for updates only opens the releases page of TaDock.
+- A long name loses its end on the box. Without a name there's a paw.
+- If the clock of the laptop is wrong, no age shows.
 
 ## Before the repo goes public
 - Choose a licence for TaDock.
