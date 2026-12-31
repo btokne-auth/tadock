@@ -335,6 +335,8 @@ pub struct Desk {
     trying: Cell<Option<u32>>,
     /// When something rang again for the last time.
     rang: Cell<Option<Moment>>,
+    /// The disk didn't let TaDock note that something rang. The user already knows then.
+    cant_note: Cell<bool>,
     /// The card came up while nobody was at the laptop.
     unseen: Cell<bool>,
     /// Due or missed, but not shown on a card yet.
@@ -421,6 +423,7 @@ impl Desk {
             banner_undo: RefCell::default(),
             trying: Cell::new(None),
             rang: Cell::new(None),
+            cant_note: Cell::new(false),
             unseen: Cell::new(false),
             due: RefCell::default(),
             missed: RefCell::default(),
@@ -1000,8 +1003,11 @@ impl Desk {
         let now = self.computer.now();
         let Some(ringing) = self.saved(self.store.ringing(now)) else { return };
         let mut sound = false;
+        self.cant_note.set(false);
         for reminder in ringing {
-            self.saved(self.store.mark_told(reminder.id));
+            if self.saved(self.store.mark_told(reminder.id)).is_none() {
+                self.cant_note.set(true);
+            }
             if reminder.when().until(now) <= ON_TIME {
                 self.due.borrow_mut().push(reminder.id);
                 sound = true;
@@ -1092,13 +1098,19 @@ impl Desk {
     }
 
     /// When to look again: the next reminder, some minutes before one (the pill peeks out), when one rings
-    /// again, or midnight.
+    /// again, or midnight. Right away if one is due and didn't ring yet.
     /// None if nothing changed since the last time this was asked.
     pub fn next_wake(&self) -> Option<Moment> {
         if !self.changed.replace(false) {
             return None;
         }
         let now = self.computer.now();
+        // Something came due while TaDock was still drawing or saving. The alarm for it is about to be set to a later
+        // time, so it would never ring.
+        let just_due = || self.store.ringing(now).is_ok_and(|ringing| !ringing.is_empty());
+        if !self.cant_note.get() && just_due() {
+            return Some(now);
+        }
         let midnight = Moment::new(now.day().plus(1), 0);
         let waiting = self.store.waiting().unwrap_or_default();
         let next = waiting.iter().map(Reminder::when).find(|at| *at > now);
@@ -1909,8 +1921,9 @@ impl Desk {
     fn show_banner(&self) {
         let ui = self.ui();
         let (card, mode) = (Card::get(&ui), ui.get_mode());
-        // At rest, the large card comes up. The others are over in a few seconds, and then it does, too.
-        let at_rest = matches!(mode, Mode::Nap | Mode::Rest | Mode::Due | Mode::Ask | Mode::Guide);
+        // At rest, the large card comes up. The others are over in a few seconds, and then it does, too. Below the line
+        // that says what to press is the page where to press it.
+        let at_rest = matches!(mode, Mode::Nap | Mode::Rest | Mode::Due | Mode::Guide);
         let busy = !at_rest && !matches!(mode, Mode::Said | Mode::Aim | Mode::Dropped);
         if !busy {
             self.banner_undo.take();

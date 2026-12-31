@@ -1079,6 +1079,17 @@ fn main() {
     looks("the line, another calendar, second");
     pass(600);
     ask.invoke_stop();
+    ui.invoke_open();
+    pass(400);
+    list.set_typed("send the file at 5:30pm".into());
+    list.invoke_add();
+    change("Dentist, bring the form from the clinic");
+    time.set("2027-03-30 17:30".parse().unwrap());
+    desk.check("While your laptop was off");
+    picker.invoke_type("apr 7 11am".into());
+    picker.invoke_save();
+    looks("the question, and something is due");
+    ask.invoke_answer(false);
     ui.invoke_fold();
     settings.invoke_set_calendar(0);
 

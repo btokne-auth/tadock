@@ -7375,10 +7375,12 @@ fn what_is_due_waits_behind_everything_else() {
     let ana = (Mode::Due, "Call Ana".to_string());
     l.clock("2026-12-24 15:00");
     assert_eq!(due(&l), ana);
-    // Another reminder was changed meanwhile, and the calendar follows.
+    // Another reminder was changed meanwhile, and the calendar follows. It shows below the question.
     l.change("Interview", "tomorrow 4pm");
-    assert_eq!(l.ui.get_mode(), Mode::Ask);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, "Call Ana | Due now, 3:00 PM"));
     l.ui.global::<Ask>().invoke_answer(true);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Guide, ""));
     for _ in 0..2 {
         l.wait(600);
         l.did_it();
@@ -7432,4 +7434,65 @@ fn what_is_due_waits_behind_everything_else() {
     assert_ne!(l.ui.get_mode(), Mode::Due);
     l.clock("2026-12-24 15:30");
     assert_eq!(due(&l), (Mode::Due, "Water the plants".into()));
+}
+
+/// Setting the alarm again never puts off one that is due in that same moment.
+#[test]
+fn it_rings_while_something_else_is_saved() {
+    let l = Laptop::new();
+    let next = || l.desk.next_wake().map(|m| m.to_string()).unwrap_or_default();
+    l.ui.invoke_open();
+    l.add("call Leo 3pm");
+    l.clock("2026-12-24 14:55");
+    assert_eq!(next(), "2026-12-24 15:00");
+    // 3 PM came, but TaDock was still busy with this one when the alarm rang.
+    l.now.set("2026-12-24 15:00".parse().unwrap());
+    l.add("pay the rent tomorrow 9am");
+    assert_eq!((next().as_str(), l.sounds.get()), ("2026-12-24 15:00", 0));
+    l.clock("2026-12-24 15:00");
+    assert_eq!((banner(&l).as_str(), l.sounds.get()), ("Call Leo | Due now, 3:00 PM", 1));
+    assert_eq!(next(), "2026-12-25 00:00");
+
+    // One that comes back with Undo after its time.
+    on_banner(&l, DONE);
+    l.add("buy milk 4pm");
+    l.desk.next_wake();
+    let r = l.ui.global::<Reminders>();
+    let milk = r.get_items().iter().find(|item| item.name == "Buy milk").unwrap().id;
+    r.invoke_change(milk, false);
+    l.ui.global::<Picker>().invoke_delete();
+    l.now.set("2026-12-24 16:00".parse().unwrap());
+    r.invoke_undo_delete(milk);
+    assert_eq!(next(), "2026-12-24 16:00");
+}
+
+/// It came due while another one was open. Saving that one asks about the calendar, and it stays in sight.
+#[test]
+fn due_right_before_the_question() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview tomorrow 2pm");
+    l.add_reminder("call Ana 3pm");
+    l.add_reminder("water the plants 3:10pm");
+    l.edit("Interview");
+    l.clock("2026-12-24 15:00");
+    let due = "Call Ana | Due now, 3:00 PM";
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Edit, due));
+    let p = l.ui.global::<Picker>();
+    p.invoke_type("tomorrow 4pm".into());
+    p.invoke_save();
+    l.wait(600);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, due));
+    // It can be answered right there, and the question stays.
+    on_banner(&l, DONE);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, "Call Ana | Done"));
+    l.wait(5200);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, ""));
+    // The next one that is due comes first, and then the question is back.
+    l.clock("2026-12-24 15:10");
+    assert_eq!((l.ui.get_mode(), l.ui.global::<Card>().get_name().as_str()), (Mode::Due, "Water the plants"));
+    l.ui.global::<Card>().invoke_done();
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, ""));
 }
