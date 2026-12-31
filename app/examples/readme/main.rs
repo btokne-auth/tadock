@@ -49,11 +49,11 @@ use convert::News;
 use film::Film;
 use note::Note;
 use pinned::Pixels;
-use pretend::{Paper, made, newest_view, pass, words};
+use pretend::{Paper, made, newest_view, pass, pictures_come, snap_is, words};
 use reminders::Wish;
 use shelf::Load;
 use slint::platform::{Key, WindowEvent};
-use slint::{Model, ModelRc, PhysicalSize, SharedString, VecModel};
+use slint::{Model, ModelRc, PhysicalSize, Rgb8Pixel, SharedString, VecModel};
 use stage::{Place, Says};
 use tadock_core::Moment;
 use tadock_core::pinned::Pen;
@@ -427,6 +427,70 @@ fn shelf(dark: bool) {
     film.end();
 }
 
+/// The interview is at 4 PM now. The paw shows that, and TaDock says what to press in the calendar.
+fn calendar(dark: bool) {
+    let film = desktop(Place::Nothing, dark, "");
+    film.done_with(2);
+    film.ui.global::<Settings>().invoke_set_calendar(1);
+    // It's in there already, for 2 PM.
+    let (list, ask) = (film.ui.global::<Reminders>(), film.ui.global::<Ask>());
+    film.ui.invoke_open();
+    pass(700);
+    list.set_typed("interview monday 2pm".into());
+    list.invoke_pick();
+    film.ui.global::<Picker>().invoke_use_calendar();
+    pass(700);
+    ask.invoke_next();
+    film.ui.invoke_card_over();
+    pass(6000);
+    film.start("calendar", &CLIP);
+    film.roll(600);
+    film.open(None);
+    film.go(film.on_panel(364.0, 48.0 + 62.0 + 28.0), 480);
+    film.roll(120);
+    film.click();
+    film.roll(560);
+    film.write("mon 4pm");
+    film.roll(400);
+    film.key(Key::Return.into());
+    film.roll(1900);
+    let answer = |film: &Film| {
+        film.go(film.on_panel(film.ui.get_goal_w() - 97.0, 56.0), 640);
+        film.roll(120);
+        film.click();
+    };
+    film.go(film.on_panel(290.0, 52.0 + film.ui.get_goal_h() - 30.0), 560);
+    film.roll(240);
+    film.click();
+    film.roll(320);
+    film.behind.set_place(Place::Form);
+    film.roll(1100);
+    film.go((606.0, 121.0), 720);
+    film.roll(200);
+    film.click();
+    film.behind.set_place(Place::Day);
+    film.roll(400);
+    answer(&film);
+    film.roll(1200);
+    film.go((190.0, 206.0), 720);
+    film.roll(120);
+    film.click();
+    film.behind.set_asks(true);
+    film.roll(480);
+    film.go((330.0 + 236.0 - 104.0 + 42.0, 216.0), 560);
+    film.roll(160);
+    film.click();
+    film.behind.set_asks(false);
+    film.behind.set_gone(true);
+    film.roll(320);
+    answer(&film);
+    film.roll(1700);
+    film.go(WAITING, 640);
+    film.ui.invoke_card_over();
+    film.roll(1000);
+    film.cut();
+}
+
 // The single pictures
 
 /// Only TaDock, on a desktop with nothing else on it.
@@ -485,6 +549,75 @@ fn finished(dark: bool) {
     film.still("finished");
 }
 
+/// The chat about the visit, as the picture of a snap.
+fn visit_picture(dark: bool, [x, y, w, h]: [f32; 4]) -> Pixels {
+    let screen = visit(dark, 2.0);
+    let whole = screen.picture();
+    let line = (screen.w * 2.0) as usize;
+    let [x, y, w, h] = [x, y, w, h].map(|side| (side * 2.0) as usize);
+    let mut part = Pixels::new(w as u32, h as u32);
+    for (i, pixel) in part.make_mut_slice().iter_mut().enumerate() {
+        let from = 4 * ((y + i / w) * line + x + i % w);
+        *pixel = Rgb8Pixel { r: whole[from], g: whole[from + 1], b: whole[from + 2] };
+    }
+    part
+}
+
+/// TaDock alone, with a reminder that was made from a part of that chat, and what it says there.
+fn about(height: f32, dark: bool, part: [f32; 4], says: &[&str]) -> Film {
+    let film = alone(height, dark);
+    film.done_with(2);
+    snap_is(Some(visit_picture(dark, part)));
+    film.ui.invoke_fold();
+    pass(1000);
+    film.desk.snap(&words(says));
+    film.ui.global::<Snap>().invoke_remind();
+    pass(1000);
+    film.ui.invoke_card_over();
+    pass(1000);
+    film
+}
+
+/// It's due, and its picture is open.
+fn view(dark: bool) {
+    let says = ["Ana", "Client visit on Monday, 10am", "Leo", "Room 204. Bring an ID!"];
+    let film = about(452.0, dark, VISIT, &says);
+    film.time.set("2026-12-28 10:00".parse::<Moment>().unwrap());
+    film.desk.check("While your laptop was off");
+    pass(700);
+    film.ui.global::<Card>().invoke_open();
+    pictures_come(&film.desk);
+    film.still("view");
+}
+
+/// The same one from the list.
+fn about_it(dark: bool) {
+    let film = about(584.0, dark, [100.0, 160.0, 262.0, 68.0], &["Ana", "Client visit on Monday, 10am"]);
+    film.ui.invoke_open();
+    pass(700);
+    let list = film.ui.global::<Reminders>();
+    list.invoke_change(list.get_items().row_data(0).unwrap().id, false);
+    pictures_come(&film.desk);
+    film.still("about");
+}
+
+/// A snap that was kept, opened from the shelf.
+fn opened(height: f32, dark: bool) -> Film {
+    let film = alone(height, dark);
+    snap_is(Some(visit_picture(dark, VISIT)));
+    film.ui.invoke_fold();
+    pass(1000);
+    film.keep_snap(&["Client visit on Monday, 10am", "Room 204. Bring an ID!"]);
+    film.ui.global::<Shelf>().invoke_begin();
+    film.ui.global::<Shelf>().invoke_open(1);
+    pictures_come(&film.desk);
+    film
+}
+
+fn open(dark: bool) {
+    opened(372.0, dark).still("open");
+}
+
 fn due(dark: bool) {
     let film = alone(240.0, dark);
     film.done_with(1);
@@ -522,7 +655,7 @@ fn gif(dark: bool) {
     film.still("gif");
 }
 
-/// A link, a sheet and a snap on the shelf, with the mouse on one of them.
+/// A link and two files on the shelf, with the mouse on one of them.
 fn things(dark: bool) {
     let film = alone(340.0, dark);
     film.ui.invoke_fold();
@@ -532,7 +665,10 @@ fn things(dark: bool) {
     film.desk.dropped(&link, 320.0, 50.0);
     pass(6000);
     film.time.set("2026-12-22 09:30".parse::<Moment>().unwrap());
-    film.keep_snap(&["Floor plan", "Rooms 201 to 210"]);
+    film.desk.chosen(Wish::Shelf, &["Floor plan.pdf".into()]);
+    pass(4000);
+    film.ui.invoke_fold();
+    pass(1000);
     film.time.set("2026-12-24 14:15".parse::<Moment>().unwrap());
     film.desk.chosen(Wish::Shelf, &["Report.docx".into()]);
     pass(4000);
@@ -641,18 +777,10 @@ fn sounds(dark: bool) {
     film.still("sounds");
 }
 
-/// The text of a snap that was kept.
+/// Its text.
 fn text(dark: bool) {
-    let film = alone(340.0, dark);
-    film.ui.invoke_fold();
-    pass(1000);
-    film.keep_snap(&[
-        "Team lunch bukas 12nn sa Ayala, 2nd floor.",
-        "Bring your ID, the guard asks for it.",
-        "See you all there!",
-    ]);
-    film.ui.global::<Shelf>().invoke_begin();
-    film.ui.global::<Shelf>().invoke_open(1);
+    let film = opened(340.0, dark);
+    film.ui.global::<Shelf>().invoke_look(false);
     film.still("text");
 }
 
@@ -663,8 +791,8 @@ fn guide(dark: bool) {
 }
 
 fn settings(dark: bool) {
-    let film = alone(822.0, dark);
-    film.ui.set_screen_h(900.0);
+    let film = alone(952.0, dark);
+    film.ui.set_screen_h(960.0);
     let settings = film.ui.global::<Settings>();
     settings.invoke_set_cat(Cat::Calico);
     settings.set_cat_name("Mochi".into());
@@ -676,7 +804,7 @@ fn main() {
     slint::platform::set_platform(Box::new(Paper)).unwrap();
     std::fs::create_dir_all("docs/pictures").unwrap();
     let only = std::env::args().nth(1);
-    let all: [(&str, Scene); 27] = [
+    let all: [(&str, Scene); 31] = [
         ("snap", snap),
         ("pin", pin),
         ("pins", pins),
@@ -685,14 +813,18 @@ fn main() {
         ("snippets", snippets),
         ("case", case),
         ("shelf", shelf),
+        ("calendar", calendar),
         ("list", list),
         ("time", time),
         ("finished", finished),
         ("due", due),
+        ("view", view),
+        ("about", about_it),
         ("missed", missed),
         ("kinds", kinds),
         ("gif", gif),
         ("things", things),
+        ("open", open),
         ("text", text),
         ("crop", crop),
         ("colours", colours),

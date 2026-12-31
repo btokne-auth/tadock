@@ -523,7 +523,7 @@ impl Film {
     }
 
     /// Everything on top of each other, with round corners.
-    fn picture(&self) -> Vec<u8> {
+    pub fn picture(&self) -> Vec<u8> {
         self.draw();
         let (w, h) = ((self.w * self.scale) as usize, (self.h * self.scale) as usize);
         let mut out: Vec<[u32; 3]> = {

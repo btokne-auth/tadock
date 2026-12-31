@@ -6,10 +6,11 @@ import "../../fonts/Geist-SemiBold.ttf";
 import { Cat, Look } from "../../ui/look.slint";
 import { Sheet } from "../../ui/convert.slint";
 import { CatHead, CatPaws, Mood } from "../../ui/cat.slint";
+import { Drawings, Icon } from "../../ui/parts.slint";
 
 export { Cat, Look, Mood }
 
-export enum Place { nothing, chat, folder, mail, page }
+export enum Place { nothing, chat, folder, mail, page, form, day }
 export struct Says { who: string, text: string, mine: bool }
 
 global Shade {
@@ -70,6 +71,32 @@ component Entry inherits Rectangle {
     if cursor: Rectangle { x: 18px + (root.text == "" ? 0px : typed.preferred-width) + 1px; y: 11px; width: 1px; height: 20px; background: Look.text; }
 }
 
+// A browser on the whole screen, with the user's calendar in it.
+component Browser inherits Rectangle {
+    background: Shade.app;
+    Rectangle { x: 0px; y: 0px; width: parent.width; height: 34px; background: Shade.bubble; }
+    Rectangle { x: 12px; y: 6px; width: 168px; height: 34px; border-radius: 9px; background: Shade.app; }
+    Words { x: 28px; y: 4px; height: 30px; text: "My calendar"; font-size: 13px; }
+    Rectangle { x: 0px; y: 34px; width: parent.width; height: 42px; background: Shade.app; }
+    Rectangle { x: 92px; y: 41px; width: parent.width - 116px; height: 28px; border-radius: 14px; background: Shade.bubble; }
+    for icon[i] in [Drawings.left, Drawings.right]: Icon { x: 16px + i * 32px; y: 46px; size: 18px; commands: icon; tint: Look.muted; }
+    Rectangle { x: 0px; y: 76px; width: parent.width; height: 1px; background: Shade.edge; }
+    @children
+}
+
+// Something in that calendar, between 2 lines of its day.
+component Planned inherits Rectangle {
+    in property <string> name;
+    in property <string> time;
+    x: 104px; width: 420px; height: 44px;
+    border-radius: 8px;
+    background: Shade.bubble;
+    border-width: 1px;
+    border-color: Shade.edge;
+    Words { x: 14px; y: 3px; height: 21px; text: name; font-size: 14px; font-weight: 500; }
+    Words { x: 14px; y: 21px; height: 18px; text: time; color: Look.muted; font-size: 12px; }
+}
+
 component Thing inherits Rectangle {
     in property <string> name;
     in property <bool> lit;
@@ -88,6 +115,8 @@ export component Behind inherits Window {
     in property <[string]> files;
     in property <int> lit: -1;
     in property <string> attached;
+    in property <bool> asks; // the old one was clicked in the calendar, and this is about it
+    in property <bool> gone; // and now it isn't in there anymore
     default-font-family: "Geist";
     background: Shade.desk;
 
@@ -114,6 +143,46 @@ export component Behind inherits Window {
         x: 40px; y: 76px; width: root.width - 80px; height: root.height - 76px + 14px;
         title: "Notes";
         for line[i] in files: Words { x: 22px; y: 54px + i * 30px; height: 30px; text: line; font-weight: i == 0 ? 600 : 400; }
+    }
+    if place == Place.form: Browser {
+        Words { x: 60px; y: 100px; height: 38px; text: "Interview"; font-size: 24px; }
+        Rectangle { x: 60px; y: 140px; width: 460px; height: 1px; background: Shade.edge; }
+        Rectangle {
+            x: 560px; y: 102px; width: 92px; height: 38px;
+            border-radius: 19px;
+            background: Look.text;
+            Words { x: 0px; width: parent.width; text: "Save"; color: Shade.app; font-weight: 500; horizontal-alignment: center; }
+        }
+        for part[i] in ["Mon, Dec 28", "4:00 PM", "4:30 PM"]: Rectangle {
+            x: 60px + (i == 0 ? 0px : 128px + (i - 1) * 100px); y: 160px; width: i == 0 ? 116px : 88px; height: 36px;
+            border-radius: 8px;
+            background: Shade.bubble;
+            Words { x: 0px; width: parent.width; text: part; font-size: 14px; horizontal-alignment: center; }
+        }
+        for line[i] in ["Added from TaDock on Dec 24.", "Changes in TaDock don’t show up here by themselves."]: Words { x: 60px; y: 222px + i * 24px; height: 24px; text: line; color: Look.muted; font-size: 14px; }
+    }
+    if place == Place.day: Browser {
+        Words { x: 104px; y: 86px; height: 30px; text: "Monday, December 28"; font-size: 16px; font-weight: 600; }
+        for hour[i] in ["1 PM", "2 PM", "3 PM", "4 PM", "5 PM", "6 PM"]: Rectangle {
+            y: 126px + i * 52px; height: 52px;
+            Rectangle { x: 88px; y: 0px; width: parent.width - 120px; height: 1px; background: Shade.edge; }
+            Words { x: 30px; y: -11px; width: 48px; height: 22px; text: hour; color: Look.muted; font-size: 12px; horizontal-alignment: right; }
+        }
+        if !gone: Planned { y: 182px; name: "Interview"; time: "2:00 – 2:30 PM"; }
+        Planned { y: 286px; name: "Interview"; time: "4:00 – 4:30 PM"; }
+        if asks: Rectangle {
+            x: 330px; y: 196px; width: 236px; height: 92px;
+            border-radius: 12px;
+            background: Shade.app;
+            border-width: 1px;
+            border-color: Shade.edge;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-blur: 22px;
+            drop-shadow-color: #0000002e;
+            for icon[i] in [Drawings.pen, Drawings.trash, Drawings.clear]: Icon { x: parent.width - 104px + i * 32px; y: 10px; size: 20px; commands: icon; tint: Look.muted; }
+            Words { x: 18px; y: 36px; height: 24px; text: "Interview"; font-size: 16px; font-weight: 500; }
+            Words { x: 18px; y: 58px; height: 20px; text: "2:00 – 2:30 PM"; color: Look.muted; font-size: 13px; }
+        }
     }
     if place == Place.mail: App {
         x: 90px; y: 112px; width: root.width - 180px; height: root.height - 112px + 14px;

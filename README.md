@@ -31,7 +31,7 @@ five tools: Snap, Convert, Snippets, Case and Shelf.
   reminder is for tomorrow at 3:00 PM.
 * **It's light.** One file, about 5 MB of memory, and no processor time while
   the cat sleeps. [The numbers](#light-on-your-laptop).
-* **It works offline.** There's no account, and nothing leaves your laptop.
+* **It works offline.** There's no account, and TaDock never goes online.
   [What it saves](#privacy).
 * **It's careful.** Nothing is saved, copied or converted before you ask for
   it. Almost everything can be undone.
@@ -50,7 +50,9 @@ The same steps are in the app. Right-click the cat, press **Settings**, then
 
 Press `Ctrl + Alt + W`, or click the cat and press **Snap**. Drag a box around
 anything on your screen. TaDock reads the text in it, and if it says when, the
-reminder is ready, like in the picture at the top of this page.
+reminder is ready, like in the picture at the top of this page. The picture stays
+with the reminder, so you can [see it again](#what-a-reminder-is-about) when it's
+time.
 
 | Then press | What it does |
 |---|---|
@@ -96,7 +98,7 @@ Point at a pin for its four buttons:
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/crop-dark.png"><img src="docs/pictures/crop-light.png" width="400" alt="A pin with a box around the first message. The rest of the snap is dimmed, with Show all and Done below"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/colours-dark.png"><img src="docs/pictures/colours-light.png" width="400" alt="A time in a pinned chat has a blue circle. Below the pin are twelve colours for the pen, and Any colour"></picture> |
 
 Right-click a pin for everything it can do, like copying the picture or the text
-in it.
+in it. **Remind me** makes a reminder of it, the way it looks.
 
 A small pin is half see-through, so it isn't in your way. Point at it to see
 what it is, and click it to open it. It's a cat, or a paw that holds the
@@ -167,6 +169,49 @@ typing.
 | What you finished | |
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/finished-dark.png"><img src="docs/pictures/finished-light.png" width="400" alt="Everything that was finished today and yesterday, with the time of each, a button to copy the week, and Clear all"></picture> | Click the line **3 done today** under your list.<br><br>**Copy week** gives you the last seven days as plain text,<br>ready for a report.<br><br>Point at one to put it back, do it again, or remove it.<br><br>They stay until you press **Clear all**. |
+
+#### What a reminder is about
+
+A reminder from a snap keeps the picture. Press **View picture** when it's due, or
+click the reminder in your list. Looking at it never answers the reminder: that's
+only **Done**, **Snooze** or a new time.
+
+| When it's due | When you open it |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/view-dark.png"><img src="docs/pictures/view-light.png" width="400" alt="A reminder for a client visit is due, and its card shows the picture of the chat it came from, above Snooze and Done"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/about-dark.png"><img src="docs/pictures/about-light.png" width="400" alt="The same reminder on the screen with the date and the time. The picture is above the note"></picture> |
+
+A reminder from a file has **Open file**, and one from a link has **Open link**. To
+make one, pull the file or the link up to the cat and let go on **Remind me**, or
+use the small calendar on your [shelf](#shelf).
+
+#### Your own calendar
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/calendar-dark.webp">
+    <img src="docs/pictures/calendar-light.webp" width="720" alt="An interview is moved from 2 PM to 4 PM. A cat's paw shows the same in a small calendar and asks if the user's own calendar should change, too. Then one line at the top of the browser says what to press there.">
+  </picture>
+</p>
+
+Do you use Google Calendar, Outlook or another one? Right-click the cat, press
+**Settings**, and pick it at **Your calendar**. Then every reminder has a row for
+it, with **Add**:
+
+* **Google** opens in your browser with everything filled in. You press **Save**
+  there.
+* **Other** makes a calendar file and opens it in your calendar app.
+
+When you change a reminder that's in there, delete it, or finish it early, your cat
+asks if your calendar should change, too. If you say yes, TaDock opens the right
+page and shows you what to press, one step at a time.
+
+* TaDock can't look into your calendar, and it never changes anything there by
+  itself.
+* Only the name, the time and the repeat go there. The picture and your notes stay
+  on your laptop.
+* **Not now** is fine, too. The row then says what's different, like "Added for
+  2 PM", until you press **Update**.
+* Did you delete it there yourself? Press the x in the row, and **Add** is back.
 
 ### Convert
 
@@ -247,16 +292,20 @@ then paste it into a folder, an email or a chat. Or pull it out: press on it,
 keep holding the mouse button, and let go in the other app. TaDock steps aside
 while you do that. A click on a [pin](#pins) puts it back on your screen.
 
-| Point at one for more | Open a text, or the text in a snap |
+| Point at one for more | Open a snap |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Pin, Copy text, Open, an x and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/things-dark.png"><img src="docs/pictures/things-light.png" width="400" alt="Three things on the shelf. The one under the mouse shows a pencil, Pin, a calendar, Open, an x and Keep"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/open-dark.png"><img src="docs/pictures/open-light.png" width="400" alt="A snap from the shelf: its picture, with Picture and Text beside its name, and Back, Pin, Remind me and Copy picture below it"></picture> |
+
+| Its text is one click away | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/text-dark.png"><img src="docs/pictures/text-light.png" width="400" alt="The text of a snap, with buttons to save it as TXT, add it to the snippets or copy it. Below them, Save in says where the TXT file goes"></picture> | Click **Text** next to its name.<br><br>You can change it, copy it, or make it<br>a snippet or a TXT file.<br><br>**Save in** is the folder for that file.<br><br>A note and a text file open the same way. |
 
 * The pencil gives a file a new name. That renames the real file.
 * **Pin** puts a picture, a PDF or a text on your screen, on top of your other
   windows. See [Pins](#pins).
-* **Open** shows the text of a note, a snap or a text file. You can change it,
-  copy it, or make it a snippet or a TXT file. **Save in** below the buttons is
-  the folder for that. A real text file only changes in its own app.
+* The small calendar makes a reminder of it. For a snap or a text file it's
+  **Remind me** on the screen that **Open** shows.
+* A real text file can be read and copied here. It only changes in its own app.
 * The x only takes it off the shelf. It never deletes your file.
 * Things stay for 7 days. Press **Keep** for what should stay longer.
 
@@ -326,7 +375,7 @@ for an hour, open the settings, or quit.
 
 | Settings | How to use TaDock |
 |---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in four groups: your cat with its name, General, Shortcuts, and Tools"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with nine topics"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="400" alt="The settings in five groups: your cat with its name, General, Shortcuts, Tools, and About, where the cat naps in a box"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/guide-dark.png"><img src="docs/pictures/guide-light.png" width="400" alt="The guide in the app, with nine topics"></picture> |
 
 The guide is the first row in the settings. It has short pages with moving
 pictures, and **Try it** opens the real thing.
@@ -345,8 +394,9 @@ Windows may say that it protected your PC, because TaDock isn't signed. Press
 **More info**, then **Run anyway**. If an office laptop blocks it, ask your IT
 first.
 
-**Update:** right-click the cat, press **Quit TaDock**, and replace the file.
-Your reminders, snippets and shelf stay.
+**Update:** at the end of the settings, **Check for updates** opens the page with
+the newest one. Download it, right-click the cat, press **Quit TaDock**, and
+replace the file. Your reminders, snippets and shelf stay.
 
 **Remove:** turn off **Start with Windows** in Settings, quit, and delete
 `TaDock.exe`. Everything TaDock saved is in `%LOCALAPPDATA%\TaDock`. Delete that
@@ -358,7 +408,7 @@ folder, too, if you don't need it anymore.
 |---|---|
 | Memory while the cat sleeps | about 5 MB |
 | Processor while the cat sleeps | 0% |
-| The app | one file, about 12 MB |
+| The app | one file, about 13 MB |
 
 The memory and the processor were measured on a Windows 11 laptop in December
 2026. TaDock waits for Windows to wake it, so nothing runs in between. Reading
@@ -370,12 +420,18 @@ closes after it. A pin that you don't touch takes 1 to 2 MB, and a photo about 4
 TaDock never goes online. There's no account and no tracking. Windows itself
 reads the text in a picture, on your laptop.
 
+A page only opens in your browser when you press something that says so, like
+**Open link** or **Check for updates**. If you add a reminder to Google Calendar,
+its name, its time and its repeat are in the address of that page, and nothing
+else of yours.
+
 Everything is in one folder, `%LOCALAPPDATA%\TaDock`:
 
 | File | What's in it |
 |---|---|
 | `tadock.db` | Reminders, what you finished, snippets, the shelf, and your settings and cat |
 | `tadock-backup.db` | A copy of it, made once a day |
+| `reminders` | The pictures of your reminders. Each goes to the Recycle Bin 7 days after you finish the reminder |
 | `shelf` | Snaps, pins and web pictures you put on the shelf. For a cropped pin, the whole snap is there, too, in a second file |
 | `sound.wav` | The part of your own sound that plays, if you picked one |
 | `hidden.txt` | When TaDock hid behind a full screen app, to find mistakes |
