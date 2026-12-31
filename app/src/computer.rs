@@ -306,6 +306,18 @@ impl Computer for Laptop {
         });
     }
 
+    fn save_picture_in(&self, from: Option<&Path>, name: &str, folder: &Path) -> Option<PathBuf> {
+        let Some(from) = from else { return save_pixels_in(name, &shot_pixels(&*last_shot()?), folder) };
+        finish_writing(); // it may be from a moment ago
+        match std::fs::read(from) {
+            Ok(bytes) => save_new(name, &ending(from), &bytes, folder),
+            Err(_) => {
+                say_sorry("The picture isn’t there anymore, so nothing was saved.");
+                None
+            }
+        }
+    }
+
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf> {
         let (stem, ending) = name.rsplit_once('.')?;
         save_in(Pictures::Shelf, stem, ending, bytes).inspect_err(|why| self.trouble(&why.to_string())).ok()
@@ -328,11 +340,7 @@ impl Computer for Laptop {
 
     fn save_text(&self, name: &str, ending: &str, text: &str, folder: &Path) -> Option<PathBuf> {
         let text = text.trim_end().replace("\r\n", "\n").replace('\n', "\r\n") + "\r\n";
-        let save = |folder: &Path| files::save(folder, name, ending, text.as_bytes());
-        let first = save(folder);
-        // That folder is gone, or on a disk that isn't there right now.
-        let saved = first.or_else(|why| downloads().map_or(Err(why), |folder| save(&folder)));
-        saved.inspect_err(|why| self.trouble(&why.to_string())).ok()
+        save_new(name, ending, text.as_bytes(), folder)
     }
 
     fn pull(&self, load: Load) {
@@ -421,9 +429,26 @@ fn in_short(why: &Error) -> &'static str {
 /// Saves a picture of a pin next to the other screenshots. This waits until it's done, because the pin goes
 /// away after it. None if it didn't work. The user already knows then.
 pub fn save_pixels(name: &str, picture: &Pixels) -> Option<PathBuf> {
+    save_in(Pictures::Shelf, name, "png", &png_of(picture))
+        .inspect_err(|why| Laptop.trouble(&why.to_string()))
+        .ok()
+}
+
+fn png_of(picture: &Pixels) -> Vec<u8> {
     let pixels = picture.as_bytes().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
-    let bytes = Picture { w: picture.width() as usize, h: picture.height() as usize, pixels }.to_png();
-    save_in(Pictures::Shelf, name, "png", &bytes).inspect_err(|why| Laptop.trouble(&why.to_string())).ok()
+    Picture { w: picture.width() as usize, h: picture.height() as usize, pixels }.to_png()
+}
+
+/// A new file for the user, in the folder that they picked. The user already knows if it didn't work.
+pub fn save_pixels_in(name: &str, picture: &Pixels, folder: &Path) -> Option<PathBuf> {
+    save_new(name, "png", &png_of(picture), folder)
+}
+
+fn save_new(name: &str, ending: &str, bytes: &[u8], folder: &Path) -> Option<PathBuf> {
+    let save = |folder: &Path| files::save(folder, name, ending, bytes);
+    // That folder may be gone, or on a disk that isn't there right now.
+    let saved = save(folder).or_else(|why| downloads().map_or(Err(why), |folder| save(&folder)));
+    saved.inspect_err(|why| Laptop.trouble(&why.to_string())).ok()
 }
 
 /// Saves a picture in one of TaDock's own folders.

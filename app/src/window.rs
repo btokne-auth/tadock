@@ -26,7 +26,7 @@ use slint::platform::{Clipboard, Platform, PointerEventButton, WindowAdapter, Wi
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::mem::{size_of, zeroed};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1299,6 +1299,15 @@ pub fn keep_pens() {
 /// What something that was pinned from the shelf is there right now. None if it was taken off.
 pub fn on_shelf(id: i64, what: What, value: &str) -> Option<Shelved> {
     with_notch(|notch| notch.desk.on_shelf(id, what, value))
+}
+
+/// Where a new file goes, and how a pin says that something is there now.
+pub fn folder_for_new() -> PathBuf {
+    with_notch(|notch| Some(notch.desk.folder())).unwrap_or_default()
+}
+
+pub fn saved_where(path: &Path) -> Option<String> {
+    with_notch(|notch| Some(notch.desk.saved_where(path)))
 }
 
 /// A pin is dragged, and the mouse is here now. True if the cat would take it. `back`: it came from the shelf.

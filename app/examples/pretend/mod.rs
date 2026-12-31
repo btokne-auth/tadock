@@ -177,6 +177,9 @@ impl reminders::Computer for Pretend {
     fn draw_picture(&self, number: u32, _file: Option<&Path>, size: (u32, u32)) {
         WANTED.with_borrow_mut(|wanted| wanted.push((number, size)));
     }
+    fn save_picture_in(&self, _from: Option<&Path>, name: &str, folder: &Path) -> Option<PathBuf> {
+        Some(folder.join(format!("{name}.png")))
+    }
     fn save_picture(&self, name: &str, _bytes: &[u8]) -> Option<PathBuf> {
         Some(name.into())
     }

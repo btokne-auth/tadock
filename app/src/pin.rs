@@ -7,7 +7,8 @@
 use crate::book::{Book, Shown, first_width};
 use crate::clipboard::{copy, copy_picture};
 use crate::computer::{
-    Laptop, or_sorry, pictures_folder, read_pixels, read_snap, save_pixels, say_sorry, shot_pixels, wide,
+    Laptop, or_sorry, pictures_folder, read_pixels, read_snap, save_pixels, save_pixels_in, say_sorry,
+    shot_pixels, wide,
 };
 use crate::convert::Why;
 use crate::keyboard::{Keyboard, held};
@@ -19,8 +20,8 @@ use crate::reminders::{Computer as _, Pictures};
 use crate::show::{Answer, Shower};
 use crate::turned::turned;
 use crate::window::{
-    WM_MOUSELEAVE, carried, carry, follow_sharing, keep_pens, last_shot, mouse, newest_view, no_fading,
-    on_shelf, panel, pens, say_when_it_leaves, set_pen,
+    WM_MOUSELEAVE, carried, carry, folder_for_new, follow_sharing, keep_pens, last_shot, mouse, newest_view,
+    no_fading, on_shelf, panel, pens, saved_where, say_when_it_leaves, set_pen,
 };
 use crate::{Cat, Look, PenColours, PinList, PinMode, Pinned, Turned};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -1336,7 +1337,7 @@ impl Pin {
 
     fn show_list(&self) {
         let text = (!self.words.is_empty()).then_some(Act::CopyText);
-        let both = [Some(Act::CopyPicture), text, Some(Act::Remind)].into_iter().flatten();
+        let both = [Some(Act::CopyPicture), text, Some(Act::Save), Some(Act::Remind)].into_iter().flatten();
         let small = self.mode.get() == PinMode::Small;
         let first: Vec<Act> = match small {
             true => [Act::Open].into_iter().chain(both).collect(),
@@ -1360,6 +1361,13 @@ impl Pin {
             Act::CopyText => {
                 if or_sorry(copy(self.pane.hwnd, &self.words)) {
                     self.say("Text copied", false);
+                }
+            }
+            Act::Save => {
+                let name = files::from_text(&self.name()).unwrap_or("Screenshot".into());
+                let path = save_pixels_in(&name, &self.sheet.borrow().looks(), &folder_for_new());
+                if let Some(said) = path.and_then(|path| saved_where(&path)) {
+                    self.say(&said, false);
                 }
             }
             Act::Remind => unsafe {
@@ -1853,6 +1861,7 @@ enum Act {
     Open,
     CopyPicture,
     CopyText,
+    Save,
     Remind,
     Crop,
     Draw,
@@ -1864,10 +1873,11 @@ enum Act {
 }
 
 impl Act {
-    const ALL: [Act; 11] = [
+    const ALL: [Act; 12] = [
         Act::Open,
         Act::CopyPicture,
         Act::CopyText,
+        Act::Save,
         Act::Remind,
         Act::Crop,
         Act::Draw,
@@ -1883,6 +1893,7 @@ impl Act {
             Act::Open => "Open",
             Act::CopyPicture => "Copy picture",
             Act::CopyText => "Copy text",
+            Act::Save => "Save as PNG",
             Act::Remind => "Remind me",
             Act::Crop => "Crop",
             Act::Draw => "Draw",

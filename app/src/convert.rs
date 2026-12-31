@@ -576,7 +576,7 @@ impl Converter {
     }
 
     /// The folder that this file is in, in words.
-    fn place_of(&self, path: &Path) -> String {
+    pub fn place_of(&self, path: &Path) -> String {
         let folder = path.parent().unwrap_or(path);
         let downloads = self.computer.downloads().is_some_and(|downloads| downloads == folder);
         if downloads { "In your Downloads".into() } else { format!("In {}", name(folder)) }

@@ -4,16 +4,22 @@ import { Box, Button, Choices, Drawings, FileName, Finder, Grip, Icon, IconButto
 import { SaveIn } from "saving.slint";
 import { Kept, Saving, Shelf, Shelved, Snippets } from "data.slint";
 
+component Tool inherits IconButton {
+    y: 5px;
+    width: 30px;
+    height: 30px;
+    size: 18px;
+    tint: Look.muted;
+}
+
 component ShelfRow inherits Rectangle {
     in property <Shelved> item;
     property <bool> hot: item.picked && !item.gone;
     property <bool> busy: item.quiet || item.renaming;
     property <length> right: self.width - (item.button == "" ? 4px : 62px); // where the green button starts
     property <bool> pin: item.what == Kept.pin;
-    // Something that isn't there anymore has nothing to remind of. And next to "Copy text" there's no room for it, so
-    // then it's on the screen that Open shows.
-    property <bool> reminds: item.opens && !item.words;
-    property <length> tools-x: right - 32px - (item.pins ? pin-button.width : 0px) - (item.words ? copy-button.width : 0px) - (reminds ? 32px : 0px) - (item.opens ? open.width : 0px) - 32px;
+    // Every row has the same six in the same places. What it can't do is only grey.
+    property <length> tools-x: right - 5 * 30px - open.width;
     callback done(); // the new name was typed
     // Out of the panel, to another app. It doesn't matter which part of the row the mouse holds.
     function pull() { if (!item.gone && !item.renaming) { Shelf.pull(item.id); } }
@@ -74,18 +80,20 @@ component ShelfRow inherits Rectangle {
     }
     // These are always here, so it's known how much room they need.
     property <bool> tools: hot && !busy;
-    IconButton { visible: tools; x: tools-x; y: 4px; width: 32px; height: 32px; icon: Drawings.pen; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.start-rename(item.id); } }
-    pin-button := Small { visible: tools && item.pins; x: tools-x + 32px; text: "Pin"; pulled => { root.pull(); } clicked => { Shelf.pin(item.id); } }
-    copy-button := Small { visible: tools && item.words; x: open.x - self.width; text: "Copy text"; pulled => { root.pull(); } clicked => { Shelf.copy-words(item.id); } }
-    IconButton { visible: tools && reminds; x: open.x - 32px; y: 4px; width: 32px; height: 32px; icon: Drawings.calendar; size: 18px; pulled => { root.pull(); } clicked => { Shelf.remind(item.id); } }
+    Tool { visible: tools; x: tools-x; icon: Drawings.pen; size: 16px; off: !item.opens; pulled => { root.pull(); } clicked => { Shelf.start-rename(item.id); } }
+    Tool { visible: tools; x: tools-x + 30px; icon: Drawings.pin; off: !item.pins; pulled => { root.pull(); } clicked => { Shelf.pin(item.id); } }
+    Tool { visible: tools; x: tools-x + 60px; icon: Drawings.calendar; off: !item.opens; pulled => { root.pull(); } clicked => { Shelf.remind(item.id); } }
+    // The text in it, if it has one. A click on the row copies the file or the picture.
+    Tool { visible: tools; x: tools-x + 90px; icon: Drawings.copy; off: !item.opens; pulled => { root.pull(); } clicked => { if (item.words) { Shelf.copy-words(item.id); } else { Shelf.copy(item.id); } } }
     open := Small {
-        visible: tools && item.opens;
-        x: right - 32px - self.width;
-        text: pin ? "Copy" : "Open";
+        visible: tools;
+        x: right - 30px - self.width;
+        text: "Open";
+        off: !item.opens;
         pulled => { root.pull(); }
-        clicked => { if (pin) { Shelf.copy(item.id); } else { Shelf.open(item.id); } }
+        clicked => { Shelf.open(item.id); }
     }
-    IconButton { visible: tools; x: right - 32px; y: 4px; width: 32px; height: 32px; icon: Drawings.clear; size: 16px; tint: Look.muted; pulled => { root.pull(); } clicked => { Shelf.remove(item.id); } }
+    Tool { visible: tools; x: right - 30px; icon: Drawings.clear; size: 16px; pulled => { root.pull(); } clicked => { Shelf.remove(item.id); } }
     Rectangle { x: parent.width - 62px; y: 5px; width: 58px; height: 30px; border-radius: 8px; background: item.kept ? Look.chip : transparent; }
     if item.button != "": Button {
         x: parent.width - 62px; y: 5px; width: 58px; height: 30px;
@@ -143,6 +151,17 @@ component Copies inherits Rectangle {
     }
 }
 
+// A button with only its drawing.
+component Square inherits Rectangle {
+    in property <string> icon;
+    in property <bool> off;
+    callback clicked <=> button.clicked;
+    width: 36px;
+    border-radius: 10px;
+    background: Look.button;
+    button := IconButton { width: 36px; height: 36px; radius: 10px; icon: root.icon; off: root.off; }
+}
+
 // A snap from the shelf, with the text in it one click away. Or a text: read it, change it, copy it, or keep it as
 // a snippet.
 export component TextScreen inherits Rectangle {
@@ -153,11 +172,11 @@ export component TextScreen inherits Rectangle {
     property <bool> opens: Shelf.text-of != Kept.text && !Shelf.view.open; // only its own app can show it
     // A text without a name of its own doesn't show its first words twice.
     property <length> top: Shelf.text-name == "" ? 0px : 42px;
-    // Where a TXT file of it would go. A real file already is somewhere.
-    property <length> below: of-file || looks ? 0px : 34px;
+    // Where a new file of it would go. A real file already is somewhere.
+    property <length> below: of-file ? 0px : 34px;
     property <length> inside: looks ? Shelf.view.h + 32px : text.full-h;
     // The same for the snap and its text, so what switches between them stays under the mouse.
-    out property <length> full-w: Shelf.view.open ? max(424px, Shelf.view.w + 56px) : 424px;
+    out property <length> full-w: Shelf.view.open ? max(508px, Shelf.view.w + 56px) : 508px;
     out property <length> full-h: 72px + below + top + inside;
     out property <bool> on-text: !looks && text.has-hover;
     // A file is only changed in its own app, so there's nothing to type here.
@@ -202,28 +221,23 @@ export component TextScreen inherits Rectangle {
             text <=> Shelf.text;
         }
     }
-    if looks: HorizontalLayout {
-        x: 12px; y: full-h - 48px; width: parent.width - 24px; height: 36px;
-        spacing: 8px;
+    HorizontalLayout {
+        x: 12px; y: full-h - 48px - below; width: parent.width - 24px; height: 36px;
+        spacing: 7px;
         Button { text: "Back"; pad: 11px; horizontal-stretch: 0; clicked => { Shelf.close-text(); } }
-        Button { text: "Pin"; pad: 13px; horizontal-stretch: 0; clicked => { Shelf.pin-open(); } }
-        if Shelf.sorry == "": Button { text: "Remind me"; pad: 13px; horizontal-stretch: 0; clicked => { Shelf.remind-open(); } }
-        if Shelf.sorry == "": Copies { text: "Copy picture"; copied: Shelf.picture-copied; clicked => { Shelf.copy-picture(); } }
+        Square { icon: Drawings.pin; off: !Shelf.can-pin; clicked => { Shelf.pin-open(); } }
+        Square { icon: Drawings.calendar; clicked => { Shelf.remind-open(); } }
+        if Shelf.sorry == "" && looks: Button { text: "Save as PNG"; pad: 11px; horizontal-stretch: 0; clicked => { Shelf.save-picture(); } }
+        if Shelf.sorry == "" && looks: Copies { text: "Copy picture"; copied: Shelf.picture-copied; clicked => { Shelf.copy-picture(); } }
+        if Shelf.sorry == "" && !looks && !of-file: Button { text: "Save as TXT"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.save-text(); } }
+        if Shelf.sorry == "" && !looks: Button { text: "Add to snippets"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.to-snippets(); } }
+        if Shelf.sorry == "" && !looks: Copies { text: "Copy text"; copied: Shelf.text-copied; off: blank; clicked => { Shelf.copy-text(); } }
         if Shelf.sorry != "": Rectangle {
             horizontal-stretch: 1;
             Text { x: 6px; width: parent.width - 6px; text: Shelf.sorry; color: Look.muted; font-size: 14px; vertical-alignment: center; overflow: elide; }
         }
     }
-    if !looks: HorizontalLayout {
-        x: 12px; y: full-h - 48px - below; width: parent.width - 24px; height: 36px;
-        spacing: 8px;
-        Button { text: "Back"; pad: 11px; horizontal-stretch: 0; clicked => { Shelf.close-text(); } }
-        if !of-file: Button { text: "Save as TXT"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.save-text(); } }
-        Button { text: "Add to snippets"; pad: 11px; off: blank; horizontal-stretch: 0; clicked => { Shelf.to-snippets(); } }
-        if of-file: Button { text: "Remind me"; pad: 11px; horizontal-stretch: 0; clicked => { Shelf.remind-open(); } }
-        Copies { text: "Copy text"; copied: Shelf.text-copied; off: blank; clicked => { Shelf.copy-text(); } }
-    }
-    if !of-file && !looks: SaveIn {
+    if !of-file: SaveIn {
         x: 6px; y: full-h - 42px; width: parent.width - 12px;
         place: Saving.for-text;
         clicked => { Shelf.save-in(); }

@@ -249,7 +249,9 @@ impl Viewer {
                 Picker::get(&ui).set_beside(place == Place::Beside);
                 size
             }
-            Frame::Large | Frame::Shelf => large(picture, room(48.0)),
+            Frame::Large => large(picture, room(48.0)),
+            // Where a new file of it goes has a line of its own there.
+            Frame::Shelf => large(picture, room(48.0 + 34.0)),
             Frame::Card => on_card(picture, ui.get_card_h(), room(52.0)),
             Frame::Banner => on_banner(picture, ui.get_goal_w(), room(48.0)),
         })
@@ -326,6 +328,17 @@ impl Viewer {
         self.ui().invoke_pause_edit();
         self.show(Frame::Large, &source, size, self.view(Frame::Calendar).picture);
         self.fit_banner();
+    }
+
+    /// The picture on the calendar screen. The path is None for the last snap.
+    pub fn picture(&self) -> Option<Option<PathBuf>> {
+        let source = self.source(Frame::Large).filter(|source| self.shows(source))?;
+        Some(source.file().map(PathBuf::from))
+    }
+
+    /// Says something next to the buttons below the large one, for a moment.
+    pub fn tell(&self, what: &str) {
+        self.say(Frame::Large, what.into(), SORRY);
     }
 
     /// Back to the calendar. False if the large picture wasn't there.

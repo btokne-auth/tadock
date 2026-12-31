@@ -129,6 +129,9 @@ pub trait Computer {
     fn draw_picture(&self, number: u32, file: Option<&Path>, size: (u32, u32));
     /// The same for a picture that was dragged from a web page. `name` has its ending, like "cat.jpg".
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf>;
+    /// Makes a file of a picture that TaDock has, in a folder that the user picked. Never on top of another file. None
+    /// for `from` is the last snap. If it doesn't work, the user already knows.
+    fn save_picture_in(&self, from: Option<&Path>, name: &str, folder: &Path) -> Option<PathBuf>;
     /// What is in a text file. If it doesn't work, this says why, for the user.
     fn text_in(&self, path: &Path) -> Result<String, &'static str>;
     /// The user's Downloads. None if there is no such folder.
@@ -377,6 +380,8 @@ pub struct Desk {
     snapped: RefCell<Option<Found>>,
     /// Nobody said yet what to do with that snap. It waits on the line then, however long that takes.
     snap_waits: Cell<bool>,
+    /// It's a file now, so nothing is lost if its card goes.
+    snap_saved: Cell<bool>,
     /// What was typed on the edit screen and not saved, the last one first. They wait on the line, too.
     drafts: RefCell<Vec<Unsaved>>,
     /// "Snooze until" of a reminder that is still due.
@@ -466,6 +471,7 @@ impl Desk {
             undo: RefCell::default(),
             snapped: RefCell::default(),
             snap_waits: Cell::new(false),
+            snap_saved: Cell::new(false),
             drafts: RefCell::default(),
             snoozing: RefCell::default(),
             changed: Cell::new(true),
@@ -542,6 +548,7 @@ impl Desk {
             on_note_typed => |desk| desk.note_typed();
             on_use_time => |desk| desk.use_time();
             on_undo_time => |desk| desk.undo_time();
+            on_save_picture => |desk| desk.save_picture();
             on_use_calendar => |desk| desk.use_calendar();
             on_forget_calendar => |desk| desk.forget_calendar();
         );
@@ -569,6 +576,7 @@ impl Desk {
             on_edit => |desk| desk.edit_snap();
             on_copy => |desk| desk.copy_snap();
             on_keep => |desk| desk.keep_snap();
+            on_save => |desk| desk.save_snap();
             on_remove => |desk| {
                 desk.drop_snap();
                 desk.card_over();
@@ -601,8 +609,12 @@ impl Desk {
                 }
             };
             on_save_text => |desk| {
-                let folder = desk.saving.folder_for_text().unwrap_or_default();
-                if let Some(path) = desk.shelf.save_text(&folder) {
+                if let Some(path) = desk.shelf.save_text(&desk.folder()) {
+                    desk.converter.saved(&path);
+                }
+            };
+            on_save_picture => |desk| {
+                if let Some(path) = desk.shelf.save_picture(&desk.folder()) {
                     desk.converter.saved(&path);
                 }
             };
@@ -2418,9 +2430,9 @@ impl Desk {
         if self.ui().get_mode() == Mode::Due && (self.unseen.replace(away) || away) {
             return;
         }
-        // Copying its text is an answer, too. Without any, it waits on the line.
+        // Copying its text or saving its picture is an answer, too. Without any, it waits on the line.
         let ui = self.ui();
-        if ui.get_mode() == Mode::Snapped && Snap::get(&ui).get_copied() {
+        if ui.get_mode() == Mode::Snapped && (Snap::get(&ui).get_copied() || self.snap_saved.get()) {
             self.drop_snap();
         }
         self.card_over();
@@ -2578,6 +2590,7 @@ impl Desk {
     /// The text in a snap was read. An empty list means there was none.
     pub fn snap(&self, words: &[Vec<Piece>]) {
         *self.snapped.borrow_mut() = Some(find(words, self.computer.now()));
+        self.snap_saved.set(false);
         self.show_snap();
     }
 
@@ -2728,7 +2741,12 @@ impl Desk {
     /// The snap wasn't pinned, because there are as many pins as there can be. It can still be kept, and pinned
     /// later.
     pub fn too_many_pins(&self) {
-        Snap::get(&self.ui()).set_sorry(too_many_pins().into());
+        self.snap_says(&too_many_pins());
+    }
+
+    /// On its card, for a moment.
+    fn snap_says(&self, what: &str) {
+        Snap::get(&self.ui()).set_sorry(what.into());
         let me = self.me.clone();
         self.too_many.start(TimerMode::SingleShot, SORRY, move || {
             if let Some(desk) = me.upgrade() {
@@ -2818,6 +2836,34 @@ impl Desk {
     /// TaDock closes, so there's no card and no Undo.
     pub fn feed_quietly(&self, feed: &Feed) {
         self.shelf.put_pin(feed);
+    }
+
+    /// Where a file goes that has no original next to it.
+    pub fn folder(&self) -> PathBuf {
+        self.saving.folder_for_text().unwrap_or_default()
+    }
+
+    /// "Saved in your Downloads"
+    pub fn saved_where(&self, path: &Path) -> String {
+        format!("Saved {}", self.converter.place_of(path).replacen('I', "i", 1))
+    }
+
+    /// Makes a file of the snap. Its card stays, because it can still become a reminder.
+    fn save_snap(&self) {
+        let name = files::from_text(&Snap::get(&self.ui()).get_name()).unwrap_or("Screenshot".into());
+        if let Some(path) = self.computer.save_picture_in(None, &name, &self.folder()) {
+            self.snap_saved.set(true);
+            self.snap_says(&self.saved_where(&path));
+        }
+    }
+
+    /// The same for the picture of the reminder on the calendar screen.
+    fn save_picture(&self) {
+        let Some(from) = self.viewer.picture() else { return };
+        let name = files::from_text(&Picker::get(&self.ui()).get_name()).unwrap_or("Screenshot".into());
+        if let Some(path) = self.computer.save_picture_in(from.as_deref(), &name, &self.folder()) {
+            self.viewer.tell(&self.saved_where(&path));
+        }
     }
 
     /// Puts the picture on the shelf, together with the text in it.

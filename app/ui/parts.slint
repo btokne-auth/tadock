@@ -37,6 +37,7 @@ export global Drawings {
     out property <string> trash: "M5 7H19M10 7V5H14V7M7 7L8 19H16L17 7M10.5 10.5V15.5M13.5 10.5V15.5";
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> clock: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M12 7.5V12L15 14";
+    out property <string> copy: "M9.7 9H17.8A1.7 1.7 0 0 1 19.5 10.7V18.8A1.7 1.7 0 0 1 17.8 20.5H9.7A1.7 1.7 0 0 1 8 18.8V10.7A1.7 1.7 0 0 1 9.7 9ZM5.6 15.4A1.7 1.7 0 0 1 4.5 13.8V5.7A1.7 1.7 0 0 1 6.2 4H14.3A1.7 1.7 0 0 1 15.9 5.1";
     out property <string> convert: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19";
     out property <string> snippets: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19";
     out property <string> shelf: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20";
@@ -188,6 +189,7 @@ export component IconButton inherits Spot {
 // Plain text that is also a button, for what a row can do.
 export component Small inherits Rectangle {
     in property <string> text;
+    in property <bool> off;
     callback clicked <=> area.clicked;
     callback pulled <=> area.pulled;
     y: 6px;
@@ -195,8 +197,8 @@ export component Small inherits Rectangle {
     width: label.preferred-width + 12px;
     border-radius: 7px;
     background: area.has-hover ? Look.button : transparent;
-    label := Text { x: 6px; text: root.text; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    area := Grip { }
+    label := Text { x: 6px; text: root.text; color: off ? Look.off : Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    area := Grip { enabled: !off; }
 }
 
 // The round box in front of a reminder.

@@ -132,16 +132,18 @@ export component AimCard inherits Rectangle {
 
 // What was found in the box. Nothing is saved until "Remind me".
 export component SnappedCard inherits Rectangle {
-    Title { text: Snap.name; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); }
-    Under { text: Snap.sorry == "" ? Snap.line : Snap.sorry; width: parent.width - 100px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
+    Title { text: Snap.name; width: parent.width - 134px - (Snap.has-time ? 46px : 0px); }
+    Under { text: Snap.sorry == "" ? Snap.line : Snap.sorry; width: parent.width - 134px - (Snap.has-time ? 46px : 0px); color: Look.muted; overflow: elide; }
     if Snap.has-time: Button {
-        x: parent.width - 124px; y: 20px; width: 46px; height: 32px;
+        x: parent.width - 158px; y: 20px; width: 46px; height: 32px;
         radius: 8px;
         pad: 8px;
         link: true;
         text: "Edit";
         clicked => { Snap.edit(); }
     }
+    // Its picture, as a file.
+    IconButton { x: parent.width - 110px; y: 20px; width: 32px; height: 32px; icon: Drawings.down-here; clicked => { Snap.save(); } }
     // Another box instead of this one, or none at all.
     IconButton { x: parent.width - 76px; y: 20px; width: 32px; height: 32px; icon: Drawings.again; clicked => { Snap.again(); } }
     IconButton { x: parent.width - 42px; y: 20px; width: 32px; height: 32px; icon: Drawings.clear; clicked => { Snap.remove(); } }

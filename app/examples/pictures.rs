@@ -686,7 +686,7 @@ fn main() {
     snap("shelf, removed");
     pass(6000);
     point(200.0, row(0.0));
-    click(222.0, row(0.0));
+    click(170.0, row(0.0));
     write("Report for Ana");
     snap("shelf, a new name");
     press(Key::Return.into());
@@ -704,7 +704,7 @@ fn main() {
     point(200.0, row(2.0));
     snap("shelf, dark");
     point(200.0, row(0.0));
-    click(222.0, row(0.0));
+    click(170.0, row(0.0));
     snap("shelf, a new name, dark");
     ui.global::<Look>().set_dark(false);
     ui.invoke_escaped();
@@ -716,7 +716,7 @@ fn main() {
     snap("shelf, a long name");
     point(200.0, row(0.0));
     snap("shelf, mouse on a text file");
-    click(280.0, row(0.0));
+    click(297.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
     snap("a text from the shelf");
     ui.global::<Look>().set_dark(true);
@@ -754,7 +754,7 @@ fn main() {
     tool(4.0);
     point(200.0, row(0.0));
     snap("shelf, mouse on a picture with text");
-    click(280.0, row(0.0));
+    click(297.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
     snap("a snap from the shelf");
     ui.global::<Look>().set_dark(true);
@@ -774,7 +774,7 @@ fn main() {
     ui.global::<Shelf>().invoke_close_text();
     pass(700);
     snap_is(Some(chat(logical(820.0), logical(150.0))));
-    click(280.0, row(0.0));
+    click(297.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
     snap("a wide snap from the shelf");
     ui.global::<Shelf>().invoke_look(false);
@@ -791,7 +791,7 @@ fn main() {
     ui.invoke_open_shelf();
     ui.global::<Shelf>().invoke_begin();
     pass(700);
-    click(280.0, row(0.0));
+    click(297.0, row(0.0));
     snap("a table on the shelf");
     ui.invoke_fold();
     pass(700);

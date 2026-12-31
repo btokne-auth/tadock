@@ -162,6 +162,7 @@ export global Picker {
     callback forget-calendar(); // it isn't in there
     callback look(); // at the large one
     callback leave(); // and back to the calendar
+    callback save-picture(); // that one, as a PNG file
     callback open(); // the file or the link
     callback pin();
 
@@ -276,7 +277,7 @@ export global Snap {
     in property <bool> reading; // the box is done, and Windows is reading what's in it
     in property <string> name;
     in property <string> line; // "Tomorrow, 12:00 PM" or "No time in this one"
-    in property <string> sorry; // why it wasn't pinned, for a moment, in the place of that line
+    in property <string> sorry; // why it wasn't pinned, or where it was saved, for a moment, in the place of that line
     in property <bool> has-time;
     in property <bool> has-text;
     in property <bool> copied;
@@ -286,6 +287,7 @@ export global Snap {
     callback cancel();
     callback pin(); // the picture stays on the screen
     callback keep(); // it goes on the shelf
+    callback save(); // as a PNG file
     callback remind();
     callback edit();
     callback copy();
@@ -404,6 +406,8 @@ export global Shelf {
     in property <bool> text-copied;
     callback copy-text();
     callback save-text(); // as a TXT file
+    callback save-picture(); // as a PNG file
+    in property <bool> can-pin;
     callback save-in(); // pick the folder for it first
     callback to-snippets();
     callback open-file(); // the file or the picture, in its own app

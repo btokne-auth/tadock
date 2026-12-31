@@ -725,6 +725,7 @@ impl Shelf {
         screen.set_looks(looks);
         screen.set_both(on.what == What::Picture && !text.is_empty());
         screen.set_picture_copied(false);
+        screen.set_can_pin(self.can_pin(&on));
         screen.set_sorry("".into());
         screen.set_text_of(match on.what {
             What::File => Kept::File,
@@ -808,6 +809,14 @@ impl Shelf {
         let name = files::from_text(&name).or_else(|| files::from_text(&in_short(&text)));
         let name = name.unwrap_or("Text".into());
         self.computer.save_text(&name, "txt", &text, folder)
+    }
+
+    /// Makes a PNG file of the snap that is open, and says where that is.
+    pub fn save_picture(&self, folder: &Path) -> Option<PathBuf> {
+        self.save_change();
+        let on = self.open.borrow().clone()?;
+        let name = files::from_text(&on.name).unwrap_or("Screenshot".into());
+        self.computer.save_picture_in(Some(Path::new(&on.value)), &name, folder)
     }
 
     fn copy_text(&self) {

@@ -260,6 +260,11 @@ impl reminders::Computer for Pretend {
         self.pictures.borrow_mut().push(path.clone());
         Some(path)
     }
+    fn save_picture_in(&self, from: Option<&Path>, name: &str, folder: &Path) -> Option<PathBuf> {
+        let from = from.map_or("the snap".into(), |from| from.display().to_string());
+        self.asked.borrow_mut().push(format!("save {from}"));
+        self.refuses.get().is_none().then(|| folder.join(format!("{name}.png")))
+    }
     fn text_in(&self, path: &Path) -> Result<String, &'static str> {
         match path.file_stem().unwrap().to_str().unwrap() {
             "huge" => Err("Too much text"),
@@ -1060,17 +1065,17 @@ fn the_shelf() {
     assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
 
     // Open, and Remove with Undo.
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     assert_eq!(
         (asked(&l).as_str(), l.shelf()[0].as_str()),
         ("open /home/ana/Report.pdf", "Report.pdf | Opening | Keep")
     );
-    l.click_row(1, 325.0);
+    l.click_row(1, REMOVE);
     assert_eq!(l.shelf()[1], "Budget.xlsx | Removed | Undo");
     assert_eq!(s.get_hint(), "Find in 1 item");
     l.click_row(1, 385.0);
     assert_eq!(l.shelf()[1], "Budget.xlsx | 7 days left | Keep");
-    l.click_row(1, 325.0);
+    l.click_row(1, REMOVE);
     l.wait(5100);
     assert_eq!(l.shelf().len(), 1);
     // The same file again is there only once.
@@ -1108,7 +1113,7 @@ fn the_shelf() {
     l.tool(4);
     l.tool(4);
     assert_eq!(l.shelf(), ["Report.pdf |  | "]);
-    l.click_row(0, 325.0 + 58.0);
+    l.click_row(0, REMOVE + 58.0);
     assert_eq!(l.shelf(), ["Report.pdf | Removed | Undo"]);
     l.click_row(0, 385.0);
     l.ui.global::<Settings>().invoke_set_shelf(0);
@@ -1123,7 +1128,7 @@ fn renaming_on_the_shelf() {
     let s = l.ui.global::<Shelf>();
     l.desk.chosen(Wish::Shelf, &home(&["Report.pdf", "lost.docx"]));
     l.wait(400);
-    l.click_row(0, 195.0); // the pencil
+    l.click_row(0, PENCIL);
     assert!(s.get_rows().row_data(0).unwrap().renaming);
     assert_eq!((s.get_new_name().as_str(), s.get_new_ending().as_str()), ("Report", ".pdf"));
     l.write("Report for Ana?");
@@ -1142,7 +1147,7 @@ fn renaming_on_the_shelf() {
     assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
 
     // Windows doesn't want it: nothing changes, and the row says why.
-    l.click_row(0, 195.0);
+    l.click_row(0, PENCIL);
     l.write("taken");
     l.press(Key::Return.into());
     assert_eq!(l.shelf()[0], "Report.pdf | There’s already a file with that name. | Keep");
@@ -1151,13 +1156,13 @@ fn renaming_on_the_shelf() {
 
     // Escape changes nothing. A click somewhere else saves it.
     let count = l.asked.borrow().len();
-    l.click_row(0, 195.0);
+    l.click_row(0, PENCIL);
     l.write("never mind");
     l.ui.invoke_escaped();
     l.wait(100);
     assert_eq!((l.ui.get_mode(), l.shelf()[0].as_str()), (Mode::Shelf, "Report.pdf | 7 days left | Keep"));
     assert_eq!(l.asked.borrow().len(), count);
-    l.click_row(0, 195.0);
+    l.click_row(0, PENCIL);
     l.write("Final");
     l.click(100.0, 32.0);
     assert_eq!(asked(&l), "/home/ana/Report.pdf is now /home/ana/Final.pdf");
@@ -1171,7 +1176,7 @@ fn renaming_on_the_shelf() {
     l.click_row(1, 100.0);
     assert_eq!((l.asked.borrow().len(), l.ui.get_mode()), (count, Mode::Shelf));
     l.wait(4100);
-    l.click_row(1, 325.0);
+    l.click_row(1, REMOVE);
     assert_eq!(l.shelf()[1], "lost.docx | Removed | Undo");
 }
 
@@ -1184,7 +1189,7 @@ fn text_on_the_shelf() {
     let words: Vec<bool> = s.get_rows().iter().map(|row| row.words).collect();
     assert_eq!(words, [true, true, true, false]);
     // Its text, and not the file.
-    l.click_row(0, 233.0);
+    l.click_row(0, COPY_TEXT);
     assert_eq!(*l.copied.borrow(), "What is in Notes\nand its second line\n");
     assert_eq!(l.shelf()[0], "Notes.txt | Text copied | Keep");
     assert!(!l.ui.get_takes_keys());
@@ -1193,14 +1198,14 @@ fn text_on_the_shelf() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(1, 233.0);
+    l.click_row(1, COPY_TEXT);
     assert_eq!(l.shelf()[1], "huge.log | Too much text | Keep");
-    l.click_row(2, 233.0);
+    l.click_row(2, COPY_TEXT);
     assert_eq!(l.shelf()[2], "empty.md | No text in it | Keep");
     l.wait(4100);
 
     // It opens right here.
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "Notes.txt"));
     assert_eq!(s.get_text(), "What is in Notes\nand its second line\n");
     l.write("x"); // reading only
@@ -1208,14 +1213,14 @@ fn text_on_the_shelf() {
     l.ui.invoke_escaped();
     l.wait(400);
     assert_eq!(l.ui.get_mode(), Mode::Shelf);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     s.invoke_open_file();
     assert_eq!((asked(&l).as_str(), l.ui.get_small()), ("open /home/ana/Notes.txt", true));
     l.wait(1000);
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.copied.replace(String::new());
     s.invoke_copy_text();
     assert!(s.get_text_copied() && *l.copied.borrow() == "What is in Notes\nand its second line\n");
@@ -1226,7 +1231,7 @@ fn text_on_the_shelf() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     s.invoke_to_snippets();
     l.wait(400);
     let n = l.ui.global::<Snippets>();
@@ -1324,7 +1329,7 @@ fn keeping_a_snap() {
     l.click_row(1, 385.0);
     assert_eq!(l.ui.global::<Shelf>().get_hint(), "Kept screenshots take 600 MB");
     // Removed for good: the picture goes to the Recycle Bin.
-    l.click_row(1, 325.0);
+    l.click_row(1, REMOVE);
     assert_eq!(l.pictures.borrow().len(), 2);
     l.ui.invoke_fold();
     assert_eq!(*l.pictures.borrow(), [Path::new("/tadock/shelf/Screenshot.png")]);
@@ -1350,13 +1355,13 @@ fn a_snap_keeps_its_text() {
     assert_eq!((s.get_found(), l.shelf().len()), (1, 1));
     l.press(Key::Escape.into());
     // A click copies the picture. "Copy text" copies the text in it.
-    l.click_row(0, 215.0);
+    l.click_row(0, COPY_TEXT);
     assert_eq!((l.copied.borrow().as_str(), l.shelf()[0].contains("Text copied")), (text.as_str(), true));
     l.wait(900);
     assert!(l.ui.get_small());
     // Open shows the picture, and next to its name is its text. A mistake of the reader can be corrected.
     open();
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert_eq!((l.ui.get_mode(), s.get_text_of(), s.get_looks()), (Mode::Text, Kept::Picture, true));
     l.write("nobody types into a picture");
     l.click(TEXT.0, TEXT.1);
@@ -1371,11 +1376,11 @@ fn a_snap_keeps_its_text() {
     open();
     assert!(l.shelf()[0].ends_with("Text changed | Undo"), "{:?}", l.shelf());
     l.click_row(0, 385.0);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.click(TEXT.0, TEXT.1);
     assert_eq!(s.get_text(), text);
     // A file of its own, in Downloads.
-    l.click(130.0, s_bottom(&l));
+    l.click(210.0, s_bottom(&l));
     assert_eq!(asked(&l), format!("save Team lunch sa Ayala, 2nd floor.txt: {text}"));
     let made = l.ui.global::<Convert>();
     assert_eq!((l.ui.get_mode(), made.get_where().as_str()), (Mode::Made, "In your Downloads"));
@@ -1383,8 +1388,8 @@ fn a_snap_keeps_its_text() {
 }
 
 /// What switches between a snap from the shelf and its text, if it isn't a wide one.
-const PICTURE: (f32, f32) = (310.0, 33.0);
-const TEXT: (f32, f32) = (372.0, 33.0);
+const PICTURE: (f32, f32) = (394.0, 33.0);
+const TEXT: (f32, f32) = (456.0, 33.0);
 
 /// The middle of the buttons below a text from the shelf. "Save in" is under them, but not for a real file.
 fn s_bottom(l: &Laptop) -> f32 {
@@ -1422,7 +1427,7 @@ fn keeping_the_text_in_case() {
     shelf();
     assert_eq!(l.shelf(), [format!("{kept} | 7 days left | Keep")]);
     // It opens, ready to type. The change is saved on the way back, and its name goes with it.
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert_eq!((l.ui.get_mode(), s.get_text_of(), s.get_text_name().as_str()), (Mode::Text, Kept::Text, ""));
     l.write("!");
     l.press(Key::Escape.into());
@@ -1431,17 +1436,17 @@ fn keeping_the_text_in_case() {
     l.click_row(0, 385.0);
     assert_eq!(l.shelf(), [format!("{kept} | 7 days left | Keep")]);
     // Closed in the middle of typing: that's saved too.
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.write(" 3pm");
     l.ui.invoke_fold();
     l.wait(400);
     shelf();
     assert!(l.shelf()[0].starts_with(&format!("{kept} 3pm | Text changed")));
     // With nothing in it, the old text stays, and there's nothing to copy.
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     s.set_text("  \n".into());
     l.wait(32);
-    l.click(370.0, s_bottom(&l));
+    l.click(460.0, s_bottom(&l));
     assert!(!s.get_text_copied() && l.ui.get_mode() == Mode::Text);
     l.click(40.0, s_bottom(&l));
     assert!(l.shelf()[0].starts_with(&format!("{kept} 3pm | ")));
@@ -1452,10 +1457,10 @@ fn keeping_the_text_in_case() {
     l.wait(32);
     s.set_new_name("Greeting".into());
     s.invoke_rename(s.get_rows().row_data(0).unwrap().id);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert_eq!(s.get_text_name(), "Greeting");
     l.write("!!");
-    l.click(230.0, s_bottom(&l));
+    l.click(330.0, s_bottom(&l));
     let snippets = l.ui.global::<Snippets>();
     assert_eq!((l.ui.get_mode(), snippets.get_name().as_str()), (Mode::Snippet, "Greeting"));
     assert_eq!(snippets.get_text(), format!("{kept} 3pm!!"));
@@ -1991,16 +1996,16 @@ fn dropping_links_and_text() {
     // A text opens right here, and there's no file for it. A link opens in the browser, and its name is
     // only a label.
     let s = l.ui.global::<Shelf>();
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     assert_eq!((l.ui.get_mode(), s.get_text_of()), (Mode::Text, Kept::Text));
     assert_eq!(s.get_text(), "Good day!\n\nHere are the notes\nfrom the meeting.");
     assert_eq!(s.get_text_name(), "", "or its first words would show twice");
     s.invoke_close_text();
     l.wait(400);
-    l.click_row(1, 295.0);
+    l.click_row(1, OPEN);
     assert_eq!(asked(&l), "open https://www.example.com/team/call/");
     l.wait(1700);
-    l.click_row(1, 225.0); // there's nothing to pin, so the pencil is closer
+    l.click_row(1, PENCIL); // on every row in the same place
     l.write("Team call");
     l.press(Key::Return.into());
     assert_eq!(l.shelf()[1], "Team call | Renamed | Undo");
@@ -2011,10 +2016,10 @@ fn dropping_links_and_text() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 195.0);
+    l.click_row(0, PENCIL);
     l.write("For the team");
     l.press(Key::Return.into());
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "For the team"));
     s.invoke_to_snippets();
     l.wait(400);
@@ -2900,7 +2905,7 @@ fn a_snap_becomes_a_reminder() {
     l.click(350.0, 22.0);
     assert_eq!((l.ui.get_mode(), l.names().len(), snap.get_copied()), (Mode::Snapped, 0, false));
     // Edit first, then save.
-    l.click(290.0, 36.0);
+    l.click(256.0, 36.0);
     assert_eq!((l.ui.get_mode(), picker.get_when().as_str()), (Mode::Edit, "Tomorrow, 12:00 PM"));
     assert_eq!(picker.get_note(), "Team lunch bukas 12nn sa Ayala ha");
     l.write("fri 11:30am");
@@ -3281,7 +3286,7 @@ fn feeding_a_pin_to_the_cat() {
     // The buttons: Pin, and Copy for the picture as it looks.
     open();
     l.asked.borrow_mut().clear();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!((asked(&l), l.ui.get_small()), (pinned, true));
     // Too many pins: the row says so for a moment, and the shelf stays open.
     open();
@@ -3293,7 +3298,7 @@ fn feeding_a_pin_to_the_cat() {
     l.wait(4000);
     assert_eq!(l.shelf(), ["Lunch place | 7 days left | Keep"]);
     l.full.set(false);
-    l.click_row(0, 295.0);
+    l.click_row(0, COPY_TEXT);
     assert_eq!(asked(&l), "copy /tadock/shelf/Lunch place.png");
     l.wait(1000);
 
@@ -3369,7 +3374,7 @@ fn pinning_something_from_the_shelf() {
     s.set_find("Report.pdf".into());
     s.invoke_search();
     let id = i64::from(s.get_rows().row_data(0).unwrap().id);
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("open {id}: Report, /home/ana/Report.pdf, 0"));
     assert_eq!((l.shelf()[0].as_str(), l.ui.get_small()), ("Report.pdf | Opening | Keep", false));
     l.wait(9000);
@@ -3389,7 +3394,7 @@ fn pinning_something_from_the_shelf() {
         (Why::NoPicture, "Can’t open it"),
         (Why::NoPages, "This Windows has no PDF tools"),
     ] {
-        l.click_row(0, 224.0);
+        l.click_row(0, PIN_ROW);
         l.desk.pinned(id, Some(why));
         assert_eq!(
             (l.shelf()[0].as_str(), l.ui.get_small()),
@@ -3399,7 +3404,7 @@ fn pinning_something_from_the_shelf() {
         assert_eq!(l.shelf()[0], "Report.pdf | 7 days left | Keep");
     }
     // Someone went on with something else meanwhile. That stays open.
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     l.tool(2);
     l.desk.pinned(id, None);
     l.wait(400);
@@ -3410,7 +3415,7 @@ fn pinning_something_from_the_shelf() {
     l.full.set(true);
     s.set_find("Report.pdf".into());
     s.invoke_search();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(l.shelf()[0], "Report.pdf | 10 pins already. Unpin one first. | Keep");
     l.full.set(false);
     l.wait(4100);
@@ -3419,13 +3424,13 @@ fn pinning_something_from_the_shelf() {
     s.set_find("Notes.txt".into());
     s.invoke_search();
     let id = s.get_rows().row_data(0).unwrap().id;
-    l.click_row(0, 187.0);
+    l.click_row(0, PIN_ROW);
     let text = "What is in Notes\nand its second line\n";
     assert_eq!((asked(&l), l.ui.get_small()), (format!("note {id}: Notes, {text}"), true));
     open();
     s.set_find("empty.md".into());
     s.invoke_search();
-    l.click_row(0, 187.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!((l.asked.borrow().len(), l.shelf()[0].as_str()), (0, "empty.md | No text in it | Keep"));
     l.ui.invoke_fold();
     l.away();
@@ -3438,7 +3443,7 @@ fn pinning_something_from_the_shelf() {
     open();
     let row = s.get_rows().row_data(0).unwrap();
     assert!(row.pins && row.what == Kept::Text);
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("note {}: Good day! The notes, Good day!\n\nThe notes", row.id));
     l.away();
     l.wait(1000);
@@ -3449,7 +3454,7 @@ fn pinning_something_from_the_shelf() {
     open();
     let row = s.get_rows().row_data(0).unwrap();
     assert!(row.pins && row.words && row.what == Kept::Picture);
-    l.click_row(0, 187.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("open {}: Team lunch, /tadock/shelf/Team lunch.png, 21", row.id));
 }
 
@@ -3495,7 +3500,7 @@ fn a_file_stays_a_file() {
 
     // A PDF on the screen. It was drawn on, and then it's dragged onto the cat.
     let old = s.get_rows().row_data(1).unwrap();
-    l.click_row(1, 224.0);
+    l.click_row(1, PIN_ROW);
     l.desk.pinned(old.id.into(), None);
     l.wait(400);
     let on_cat = || (l.ui.get_goal_w() / 2.0, 20.0 - l.ui.get_goal_top());
@@ -3517,7 +3522,7 @@ fn a_file_stays_a_file() {
     l.wait(1000);
     // On the screen again, with all of its pages: the one that was open, and the line on the other one.
     open();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("open {}: Report, /home/ana/Report.pdf, 0", row.id));
     let mark = |l: &Laptop| match l.to_pin.borrow().as_ref() {
         Some(ToPin::File { on, .. } | ToPin::Text { on, .. }) => on.pin.parse::<Bookmark>().unwrap(),
@@ -3546,7 +3551,7 @@ fn a_file_stays_a_file() {
     assert_eq!(s.get_rows().row_data(1).unwrap().id, row.id);
 
     // The x on a pin while the shelf is open: there's no card, but the list is right.
-    l.click_row(1, 224.0);
+    l.click_row(1, PIN_ROW);
     l.desk.pinned(row.id.into(), Some(Why::Other));
     let back = goes_back(&l, None);
     assert_eq!((l.desk.feed(Some(&back)), l.ui.get_mode()), (Some(false), Mode::Shelf));
@@ -3554,7 +3559,7 @@ fn a_file_stays_a_file() {
 
     // It gets another name on the shelf, or is put there again, while it's on the screen. It's still the same one.
     let row = s.get_rows().row_data(0).unwrap();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, None);
     s.invoke_start_rename(row.id);
     s.set_new_name("Final".into());
@@ -3564,7 +3569,7 @@ fn a_file_stays_a_file() {
     l.desk.feed(Some(&back));
     assert_eq!(names(), ["Final.pdf", "Plans", "Photo 1.JPG", "Notes.txt"]);
     let row = s.get_rows().row_data(0).unwrap();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, None);
     add(&["Final.pdf"]);
     let now = l.desk.on_shelf(row.id.into(), What::File, "/home/ana/Final.pdf").unwrap();
@@ -3574,7 +3579,7 @@ fn a_file_stays_a_file() {
 
     // It was taken off the shelf. Now it's put there again, and it's still a file.
     let row = s.get_rows().row_data(0).unwrap();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, None);
     s.invoke_remove(row.id);
     assert!(l.desk.on_shelf(row.id.into(), What::File, "/home/ana/Final.pdf").is_none());
@@ -3590,7 +3595,7 @@ fn a_file_stays_a_file() {
     assert!(s.get_rows().row_data(0).unwrap().what == Kept::File);
 
     // A photo and a text file are the same.
-    for (name, at) in [("Photo 1.JPG", 224.0), ("Notes.txt", 187.0)] {
+    for (name, at) in [("Photo 1.JPG", PIN_ROW), ("Notes.txt", PIN_ROW)] {
         s.set_find(name.into());
         s.invoke_search();
         let row = s.get_rows().row_data(0).unwrap();
@@ -3616,18 +3621,18 @@ fn a_file_stays_a_file() {
     l.away();
     l.wait(6000);
     open();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, None);
     l.desk.feed_quietly(&back);
     open();
     assert_eq!(names()[0], "Good day! The notes");
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, Some("For Leo"));
     l.desk.feed_quietly(&back);
     open();
     assert_eq!((names().len(), names()[0].as_str()), (5, "For Leo"));
     let row = s.get_rows().row_data(0).unwrap();
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("note {}: For Leo, Good day!\n\nThe notes", row.id));
     assert!(row.what == Kept::Text && mark(&l).page == 2);
 
@@ -3651,7 +3656,7 @@ fn a_file_stays_a_file() {
     s.set_new_name("For Ana".into());
     s.invoke_rename(now.id as i32);
     assert_eq!(l.shelf()[0], "For Ana | Renamed | Undo");
-    l.click_row(0, 224.0);
+    l.click_row(0, PIN_ROW);
     let back = goes_back(&l, None);
     open();
     l.desk.feed(Some(&back));
@@ -3677,7 +3682,7 @@ fn a_kept_snap_stays_a_snap() {
     open();
     let row = s.get_rows().row_data(0).unwrap();
     assert!(row.what == Kept::Picture && row.words && row.pins);
-    l.click_row(0, 187.0);
+    l.click_row(0, PIN_ROW);
     let Some(ToPin::File { on, .. }) = l.to_pin.take() else { panic!("it was never on the screen") };
     l.desk.pinned(on.id, None);
     l.wait(400);
@@ -3705,7 +3710,7 @@ fn a_kept_snap_stays_a_snap() {
     l.wait(1000);
     // And this time everything that is needed to pin it is there already.
     open();
-    l.click_row(0, 187.0);
+    l.click_row(0, PIN_ROW);
     assert_eq!(asked(&l), format!("pin {}: Team lunch, /tadock/shelf/Team lunch (2).png, 21", row.id));
 }
 
@@ -4620,7 +4625,7 @@ fn where_new_files_go() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     assert_eq!(l.ui.get_mode(), Mode::Text);
     shelf.invoke_save_text();
     l.wait(400);
@@ -4634,7 +4639,7 @@ fn where_new_files_go() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     shelf.invoke_save_text();
     l.wait(400);
     assert_eq!((s.get_picked().as_str(), c.get_where().as_str()), ("Same folder", "In your Downloads"));
@@ -4656,7 +4661,7 @@ fn a_folder_for_a_text() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     // Without a folder of the user's own, a text goes to Downloads. "Same folder" makes no sense for it.
     assert_eq!((s.get_picked().as_str(), s.get_for_text().as_str()), ("Same folder", "Downloads"));
     l.write(" See you");
@@ -4679,7 +4684,7 @@ fn a_folder_for_a_text() {
     assert_eq!((l.ui.get_mode(), shelf.get_text().as_str()), (Mode::Text, "Good day! See you at 3"));
     assert_eq!(s.get_for_text(), "Letters");
     l.write("pm");
-    l.click(130.0, s_bottom(&l));
+    l.click(210.0, s_bottom(&l));
     assert!(asked(&l).ends_with("Good day! See you at 3pm"), "{}", asked(&l));
     let made = l.ui.global::<Convert>();
     assert_eq!((l.ui.get_mode(), made.get_where().as_str()), (Mode::Made, "In Letters"));
@@ -4688,7 +4693,7 @@ fn a_folder_for_a_text() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 295.0);
+    l.click_row(0, OPEN);
     save_in();
     assert_eq!(folders(), ["Downloads", "* Letters"]);
     row(0);
@@ -4990,7 +4995,7 @@ fn a_reminder_keeps_the_picture_of_its_snap() {
     l.ui.invoke_open();
     l.wait(400);
     l.tool(4);
-    l.click_row(0, 327.0); // off the shelf
+    l.click_row(0, REMOVE); // off the shelf
     assert_eq!(l.shelf(), ["Your interview is in Room 204 | Removed | Undo"]);
     l.close();
     assert_eq!(l.pictures.borrow().len(), 1);
@@ -5816,7 +5821,8 @@ impl Laptop {
 
     /// The buttons below what is open.
     fn below(&self, x: f32) {
-        self.click(x, self.size().1 - 30.0);
+        let save_in = if self.ui.global::<Shelf>().get_text_of() == Kept::File { 0.0 } else { 34.0 };
+        self.click(x, self.size().1 - 30.0 - save_in);
     }
 
     fn picked(&self) -> String {
@@ -5826,11 +5832,16 @@ impl Laptop {
 }
 
 /// Pin, Remind me and Copy picture.
-const PIN: f32 = 99.0;
-const REMIND: f32 = 168.0;
-const COPY: f32 = 330.0;
-/// The calendar on a row, if there is no "Copy text" on it.
-const CALENDAR: f32 = 259.0;
+const PIN: f32 = 93.0;
+const REMIND: f32 = 136.0;
+const COPY: f32 = 420.0;
+/// What a row can do. Every row has all of them, in the same places.
+const PENCIL: f32 = 170.0;
+const PIN_ROW: f32 = 200.0;
+const CALENDAR: f32 = 230.0;
+const COPY_TEXT: f32 = 260.0;
+const OPEN: f32 = 297.0;
+const REMOVE: f32 = 335.0;
 
 #[test]
 fn a_snap_opens_as_a_picture() {
@@ -5841,12 +5852,12 @@ fn a_snap_opens_as_a_picture() {
     let open = || {
         l.open_shelf();
         l.wanted.take();
-        l.click_row(0, 280.0);
+        l.click_row(0, OPEN);
         assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "Team lunch"));
     };
     open();
     // The panel has the right size right away, and the picture comes a moment later, in its own pixels.
-    assert_eq!(l.size(), (424.0, 292.0 + 146.0));
+    assert_eq!(l.size(), (508.0, 292.0 + 180.0));
     assert!(s.get_looks() && s.get_both() && s.get_view().picture.size().width == 0);
     assert_eq!(l.wanted.borrow()[0].1.as_ref(), Some(&file));
     assert_eq!(l.pictures_come(), [(340, 292)]);
@@ -5890,11 +5901,11 @@ fn a_snap_opens_as_a_picture() {
     // Escape and Back go to the list.
     l.desk_escape();
     assert_eq!(l.ui.get_mode(), Mode::Shelf);
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.below(40.0);
     assert_eq!(l.ui.get_mode(), Mode::Shelf);
     // Nobody looks at it anymore, so its picture takes no memory.
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.pictures_come();
     assert_eq!(s.get_view().picture.size().width, 340);
     l.ui.invoke_fold();
@@ -5919,7 +5930,7 @@ fn a_snap_of_any_size_on_the_shelf() {
         let zoom = (view.w / own.0, view.h / own.1);
         assert!(((zoom.0 - zoom.1) * own.0.min(own.1)).abs() <= 1.0, "{shot:?}: {zoom:?}");
         assert!(size.0 <= w - 16.0 && size.1 <= h - 48.0 - 12.0, "{shot:?}: {size:?}");
-        assert!(size.0 >= 424.0 && size.1 == view.h + 146.0, "{shot:?}: {size:?}");
+        assert!(size.0 >= 508.0 && size.1 == view.h + 180.0, "{shot:?}: {size:?}");
         // Its text has the same width, so the button that switches stays under the mouse.
         s.invoke_look(false);
         l.wait(400);
@@ -5981,7 +5992,7 @@ fn a_picture_that_tadock_cannot_show() {
     damaged();
     assert_eq!((l.ui.get_mode(), s.get_looks(), s.get_view().open), (Mode::Text, false, false));
     assert_eq!((s.get_text().as_str(), l.asked.borrow().len()), ("Team lunch bukas 12nn", 0));
-    l.click(370.0, 24.0);
+    l.click(450.0, 24.0);
     assert_eq!(asked(&l), "open /tadock/shelf/Team lunch.png");
     // It was closed before that was known, so nothing happens.
     l.open_shelf();
@@ -6002,7 +6013,7 @@ fn back_from_save_in_to_the_text_of_a_snap() {
     let s = l.ui.global::<Shelf>();
     l.keep("Team lunch bukas 12nn");
     l.open_shelf();
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.click(TEXT.0, TEXT.1);
     l.write(" sa Ayala");
     s.invoke_save_in();
@@ -6013,12 +6024,12 @@ fn back_from_save_in_to_the_text_of_a_snap() {
     assert_eq!(s.get_text(), "Team lunch bukas 12nn sa Ayala");
     // The next time it's a picture first again, also if TaDock was closed on the other page.
     l.desk_escape();
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert!(s.get_looks());
     l.click(TEXT.0, TEXT.1);
     s.invoke_save_in();
     l.open_shelf();
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     assert!(s.get_looks());
 }
 
@@ -6028,7 +6039,7 @@ fn remind_me_on_the_shelf() {
     let (s, p, card) = (l.ui.global::<Shelf>(), l.ui.global::<Picker>(), l.ui.global::<Card>());
     l.desk.chosen(Wish::Shelf, &home(&["Report.pdf", "Plans", "Notes.txt", "lost.pdf"]));
     l.wait(400);
-    // Every row has it, except next to Copy text, where there's no room, and for what is gone.
+    // Every row has it, except for what is gone.
     l.click_row(0, CALENDAR);
     assert_eq!((l.ui.get_mode(), l.picked().as_str()), (Mode::Edit, "Report.pdf | Tomorrow, 9:00 AM | "));
     let thing = p.get_thing();
@@ -6052,12 +6063,12 @@ fn remind_me_on_the_shelf() {
     assert!(l.names().is_empty());
     l.open_shelf();
     assert_eq!(l.shelf().len(), 4);
-    l.click_row(1, CALENDAR - 0.0);
+    l.click_row(1, CALENDAR);
     assert_eq!((l.picked().as_str(), p.get_thing().sign), ("Plans | Tomorrow, 9:00 AM | ", Sign::Folder));
     l.desk_escape();
     // A text file has it on its own screen. Back goes there again.
-    l.click_row(2, 280.0);
-    l.below(250.0);
+    l.click_row(2, OPEN);
+    l.below(REMIND);
     assert_eq!((l.ui.get_mode(), l.picked().as_str()), (Mode::Edit, "Notes.txt | Tomorrow, 9:00 AM | "));
     l.desk_escape();
     assert_eq!((l.ui.get_mode(), s.get_text_name().as_str()), (Mode::Text, "Notes.txt"));
@@ -6133,7 +6144,7 @@ fn a_snap_on_the_shelf_becomes_a_reminder() {
     l.keep("Team lunch bukas 12nn\nsa Ayala");
     let open = || {
         l.open_shelf();
-        l.click_row(0, 280.0);
+        l.click_row(0, OPEN);
         l.wanted.take();
         l.below(REMIND);
     };
@@ -6214,7 +6225,7 @@ fn a_snap_from_the_shelf_that_cannot_be_copied() {
     l.age.set(None);
     // A text that was changed goes along the way it is now.
     l.open_shelf();
-    l.click_row(0, 280.0);
+    l.click_row(0, OPEN);
     l.click(TEXT.0, TEXT.1);
     l.write(" or 6pm");
     l.click(PICTURE.0, PICTURE.1);
@@ -7881,4 +7892,87 @@ fn what_is_due_comes_back_after_a_panel() {
     elsewhere(&l);
     l.wait(500);
     assert_eq!(l.ui.get_mode(), Mode::Nap);
+}
+
+#[test]
+fn saving_a_picture_anywhere() {
+    let l = Laptop::new();
+    let (s, p, snap) = (l.ui.global::<Shelf>(), l.ui.global::<Picker>(), l.ui.global::<Snap>());
+    let made = l.ui.global::<Convert>();
+    // From the card of a snap. It stays, because the snap can still become a reminder.
+    l.snap("Team lunch bukas 12nn");
+    l.click(392.0 - 94.0, 36.0);
+    assert_eq!(asked(&l), "save the snap");
+    assert_eq!((l.ui.get_mode(), snap.get_sorry().as_str()), (Mode::Snapped, "Saved in your Downloads"));
+    l.wait(5000);
+    assert_eq!(l.found(), "Team lunch | Tomorrow, 12:00 PM");
+    // It's a file now, so it doesn't wait on the line.
+    l.away();
+    l.wait(62_000);
+    assert_eq!((l.ui.get_mode(), l.desk.snap_waits()), (Mode::Nap, false));
+
+    // From the shelf, in the folder that is picked there.
+    l.keep("Team lunch bukas 12nn");
+    l.open_shelf();
+    l.click_row(0, OPEN);
+    l.asked.take();
+    s.invoke_save_in();
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Saving);
+    l.ui.global::<Saving>().invoke_choose();
+    l.wait(400);
+    l.desk.chosen(Wish::Folder, &["/work/Snaps".into()]);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), s.get_looks()), (Mode::Text, true));
+    l.asked.take();
+    l.below(210.0);
+    assert_eq!(asked(&l), "save /tadock/shelf/Team lunch.png");
+    assert_eq!((l.ui.get_mode(), made.get_where().as_str()), (Mode::Made, "In Snaps"));
+    assert_eq!((made.get_made().as_str(), made.get_made_ending().as_str()), ("Team lunch", ".png"));
+    // It didn't work, for example because the disk is full. The screen stays.
+    l.ui.invoke_card_over();
+    l.open_shelf();
+    l.click_row(0, OPEN);
+    l.refuses.set(Some("The disk is full."));
+    l.below(210.0);
+    assert_eq!(l.ui.get_mode(), Mode::Text);
+    l.refuses.set(None);
+
+    // From the large picture of a reminder.
+    s.invoke_remind_open();
+    l.wait(400);
+    p.invoke_look();
+    l.wait(400);
+    l.asked.take();
+    p.invoke_save_picture();
+    l.wait(100);
+    assert_eq!(
+        (asked(&l).as_str(), p.get_sorry().as_str()),
+        ("save /tadock/shelf/Team lunch.png", "Saved in Snaps")
+    );
+}
+
+#[test]
+fn every_row_has_the_same_buttons() {
+    let l = Laptop::new();
+    let s = l.ui.global::<Shelf>();
+    let link = Load::Link { address: "https://example.com".into(), name: "Team call".into() };
+    l.desk.over(&link);
+    l.desk.dropped(&link, 320.0, 50.0);
+    l.ui.invoke_card_over();
+    l.keep("Wifi: guest1234");
+    l.desk.chosen(Wish::Shelf, &home(&["Report.docx", "Notes.txt", "Photo.jpg"]));
+    l.wait(400);
+    for row in 0..5 {
+        l.open_shelf();
+        l.click_row(row, CALENDAR);
+        assert_eq!(l.ui.get_mode(), Mode::Edit, "row {row}");
+        l.desk_escape();
+        l.click_row(row, PENCIL);
+        let on = s.get_rows().row_data(row as usize).unwrap();
+        assert!(on.renaming, "row {row}");
+        l.press(Key::Return.into());
+        l.ui.invoke_fold();
+        l.wait(300);
+    }
 }
