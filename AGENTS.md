@@ -144,17 +144,17 @@ cargo run --release --example dragging
   - `d25.patch`: the shelf opens a snap as a picture first, Remind me on the shelf and on pins, and the end of the settings with the cat in a box and Check for updates
   - `d26.patch`: Google Calendar or another calendar app, without any sign-in in TaDock. When a reminder that was added there changes, TaDock asks if the calendar should change too, with the look that Pau picked: the paw
   - `d27.patch`: the guide, the README with its pictures, the docs and the version
-- **Built, waits for Pau's test:** `d24.patch`, `d25.patch` and `d26.patch`
+- **Built, waits for Pau's test:** all four, `d24.patch` to `d27.patch`
 - **Later, maybe:** a connected Google Calendar, where changes follow by themselves, and a box in Draw that covers names or numbers before a snap is shared
-- **Next:** `d27.patch`, then the release of `v0.1.4`. Android after that
+- **Next:** the release of `v0.1.4`, as soon as Pau says that it works. Android after that
 
 ## Project rules
 - Keep it light. Check memory, CPU and app size against the targets in `docs/scope.md` before adding any library.
 - What just sits on the screen keeps as little in memory as it can. Large pictures are folded, or made again when someone needs them (`Sheet::rest`).
 - No rotation, stretching or frosted glass in the UI. The light way of drawing can't do them.
 - Nothing runs on a timer while the cat naps. Wait for Windows to say something instead.
-- A reminder never disappears by itself. If it was missed, it waits for the user.
-- Whatever hides TaDock for a while also sets the alarm that brings it back. The alarm is only set again when a reminder changes, or when it's set by hand.
+- A reminder never disappears by itself. If it was missed, it waits for the user. The card of one that is due comes back until it's answered, whatever the user does in between.
+- Whatever hides TaDock for a while also sets the alarm that brings it back. The alarm is only set again when a reminder changes, or when it's set by hand. Setting it never puts off a reminder that is due right then and didn't ring yet (`next_wake`).
 - Must run on Windows 10 and 11 office laptops with 8 GB RAM, offline and without admin rights.
 - Never work around a company's IT restrictions.
 - Screenshots and reminders stay on the laptop.

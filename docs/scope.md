@@ -1,7 +1,7 @@
 # TaDock: scope and plan
 
 Last updated: Dec 31, 2026
-Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. Of the next one, `d24.patch`, `d25.patch` and `d26.patch` are built, see "For v0.1.4".
+Status: `v0.1.3` is out since Dec 27, with all 9 features (D4 to D9) and everything Pau asked for until then. The next one, `v0.1.4`, is built in four patches, `d24.patch` to `d27.patch`, see "For v0.1.4".
 
 ## Name
 TaDock = Taurus + dock, and it sounds like "ta-da!".
@@ -132,7 +132,7 @@ Measured on Pau's laptop on Dec 24, 2026 (Windows 11 26H2, 125% zoom), with the 
 | Installer | under 20 MB | no installer yet, the app is 6.3 MB |
 | CPU when idle | about 0% | 0.0% |
 
-With all features (Dec 25): 4.0 MB of memory while the cat sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB.
+With all features (Dec 25): 4.0 MB of memory while the cat sleeps and 0% of the processor on Pau's laptop, and an app of 10.8 MB. The app of `v0.1.4` is 13.1 MB, still under the target of 20.
 
 Memory of pins on Pau's laptop, from her screenshots of the Task Manager (Dec 27). The first column was too much, so `d21.patch` makes a pin lighter while nobody touches it:
 
@@ -461,9 +461,10 @@ In four patches, so Pau can test each one:
 7. **Your calendar:** None, Google or Other in the settings. Then every reminder has Add. Google opens in the browser with everything filled in, and the user presses Save there. Other makes a calendar file, which Outlook and most calendar apps can open.
 8. **TaDock asks when an added reminder changes** (asked by Pau, Dec 30): "Update it in your Google Calendar too?" after a change, and "Remove it from your Google Calendar too?" when it's deleted or done early. TaDock can't reach into the calendar, so it opens the right page and stays on top as one line that says what to press. She picked its look on the boards: the paw.
 
-`d27.patch`
+`d27.patch`, built on Dec 31
 
-9. **Guide, README with its pictures, docs, version.**
+9. **Guide, README with its pictures, docs, version.** "How to use TaDock" has three new pages: "The picture stays with it" in Snap, "Have it in your calendar, too" in Reminders, and "Open a snap again" in Shelf. The README shows the same, with a clip of the paw and the steps in the calendar.
+10. **What is due always rings** (found while testing). Every time something is saved, TaDock sets its alarm again. If that happened in the very moment in which a reminder was due, the alarm moved on to the next one, and the first stayed quiet until then. It was like that since the first version, but it needed the right hundredth of a second.
 
 Not in it: a separate button for Outlook. Its links are different for private and work accounts, they can't repeat, and they stopped working for some people before.
 
@@ -559,6 +560,7 @@ As built in `d26.patch`:
 - **One that repeats every day or on weekdays:** moving only its next day isn't a change for the calendar, because its days there stay the same.
 - **A question that was left alone** doesn't open the list after its answer, and never takes the keyboard when it comes back.
 - **The line** also shows over a browser that takes the whole screen.
+- **Something was due before:** it stays on the small banner below the question. The line has no banner, because the page with the button to press is right below it. After that, its card comes back. The same goes for everything else that ends with a small card, like a new reminder from the shelf. Before this, the card stayed away, and the reminder only waited in the list.
 - **The calendar file** stays where it was saved. TaDock doesn't delete it.
 
 The end of the settings:

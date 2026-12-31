@@ -225,7 +225,7 @@ const SHORTCUTS: [(&str, &str); 2] = [("shortcut", "Ctrl + Alt + Q"), ("snap sho
 
 /// This version, and the day it comes out. TaDock never looks for a newer one by itself, so this is how it knows that
 /// it's old. A test makes sure that nobody changes only one of them.
-pub const RELEASE: (&str, &str) = ("0.1.3", "2026-12-27");
+pub const RELEASE: (&str, &str) = ("0.1.4", "2026-12-31");
 /// Where people get it.
 const RELEASES: &str = "https://github.com/btokne-auth/tadock/releases";
 
