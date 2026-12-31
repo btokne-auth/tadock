@@ -7496,3 +7496,134 @@ fn due_right_before_the_question() {
     l.wait(6000);
     assert_eq!((l.ui.get_mode(), banner(&l).as_str()), (Mode::Ask, ""));
 }
+
+/// Types all of a field again, the way it comes from Slint.
+fn retype(l: &Laptop, name: Option<&str>, note: Option<&str>) {
+    let p = l.ui.global::<Picker>();
+    if let Some(name) = name {
+        p.set_name(name.into());
+        p.invoke_name_typed();
+    }
+    if let Some(note) = note {
+        p.set_note(note.into());
+        p.invoke_note_typed();
+    }
+    l.wait(100);
+}
+
+/// A file was dropped on "Remind me". It suggests tomorrow, 9 AM.
+fn drop_report(l: &Laptop) {
+    l.desk.over(&Load::Files(vec!["C:/Report.pdf".into()]));
+    l.desk.dropped(&Load::Files(vec!["C:/Report.pdf".into()]), 200.0, 60.0);
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+}
+
+#[test]
+fn a_time_in_the_name() {
+    let l = Laptop::new();
+    let p = l.ui.global::<Picker>();
+    let list = || l.ui.global::<Reminders>().get_items();
+    drop_report(&l);
+    assert_eq!(p.get_when(), "Tomorrow, 9:00 AM");
+    assert!(!p.get_can_undo_time());
+
+    retype(&l, Some("Report.pdf in 2 mins"), None);
+    assert_eq!((p.get_when().as_str(), p.get_can_undo_time()), ("Today, 2:17 PM", true));
+    // The words are gone again, and so is that time.
+    retype(&l, Some("Report.pdf in"), None);
+    assert_eq!((p.get_when().as_str(), p.get_can_undo_time()), ("Tomorrow, 9:00 AM", false));
+    // Undo leaves the words in the name, also when it goes on.
+    retype(&l, Some("Report.pdf bukas 3pm"), None);
+    assert_eq!(p.get_when(), "Tomorrow, 3:00 PM");
+    p.invoke_undo_time();
+    retype(&l, Some("My Report.pdf bukas 3pm"), None);
+    assert_eq!(p.get_when(), "Tomorrow, 9:00 AM");
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "My Report.pdf bukas 3pm | Tomorrow, 9 AM");
+
+    // Picked by hand after that: the hand wins, and the words still go.
+    drop_report(&l);
+    retype(&l, Some("Report.pdf in 2 mins"), None);
+    p.invoke_step(5);
+    assert_eq!((p.get_when().as_str(), p.get_can_undo_time()), ("Today, 2:20 PM", false));
+    retype(&l, Some("The Report.pdf in 2 mins"), None);
+    assert_eq!(p.get_when(), "Today, 2:20 PM");
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "The Report.pdf | 2:20 PM");
+
+    // Only a time: the name from before stays. It took a while, so it counts from now.
+    drop_report(&l);
+    retype(&l, Some("in 2 min"), None);
+    l.now.set("2026-12-24 14:21".parse().unwrap());
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "Report.pdf | 2:23 PM");
+
+    // It's over, or there is no such day. Nothing changes, and the first one says why.
+    drop_report(&l);
+    retype(&l, Some("Report.pdf today 1pm"), None);
+    assert_eq!((p.get_when().as_str(), p.get_hint().as_str()), ("Tomorrow, 9:00 AM", "1 PM has passed"));
+    assert!(!p.get_bad());
+    retype(&l, Some("Report.pdf feb 30"), None);
+    assert_eq!(p.get_when(), "Tomorrow, 9:00 AM");
+    assert_ne!(p.get_hint(), "1 PM has passed");
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "Report.pdf feb 30 | Tomorrow, 9 AM");
+
+    // One that is already in the list. Only a new time leaves its day alone.
+    let id = list().iter().find(|i| i.name == "Report.pdf feb 30").unwrap().id;
+    l.ui.global::<Reminders>().invoke_change(id, true);
+    retype(&l, Some("Report every day 4pm"), None);
+    assert_eq!((p.get_when().as_str(), p.get_repeat().as_str()), ("Today, 4:00 PM", "Every day"));
+    p.invoke_undo_time();
+    assert_eq!((p.get_when().as_str(), p.get_repeat().as_str()), ("Tomorrow, 9:00 AM", "Once"));
+    retype(&l, Some("Report 4pm"), None);
+    assert_eq!(p.get_when(), "Tomorrow, 4:00 PM");
+    p.invoke_save();
+    l.wait(400);
+    assert!(l.names().contains(&"Report".to_string()), "{:?}", l.names());
+}
+
+#[test]
+fn a_time_in_the_note() {
+    let l = Laptop::new();
+    let p = l.ui.global::<Picker>();
+    drop_report(&l);
+    retype(&l, None, Some("gate closes"));
+    assert_eq!(p.get_offer(), "");
+    retype(&l, None, Some("gate closes in 2 min"));
+    assert_eq!((p.get_offer().as_str(), p.get_when().as_str()), ("Use today, 2:17 PM", "Tomorrow, 9:00 AM"));
+    // A minute later, too.
+    l.now.set("2026-12-24 14:16".parse().unwrap());
+    l.ui.invoke_look_again();
+    assert_eq!(p.get_offer(), "Use today, 2:18 PM");
+    p.invoke_use_time();
+    assert_eq!((p.get_when().as_str(), p.get_offer().as_str()), ("Today, 2:18 PM", ""));
+    assert!(p.get_can_undo_time());
+    p.invoke_undo_time();
+    assert_eq!(p.get_when(), "Tomorrow, 9:00 AM");
+    retype(&l, None, Some("gate closes bukas 2pm"));
+    assert_eq!(p.get_offer(), "Use 2 PM");
+    // Picking one by hand is an answer, too. And the note stays as it is.
+    p.invoke_pick_hour(3);
+    assert_eq!((p.get_when().as_str(), p.get_offer().as_str()), ("Tomorrow, 3:00 PM", ""));
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.said(), "Report.pdf | Tomorrow, 3 PM");
+    let id = l.ui.global::<Reminders>().get_items().row_data(0).unwrap().id;
+    l.ui.global::<Reminders>().invoke_change(id, false);
+    assert_eq!((p.get_note().as_str(), p.get_offer().as_str()), ("gate closes bukas 2pm", ""));
+    p.invoke_back();
+
+    // The text of a snap is full of times, and none of them asks.
+    l.snap("1:58 PM\nTeam lunch bukas 12nn\nsee you at 5pm");
+    l.ui.global::<Snap>().invoke_edit();
+    assert_eq!(p.get_offer(), "");
+    let note = format!("{}\nin 2 min", p.get_note());
+    retype(&l, None, Some(&note));
+    assert_eq!(p.get_offer(), "Use today, 2:18 PM");
+}

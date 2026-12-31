@@ -228,6 +228,7 @@ component Calendar inherits Rectangle {
             hint: "Add a note"; label: "Note";
             most: max(1, min(10, floor((room - without-note) / self.line)));
             text <=> Picker.note;
+            edited => { Picker.note-typed(); }
         }
     }
 
@@ -237,7 +238,7 @@ component Calendar inherits Rectangle {
         radius: 14px;
         active: when.active;
         when := Typing {
-            x: 11px; width: parent.width - hint.width - 58px;
+            x: 11px; width: parent.width - max(hint.width, button.width) - 58px;
             hint: "fri 4:30pm"; label: "Day and time";
             size: 24px; weight: 600; spacing: -0.7px;
             all-at-once: true;
@@ -253,11 +254,26 @@ component Calendar inherits Rectangle {
             x: parent.width - self.width - 42px;
             width: room < 40px ? 0px : min(room, self.preferred-width);
             text: Picker.hint;
+            visible: !button.visible;
             color: Look.muted;
             font-size: 14px;
             vertical-alignment: center;
             overflow: elide;
         }
+        // For a time that was typed somewhere else: take it, or take it back.
+        button := Button {
+            property <length> room: parent.width - when.needs - 58px;
+            property <bool> offers: Picker.offer != "";
+            x: parent.width - self.width - 40px; y: 10px; height: 32px;
+            width: !self.visible ? 0px : offers && whole.preferred-width + 20px > room ? 64px : self.min-width;
+            visible: !Picker.bad && !when.active && (offers || Picker.can-undo-time);
+            radius: 8px;
+            pad: 10px;
+            link: !offers;
+            text: !offers ? "Undo" : whole.preferred-width + 20px > room ? "Use it" : Picker.offer;
+            clicked => { if (offers) { Picker.use-time(); } else { Picker.undo-time(); } }
+        }
+        whole := Text { visible: false; text: Picker.offer; font-size: 14px; font-weight: 500; }
         IconButton { x: parent.width - 36px; y: 5px; width: 28px; height: 21px; radius: 6px; tint: Look.muted; icon: Drawings.up; clicked => { Picker.step(5); } }
         IconButton { x: parent.width - 36px; y: 26px; width: 28px; height: 21px; radius: 6px; tint: Look.muted; icon: Drawings.down; clicked => { Picker.step(-5); } }
     }

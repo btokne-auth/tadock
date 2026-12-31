@@ -27,6 +27,7 @@ use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
 use tadock_core::snap::{Found, Piece, find, find_again};
 use tadock_core::sound::{Hold, Own, Part};
 use tadock_core::store::{About, Draft, Reminder, Shelved, Store, Ticked, What};
+use tadock_core::typed::{name_without, typed};
 use tadock_core::zone;
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, files, read, reading, say};
 
@@ -290,6 +291,17 @@ struct Pick {
     month: Option<i32>,
     /// Why the typed time can't be used.
     bad: Option<String>,
+    /// What the name says about when, and the moment it was read. The big line follows it.
+    said: Option<(Moment, Heard)>,
+    /// The time in the name is over, so the big line can't follow it.
+    gone: Option<Moment>,
+    /// How it was before the name or the note changed it, for as long as Undo shows.
+    before: Option<(Moment, Repeat, Option<u32>)>,
+    /// After Undo the words about when are only a part of the name.
+    as_text: bool,
+    /// The note at first, and the one that the user already answered "Use 7:32 PM" for.
+    old_note: String,
+    seen_note: Option<String>,
 }
 
 /// What was saved on the edit screen.
@@ -496,7 +508,10 @@ impl Desk {
             on_save => |desk| desk.save();
             on_delete => |desk| desk.delete();
             on_back => |desk| desk.back();
-            on_name_typed => |desk| desk.show_row();
+            on_name_typed => |desk| desk.name_typed();
+            on_note_typed => |desk| desk.show_offer();
+            on_use_time => |desk| desk.use_time();
+            on_undo_time => |desk| desk.undo_time();
             on_use_calendar => |desk| desk.use_calendar();
             on_forget_calendar => |desk| desk.forget_calendar();
         );
@@ -1430,6 +1445,7 @@ impl Desk {
     fn start_pick(&self, mut pick: Pick, note: &str, with_name: bool) {
         let today = self.computer.now().day();
         pick.turn_to(today);
+        pick.old_note = note.into();
         let ui = self.ui();
         let screen = Picker::get(&ui);
         screen.set_name(pick.old_name.as_str().into());
@@ -1468,6 +1484,7 @@ impl Desk {
         screen.set_bad(pick.bad.is_some());
         screen.set_hint(match (&pick.bad, near) {
             (Some(why), _) => why.as_str().into(),
+            _ if let Some(gone) = pick.gone => format!("{} has passed", soon(gone, now)).into(),
             (_, Some(other)) => format!("Near {}", other.name).into(),
             _ => say::away(pick.at, now).into(),
         });
@@ -1514,9 +1531,69 @@ impl Desk {
         screen.set_repeat(name(pick.repeat));
         screen.set_repeats(list(Repeat::ALL.map(name).to_vec()));
         screen.set_repeat_picked(Repeat::ALL.iter().position(|r| *r == pick.repeat).unwrap_or(0) as i32);
+        self.show_offer_of(pick);
         // A snooze never goes in the calendar.
         let now = (pick.origin != Origin::Due).then(|| self.preview(pick));
         self.planner.show_row(now.as_ref());
+    }
+
+    /// A time in the name counts right away: "Report.pdf in 2 min".
+    fn name_typed(&self) {
+        let (name, now) = (Picker::get(&self.ui()).get_name(), self.computer.now());
+        let changed = self.pick.borrow_mut().as_mut().is_some_and(|pick| pick.hear_name(&name, now));
+        if changed { self.show_pick(false) } else { self.show_row() }
+    }
+
+    /// What the note says about when. It only asks, because a note often has other times in it: "gate closes 2pm".
+    fn offer(&self, pick: &Pick) -> Option<(Heard, Moment)> {
+        let (note, now) = (Picker::get(&self.ui()).get_note(), self.computer.now());
+        if pick.seen_note.as_deref() == Some(note.as_str()) {
+            return None;
+        }
+        let heard = typed(&pick.old_note, &note, now)?;
+        let at = pick.at_for(&heard, now).filter(|at| *at > now)?;
+        let same = at == pick.at && (heard.repeat == Repeat::Once || heard.repeat == pick.repeat);
+        (!same).then_some((heard, at))
+    }
+
+    fn show_offer_of(&self, pick: &Pick) {
+        let (ui, now) = (self.ui(), self.computer.now());
+        let screen = Picker::get(&ui);
+        let use_it = |(_, at): (Heard, Moment)| match soon(at, now) {
+            // The big line already says which day that is.
+            _ if at.day() == pick.at.day() => format!("Use {}", say::time(at.minute())),
+            when if at.day() == now.day() => format!("Use today, {when}"),
+            when if when.starts_with("Tomorrow") => format!("Use {}", when.replacen('T', "t", 1)),
+            when => format!("Use {when}"),
+        };
+        screen.set_offer(self.offer(pick).map(use_it).unwrap_or_default().into());
+        screen.set_can_undo_time(pick.before.is_some());
+    }
+
+    fn show_offer(&self) {
+        if let Some(pick) = &*self.pick.borrow() {
+            self.show_offer_of(pick);
+        }
+    }
+
+    /// "Use 7:32 PM"
+    fn use_time(&self) {
+        let offer = self.pick.borrow().as_ref().and_then(|pick| self.offer(pick));
+        if let (Some((heard, at)), Some(pick)) = (offer, self.pick.borrow_mut().as_mut()) {
+            pick.seen_note = Some(Picker::get(&self.ui()).get_note().into());
+            pick.follow(&heard, at, self.computer.now());
+        }
+        self.show_pick(false);
+    }
+
+    /// Back to the time from before. The words in the name stay there then.
+    fn undo_time(&self) {
+        let now = self.computer.now();
+        if let Some(pick) = self.pick.borrow_mut().as_mut() {
+            pick.back_to_before(now);
+            pick.as_text = pick.said.is_some();
+        }
+        self.show_pick(false);
     }
 
     /// The same for only the row about the user's calendar, after the name changed.
@@ -1530,9 +1607,9 @@ impl Desk {
     fn draft(&self, pick: &Pick) -> Draft {
         let ui = self.ui();
         let screen = Picker::get(&ui);
-        let name = match screen.get_name().trim() {
-            "" => pick.old_name.clone(),
-            name => name.to_string(),
+        let name = match pick.name(&screen.get_name()) {
+            name if name.is_empty() => pick.old_name.clone(),
+            name => name,
         };
         // A change keeps what it's about, and what is new gets its picture after it's saved.
         let about = if let Some(Source::Saved(about)) = &pick.about { Some(about.clone()) } else { None };
@@ -1558,6 +1635,7 @@ impl Desk {
         let now = self.computer.now();
         if let Some(pick) = self.pick.borrow_mut().as_mut() {
             act(pick, now);
+            self.own_time(pick);
         }
         self.show_pick(false);
     }
@@ -1633,8 +1711,15 @@ impl Desk {
         let now = self.computer.now();
         if let Some(pick) = self.pick.borrow_mut().as_mut() {
             pick.hear(text, now);
+            self.own_time(pick);
         }
         self.show_pick(true);
+    }
+
+    /// The user picked a time by hand, so that one counts. Nothing asks about the other one anymore.
+    fn own_time(&self, pick: &mut Pick) {
+        (pick.before, pick.gone) = (None, None);
+        pick.seen_note = Some(Picker::get(&self.ui()).get_note().into());
     }
 
     fn stop_typing(&self) {
@@ -1647,6 +1732,9 @@ impl Desk {
     /// What is on the edit screen, if it can be saved. If not, that screen says why.
     fn picked(&self) -> Option<Pick> {
         let now = self.computer.now();
+        if let Some(pick) = self.pick.borrow_mut().as_mut() {
+            pick.look_at_clock(&Picker::get(&self.ui()).get_name(), now);
+        }
         if self.pick.borrow().as_ref().is_none_or(|p| p.bad.is_some() || p.at <= now) {
             self.look_again();
             return None;
@@ -2724,6 +2812,96 @@ impl Pick {
             first: 0,
             month: None,
             bad: None,
+            said: None,
+            gone: None,
+            before: None,
+            as_text: false,
+            old_note: String::new(),
+            seen_note: None,
+        }
+    }
+
+    /// The name as it will be saved, without the words that the big line follows.
+    fn name(&self, text: &str) -> String {
+        match &self.said {
+            Some((then, heard)) if !self.as_text && heard.passed.is_none() => {
+                name_without(&self.old_name, text, *then)
+            }
+            _ => text.trim().into(),
+        }
+    }
+
+    /// When that is. What wasn't said stays the way it's picked.
+    fn at_for(&self, heard: &Heard, now: Moment) -> Option<Moment> {
+        if heard.passed.is_some() {
+            return None;
+        }
+        let minute = heard.minute.unwrap_or(self.at.minute());
+        let day = match heard.day {
+            Some(day) if heard.said_day || heard.repeat != Repeat::Once || self.id.is_none() => day,
+            _ => self.at.day(),
+        };
+        let at = Moment::new(day, minute);
+        // Only a time, and today that's over: tomorrow then.
+        Some(if at <= now && !heard.said_day { Moment::new(now.day().plus(1), minute) } else { at })
+    }
+
+    fn follow(&mut self, heard: &Heard, at: Moment, now: Moment) {
+        let before = (self.at, self.repeat, self.date);
+        self.before.get_or_insert(before);
+        if heard.repeat != Repeat::Once && self.origin != Origin::Due {
+            self.repeat = heard.repeat;
+        }
+        if at.day() != self.at.day() {
+            self.date = heard.date;
+        }
+        self.at = at;
+        (self.bad, self.month) = (None, None);
+        self.turn_to(now.day());
+    }
+
+    fn back_to_before(&mut self, now: Moment) {
+        if let Some(before) = self.before.take() {
+            (self.at, self.repeat, self.date) = before;
+            self.bad = None;
+            self.turn_to(now.day());
+        }
+    }
+
+    /// True if the name says something else about when than before.
+    fn hear_name(&mut self, text: &str, now: Moment) -> bool {
+        // Read the way it was the first time, or "in 2 min" would be something new every minute.
+        let still = |(then, heard): &(Moment, Heard)| {
+            typed(&self.old_name, text, *then)
+                .is_some_and(|again| Heard { name: heard.name.clone(), ..again } == *heard)
+        };
+        if self.said.as_ref().is_some_and(still) {
+            return false;
+        }
+        let heard = typed(&self.old_name, text, now);
+        if heard.is_none() && self.said.is_none() {
+            return self.gone.take().is_some();
+        }
+        self.back_to_before(now);
+        self.as_text = false;
+        self.gone = heard.as_ref().and_then(|heard| heard.passed);
+        let at = heard.as_ref().and_then(|heard| self.at_for(heard, now)).filter(|at| *at > now);
+        if let (Some(heard), Some(at)) = (&heard, at) {
+            self.follow(heard, at, now);
+        }
+        // Words that couldn't be used stay in the name.
+        self.said = heard.filter(|_| at.is_some()).map(|heard| (now, heard));
+        true
+    }
+
+    /// "in 2 min" was typed a while ago. It counts from now, or it couldn't be saved anymore.
+    fn look_at_clock(&mut self, text: &str, now: Moment) {
+        if self.at <= now && self.before.is_some() && !self.as_text && self.said.is_some() {
+            let old = self.said.take();
+            self.hear_name(text, now);
+            if self.said.is_none() {
+                self.said = old;
+            }
         }
     }
 

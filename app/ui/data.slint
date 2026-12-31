@@ -149,7 +149,13 @@ export global Picker {
     in property <string> calendar; // "Google Calendar". Empty if they don't use one
     in property <string> calendar-line; // "Added for 2 PM". Empty if it isn't in there
     in property <string> calendar-button; // "Add", "Open", "Update" or "Remove"
+    // A time that was typed in the name or the note.
+    in property <string> offer; // "Use 7:32 PM"
+    in property <bool> can-undo-time;
+    callback use-time();
+    callback undo-time();
     callback name-typed();
+    callback note-typed();
     callback use-calendar(); // saves, and then does what the button says
     callback forget-calendar(); // it isn't in there
     callback look(); // at the large one
