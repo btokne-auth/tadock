@@ -6,13 +6,15 @@
 
 use crate::aim::{self, AIM, Aim};
 use crate::clipboard::{TooLong, copy, paste};
-use crate::computer::{Alarm, Laptop, finish_writing, folder, lost_pictures, message_open, say_sorry, wide};
+use crate::computer::{
+    Alarm, Laptop, finish_writing, folder, lost_pictures, message_open, say_sorry, shot_of, wide,
+};
 use crate::convert::News;
 use crate::full_screen::{FullScreen, class};
 use crate::keyboard::{Keyboard, held, is_held_key};
 use crate::picture::Picture;
-use crate::pin::{self, FEED, Pin, Style, UNPIN};
-use crate::pinned::{Pixels, ToPin};
+use crate::pin::{self, FEED, Pin, REMIND, Style, UNPIN};
+use crate::pinned::{Pixels, Reminded, ToPin};
 use crate::reader::{Shot, Words, ask};
 use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
@@ -76,7 +78,8 @@ pub const CHOSEN: u32 = WM_APP + 10;
 const PULL: u32 = WM_APP + 11;
 /// Someone clicked a pin on the shelf. (WM_APP + 12 puts one there.)
 const PIN_FED: u32 = WM_APP + 13;
-/// The picture of a reminder is ready to show, or it couldn't be saved. (WM_APP + 14 is a page of a pin.) Both come
+/// The picture of a reminder is ready to show, or it couldn't be saved. (WM_APP + 14 is a page of a pin, and
+/// WM_APP + 17 is a reminder about one.) Both come
 /// from another thread.
 pub const DRAWN: u32 = WM_APP + 15;
 pub const LOST: u32 = WM_APP + 16;
@@ -847,6 +850,19 @@ impl Notch {
         fed.is_some()
     }
 
+    /// Opens the calendar for a reminder about a pin. The picture of a snap is saved with it, the same way as the
+    /// one of a new snap.
+    fn remind_pin(&self, window: HWND) {
+        let Some(what) = pin::to_remind(window) else { return };
+        self.come_back();
+        if let Reminded::Snap { picture, .. } = &what {
+            self.shot.replace(Some((Arc::new(shot_of(picture)), mouse())));
+        }
+        self.desk.remind_pin(&what);
+        self.asked.set(true);
+        self.show_or_hide();
+    }
+
     /// TaDock closes, or the laptop does. The same as pressing the x on every pin, but nobody sees it anymore.
     fn put_all_back(&self) {
         for window in pin::all() {
@@ -1081,6 +1097,7 @@ impl Notch {
             PIN => self.pin_snap(),
             UNPIN => self.unpin(w as HWND),
             FEED => _ = self.feed(w as HWND),
+            REMIND => self.remind_pin(w as HWND),
             PIN_FED => self.pin_fed(),
             MESSAGE_CLOSED if self.in_use.get() => unsafe {
                 SetForegroundWindow(self.hwnd);

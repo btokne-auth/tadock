@@ -6,6 +6,7 @@ use slint::{Color, ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use tadock_core::Moment;
 use tadock_core::colour::{Rgb, Shade};
 use tadock_core::fold::Folded;
 use tadock_core::pinned::{Crop, Details, Marks, Pen, Stroke, draw};
@@ -55,6 +56,14 @@ pub enum Feed {
     /// A file or a text goes back to its row, and stays what it is. It also remembers how it looked on the screen.
     /// `name` is what it was called there, and only a text gets that as its new name.
     Back { on: Shelved, name: String, renamed: bool },
+}
+
+/// What "Remind me" in the list of a pin is about.
+pub enum Reminded {
+    /// A snap the way it looks, with everything that is drawn on it. `then` is when the text in it was new.
+    Snap { name: String, words: String, picture: Pixels, then: Moment },
+    /// A file or a text from the shelf. The pin only shows it, so this is about the real one, like on its row.
+    Kept(Shelved),
 }
 
 impl Feed {

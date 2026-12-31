@@ -39,6 +39,7 @@ export global Drawings {
     out property <string> convert: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19";
     out property <string> snippets: "M5 6.5H19M5 11H19M5 15.5H12M16 14.5V20.5M13 17.5H19";
     out property <string> shelf: "M4 13.5L6.3 6.3A1.8 1.8 0 0 1 8 5H16A1.8 1.8 0 0 1 17.7 6.3L20 13.5V17.2A1.8 1.8 0 0 1 18.2 19H5.8A1.8 1.8 0 0 1 4 17.2ZM4 13.5H8.5L10 15.5H14L15.5 13.5H20";
+    out property <string> out: "M13.5 5H19V10.5M19 5L11 13M10.5 6.5H7A2 2 0 0 0 5 8.5V17A2 2 0 0 0 7 19H15.5A2 2 0 0 0 17.5 17V13.5";
     out property <string> sun: "M8.2 12A3.8 3.8 0 1 1 15.8 12A3.8 3.8 0 1 1 8.2 12M12 3.5V5M12 19V20.5M3.5 12H5M19 12H20.5M6 6L7 7M17 17L18 18M6 18L7 17M17 7L18 6";
     // For pins.
     out property <string> pin: "M9 4.5H15L14.3 10L17.5 13.2H6.5L9.7 10ZM12 13.2V19.5";
@@ -115,6 +116,7 @@ export component Button {
         x: label.x + label.width + 2px;
         y: (parent.height - self.height) / 2;
         size: 18px;
+        tint: label.color;
         commands: root.icon;
     }
     area := Grip { clicked => { if (!off) { root.clicked(); } } }

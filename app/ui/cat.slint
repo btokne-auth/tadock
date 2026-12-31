@@ -215,6 +215,19 @@ export component CatPaw {
     }
 }
 
+// The same paw, but only what it leaves on the ground.
+export component PawPrint inherits Path {
+    in property <color> ink;
+    fill: ink;
+    width: 26px;
+    height: self.width * 22 / 30;
+    viewbox-x: 2;
+    viewbox-y: 5;
+    viewbox-width: 30;
+    viewbox-height: 22;
+    commands: "M17 16.5C20.5 16.5 24 21 23.5 24.2C23 27 19.5 26 17 26C14.5 26 11 27 10.5 24.2C10 21 13.5 16.5 17 16.5ZM7.94 13.23A1.9 2.7 -24 1 1 4.46 14.77A1.9 2.7 -24 1 1 7.94 13.23ZM14.68 8.74A1.9 2.7 -8 1 1 10.92 9.26A1.9 2.7 -8 1 1 14.68 8.74ZM23.08 9.26A1.9 2.7 8 1 1 19.32 8.74A1.9 2.7 8 1 1 23.08 9.26ZM29.54 14.77A1.9 2.7 24 1 1 26.06 13.23A1.9 2.7 24 1 1 29.54 14.77Z";
+}
+
 // Small, on a ledge of its own, the way every cat naps at the top of the screen.
 export component CatOnLedge {
     in property <Cat> cat;

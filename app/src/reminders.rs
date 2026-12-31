@@ -5,10 +5,10 @@
 use crate::convert::{Converter, News, Why, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
-use crate::pinned::{Feed, Pinning, Pixels, ToPin};
+use crate::pinned::{Feed, Pinning, Pixels, Reminded, ToPin};
 use crate::rows::show;
 use crate::saving::Saving;
-use crate::shelf::{LONGEST_NAME, Load, Put, SORRY, Shelf, in_short as named};
+use crate::shelf::{self, LONGEST_NAME, Load, OPENING, Put, SORRY, Shelf, in_short as named, own_name};
 use crate::viewer::{Source, Viewer};
 use crate::{
     Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker,
@@ -22,7 +22,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
-use tadock_core::snap::{Found, Piece, find};
+use tadock_core::snap::{Found, Piece, find, find_again};
 use tadock_core::sound::{Hold, Own, Part};
 use tadock_core::store::{About, Draft, Reminder, Shelved, Store, Ticked, What};
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, files, read, reading, say};
@@ -98,18 +98,24 @@ pub trait Computer {
     /// Copies a file itself, ready to paste in a folder or an email. False if it didn't work. The user
     /// already knows then.
     fn copy_file(&self, path: &Path) -> bool;
+    /// The same for what is in a picture that TaDock can show, ready to paste in a chat or a document.
+    fn copy_picture(&self, path: &Path) -> bool;
     /// False if the file isn't there anymore.
     fn there(&self, path: &Path) -> bool;
     fn is_folder(&self, path: &Path) -> bool;
     fn size(&self, path: &Path) -> u64;
+    /// How many minutes ago it was written. None if nobody knows.
+    fn age(&self, path: &Path) -> Option<i64>;
     /// Saves the last snap as a picture in TaDock's own folder. None if it didn't work. The user already
     /// knows then.
     fn save_snap(&self, name: &str) -> Option<PathBuf>;
     /// The same for a reminder. If it doesn't work, this says why, for the user. Writing a large one goes on after
     /// this, and if that doesn't work, `Desk::picture_lost` hears it.
     fn keep_snap(&self, name: &str) -> Result<PathBuf, &'static str>;
-    /// How many pixels a saved snap has, and None is the last one. Nothing if it's gone, or not a picture of
-    /// TaDock.
+    /// The same for a picture that is a file already, like on the shelf. This one isn't changed.
+    fn keep_copy(&self, path: &Path, name: &str) -> Result<PathBuf, &'static str>;
+    /// How many pixels a saved snap has, and None is the last one. Nothing if it's gone, or a picture that TaDock
+    /// can't show.
     fn picture_size(&self, file: Option<&Path>) -> Option<(u32, u32)>;
     /// Makes that picture this large. It comes later, with `Desk::drawn` and this number.
     fn draw_picture(&self, number: u32, file: Option<&Path>, size: (u32, u32));
@@ -178,7 +184,7 @@ enum Undo {
     Due(How),
     /// Added from a snap, so its card comes back.
     Snap(i64),
-    /// Added for something that was dropped on the cat.
+    /// Added for something that was dropped on the cat, or that is on the shelf.
     Dropped(i64),
     /// It's on the shelf now. Afterwards, this is open again: the card of the snap, or Case.
     Shelf(Put, Option<Mode>),
@@ -210,6 +216,16 @@ const LONGEST_CAT: usize = 20;
 /// Where the two shortcuts are saved, and what they are at first.
 const SHORTCUTS: [(&str, &str); 2] = [("shortcut", "Ctrl + Alt + Q"), ("snap shortcut", "Ctrl + Alt + W")];
 
+/// This version, and the day it comes out. TaDock never looks for a newer one by itself, so this is how it knows that
+/// it's old. A test makes sure that nobody changes only one of them.
+pub const RELEASE: (&str, &str) = ("0.1.3", "2026-12-27");
+/// Where people get it.
+const RELEASES: &str = "https://github.com/btokne-auth/tadock/releases";
+
+fn released() -> Day {
+    format!("{} 00:00", RELEASE.1).parse::<Moment>().expect("the release has a day").day()
+}
+
 const CATS: [Cat; 6] = [Cat::Black, Cat::Tilapia, Cat::OrangeTabby, Cat::Calico, Cat::Tuxedo, Cat::Siamese];
 
 /// How the picked cat is saved.
@@ -234,6 +250,13 @@ enum Origin {
     Snap,
     /// Something that was dropped on the cat. There is no card to go back to.
     Drop,
+    /// Something on the shelf. It was open there, or this came from its row.
+    Shelf {
+        id: i64,
+        open: bool,
+    },
+    /// A pin, which is still on the screen.
+    Pin,
     /// Something that was finished before.
     History,
 }
@@ -349,6 +372,7 @@ impl Desk {
     pub fn new(ui: &TaDock, store: Store, computer: Rc<dyn Computer>) -> Rc<Desk> {
         let store = Rc::new(store);
         let saving = Saving::new(ui, store.clone(), computer.clone());
+        let viewer = Viewer::new(ui, computer.clone());
         let desk = Rc::new_cyclic(|me| Desk {
             me: me.clone(),
             ui: ui.as_weak(),
@@ -356,9 +380,9 @@ impl Desk {
             computer: computer.clone(),
             drawer: Drawer::new(ui, store.clone(), computer.clone()),
             converter: Converter::new(ui, computer.clone(), saving.clone()),
-            shelf: Shelf::new(ui, store.clone(), computer.clone()),
-            history: History::new(ui, store, computer.clone()),
-            viewer: Viewer::new(ui, computer),
+            shelf: Shelf::new(ui, store.clone(), computer.clone(), viewer.clone()),
+            history: History::new(ui, store, computer),
+            viewer,
             saving: saving.clone(),
             items: Rc::default(),
             leaving: RefCell::default(),
@@ -418,6 +442,7 @@ impl Desk {
             on_other_screen => |desk| {
                 desk.show_banner();
                 desk.viewer.screen_changed();
+                desk.show_age();
             };
         );
         on!(self, ui.global::<Reminders>(),
@@ -470,8 +495,14 @@ impl Desk {
                 desk.ui().invoke_open_list();
             };
         );
-        // From the shelf to the snippets, or to a file of its own.
+        // From the shelf to the calendar, to the snippets, or to a file of its own.
         on!(self, ui.global::<Screen>(),
+            on_remind => |desk, id| desk.remind_shelved(id as i64, false);
+            on_remind_open => |desk| {
+                if let Some(id) = desk.shelf.leave_text() {
+                    desk.remind_shelved(id, true);
+                }
+            };
             on_to_snippets => |desk| {
                 let (name, text) = desk.shelf.opened_text();
                 desk.drawer.add_text(&name, &text);
@@ -513,6 +544,7 @@ impl Desk {
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
             on_set_hides => |desk, on| desk.set_hides(on);
             on_learn => |desk, which| desk.learn(which);
+            on_check_updates => |desk| desk.check_updates();
             on_shortcut_off => |desk, which| desk.new_shortcut(which, None);
         );
         ui.global::<Reminders>().set_items(ModelRc::from(self.items.clone()));
@@ -571,12 +603,33 @@ impl Desk {
         self.pens.set(read_pens(&self.setting("pens", "")));
         settings.set_hides(self.setting("sharing", "shown") == "hidden");
         settings.set_cat_name(self.setting("cat name", "").into());
-        settings.set_version(env!("CARGO_PKG_VERSION").into());
+        settings.set_version(RELEASE.0.into());
+        settings.set_released(say::with_year(released()).into());
         Look::get(&ui).set_cat(
             CATS.into_iter().find(|cat| cat_word(*cat) == self.setting("cat", "")).unwrap_or_default(),
         );
         self.computer.start_with_windows(start);
         self.follow_look();
+    }
+
+    /// The laptop can be on for weeks, so this is counted every time the settings open.
+    fn show_age(&self) {
+        let ui = self.ui();
+        if ui.get_mode() == Mode::Settings {
+            let age = say::old(released(), self.computer.now().day()).unwrap_or_default();
+            Settings::get(&ui).set_age(age.into());
+        }
+    }
+
+    /// Opens the page with all versions in the browser. A second click right after it doesn't open it again.
+    fn check_updates(&self) {
+        let ui = self.ui();
+        let settings = Settings::get(&ui);
+        if !settings.get_opens() {
+            settings.set_opens(true);
+            self.computer.open_link(RELEASES);
+            self.later(OPENING, |desk| Settings::get(&desk.ui()).set_opens(false));
+        }
     }
 
     /// Which one of these is saved.
@@ -1273,9 +1326,7 @@ impl Desk {
         let tomorrow = Moment::new(now.day().plus(1), old.due.minute());
         let at = if old.due > now { old.due } else { tomorrow };
         // Its picture is gone after a while, and that's nothing to worry about.
-        let gone = |about: &About| {
-            about.what == What::Picture && self.computer.picture_size(Some(Path::new(&about.value))).is_none()
-        };
+        let gone = |about: &About| about.what == What::Picture && self.viewer.is_lost(about);
         let about = old.about.filter(|about| !gone(about)).map(Source::Saved);
         let pick =
             Pick { origin: Origin::History, about, ..Pick::new(None, &old.name, at, Repeat::Once, None) };
@@ -1521,10 +1572,10 @@ impl Desk {
                 self.saved(self.store.snooze(id, pick.at));
                 self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
             }
-            _ if matches!(pick.origin, Origin::Snap | Origin::Drop) => {
+            _ if !matches!(pick.origin, Origin::List | Origin::History | Origin::Due) => {
                 let draft =
                     Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date, about: None };
-                let undo = if pick.origin == Origin::Drop { Undo::Dropped } else { Undo::Snap };
+                let undo = if pick.origin == Origin::Snap { Undo::Snap } else { Undo::Dropped };
                 self.add_snap(draft, pick.about, now, undo);
             }
             id => {
@@ -1561,7 +1612,8 @@ impl Desk {
             Origin::List => self.ui().invoke_open_list(),
             Origin::Due => self.show_due(),
             Origin::Snap => self.show_snap(),
-            Origin::Drop => self.ui().invoke_fold(),
+            Origin::Drop | Origin::Pin => self.ui().invoke_fold(),
+            Origin::Shelf { id, open } => self.shelf.back_to(open.then_some(id)),
             Origin::History => {
                 self.history.refresh();
                 self.ui().invoke_open_history();
@@ -1960,7 +2012,7 @@ impl Desk {
             let (name, note) = (found.name.clone(), note_from(found));
             Some((
                 Draft { note, repeat: heard.repeat, date: heard.date, ..Draft::new(&name, due) },
-                Source::Snap(words_of(found)),
+                Source::Snap(words_of(&found.text)),
             ))
         });
         match draft {
@@ -1969,29 +2021,33 @@ impl Desk {
         }
     }
 
-    /// Adds a reminder for a snap, or for something that was dropped. The picture is saved after it, so whatever
-    /// happens to that, the reminder is there.
+    /// Adds a reminder for a snap, or for something that was dropped or is on the shelf. The picture is saved after
+    /// it, so whatever happens to that, the reminder is there.
     fn add_snap(&self, mut draft: Draft, about: Option<Source>, now: Moment, undo: fn(i64) -> Undo) {
-        let words = match about {
-            Some(Source::Snap(words)) => Some(words),
+        let picture = match about {
             Some(Source::Saved(about)) => {
                 draft.about = Some(about);
                 None
             }
-            None => None,
+            picture => picture,
         };
         let Some(id) = self.saved(self.store.add(&draft)) else { return };
-        let kept = words.map(|words| self.keep_picture(id, &draft.name, words));
+        let kept = picture.map(|picture| self.keep_picture(id, &draft.name, picture));
         self.say(&draft.name, &soon(draft.due, now), undo(id));
         if let Some(Err(why)) = kept {
             self.say_lost(why);
         }
     }
 
-    /// The reminder gets its own copy of the picture in the last snap.
-    fn keep_picture(&self, id: i64, name: &str, words: String) -> Result<(), &'static str> {
+    /// The reminder gets its own copy of the picture.
+    fn keep_picture(&self, id: i64, name: &str, picture: Source) -> Result<(), &'static str> {
         let name = files::from_text(name).unwrap_or("Screenshot".into());
-        let path = self.computer.keep_snap(&name)?;
+        let (path, words) = match picture {
+            Source::Snap(words) => (self.computer.keep_snap(&name)?, words),
+            Source::Copy(about) | Source::Saved(about) => {
+                (self.computer.keep_copy(Path::new(&about.value), &name)?, about.words)
+            }
+        };
         let about = About { words, ..About::new(What::Picture, &path.to_string_lossy()) };
         self.store.set_about(id, Some(&about)).map_err(|_| "Windows couldn’t save it.")
     }
@@ -2020,7 +2076,9 @@ impl Desk {
 
     /// A picture that `Viewer` asked for is here. None if it can't be read.
     pub fn drawn(&self, number: u32, picture: Option<Pixels>) {
-        self.viewer.drawn(number, picture);
+        if !self.viewer.drawn(number, picture) {
+            self.shelf.no_picture();
+        }
     }
 
     fn edit_snap(&self) {
@@ -2034,7 +2092,7 @@ impl Desk {
             }
             None => (next_hour(now), Repeat::Once, None),
         };
-        let about = Some(Source::Snap(words_of(&found)));
+        let about = Some(Source::Snap(words_of(&found.text)));
         let pick = Pick { origin: Origin::Snap, about, ..Pick::new(None, &found.name, at, repeat, date) };
         self.start_pick(pick, &note_from(&found), false);
     }
@@ -2229,34 +2287,124 @@ impl Desk {
             (Zone::Convert, Load::Files(files)) => self.converter.chosen(files),
             (Zone::Snippet, Load::Text(text)) => self.drawer.add_text("", text),
             (Zone::Convert | Zone::Snippet, _) => self.card_over(),
-            (Zone::Remind, _) => self.remind_of(load),
+            (Zone::Remind, _) => self.remind_of(load, &load.name(), Origin::Drop),
             (Zone::Keep, _) => self.keep(load, None),
         }
     }
 
-    /// A reminder for what was dropped, tomorrow at 9 unless the text itself says when.
-    fn remind_of(&self, load: &Load) {
-        let now = self.computer.now();
-        let tomorrow = Moment::new(now.day().plus(1), 9 * 60);
-        let (mut name, mut at, mut repeat, mut date) = (load.name(), tomorrow, Repeat::Once, None);
+    /// A reminder for what was dropped, or for a file or a link on the shelf. `name` is what it's called.
+    fn remind_of(&self, load: &Load, name: &str, origin: Origin) {
         let about = about(load);
         let note = match load {
-            Load::Files(_) | Load::Pin => "",
-            Load::Link { .. } | Load::Picture { .. } if about.is_some() => "",
-            Load::Link { address, .. } | Load::Picture { address, .. } => address,
-            Load::Text(text) => {
-                let heard = read(&name, now);
-                if let Some(when) = heard.when().filter(|when| *when > now && !heard.unclear) {
-                    (name, at, repeat, date) = (heard.name, when, heard.repeat, heard.date);
-                }
-                if name == text.trim() { "" } else { text }
-            }
+            Load::Text(text) => return self.remind_of_text(text, "", self.computer.now(), origin),
+            Load::Link { address, .. } | Load::Picture { address, .. } if about.is_none() => address,
+            _ => "",
         };
+        self.pick_for(name, note, None, about.map(Source::Saved), origin);
+    }
+
+    /// `own` is the name that the user gave it, or nothing. `then` is when the text was new.
+    fn remind_of_text(&self, text: &str, own: &str, then: Moment, origin: Origin) {
+        let short = named(text);
+        let time = ahead(|then| Some(read(&short, then)), then, self.computer.now());
+        let name = match &time {
+            _ if !own.is_empty() => own,
+            Some((_, heard)) => &heard.name,
+            None => &short,
+        };
+        self.pick_for(name, if name == text.trim() { "" } else { text }, time.as_ref(), None, origin);
+    }
+
+    /// A reminder for something on the shelf, which stays there.
+    fn remind_shelved(&self, id: i64, open: bool) {
+        let Some(on) = self.shelf.get(id) else {
+            // Its row says that it's gone.
+            if open {
+                self.shelf.close_text();
+            }
+            return;
+        };
+        self.remind_of_kept(on, Origin::Shelf { id, open });
+    }
+
+    fn remind_of_kept(&self, on: Shelved, origin: Origin) {
+        match on.what {
+            What::Text => self.remind_of_text(&on.value, own_name(&on), on.since, origin),
+            What::File | What::Link => {
+                let name = on.name.clone();
+                self.remind_of(&shelf::load(on), &name, origin);
+            }
+            What::Picture => {
+                // It may have been on the screen in between, or it was put there again. Its file knows when it
+                // was new.
+                let age = self.computer.age(Path::new(&on.value));
+                let then = age.map_or(on.since, |age| on.since.min(self.computer.now().plus(-age)));
+                let copy = |words| Source::Copy(About { words, ..shelf::about(&on) });
+                self.remind_of_picture(&on.name, &on.words, then, copy, origin);
+            }
+        }
+    }
+
+    /// The text in the picture may say when.
+    fn remind_of_picture(
+        &self,
+        name: &str,
+        words: &str,
+        then: Moment,
+        picture: impl FnOnce(String) -> Source,
+        origin: Origin,
+    ) {
+        let words = words_of(words);
+        let time = ahead(|then| find_again(&words, then).time, then, self.computer.now());
+        let note = if words == name { "" } else { &words };
+        self.pick_for(name, note, time.as_ref(), Some(picture(words.clone())), origin);
+    }
+
+    /// "Remind me" in the list of a pin, which stays on the screen. The picture of a snap is the last snap now.
+    pub fn remind_pin(&self, what: &Reminded) {
+        let ui = self.ui();
+        if !ui.get_small() && ui.get_mode() != Mode::Due {
+            ui.invoke_fold();
+        }
+        // What is due still waits for an answer, so it comes back after this.
+        if self.on_card.take().is_some() {
+            self.viewer.card_over();
+        }
+        match what {
+            Reminded::Snap { name, words, then, .. } => {
+                self.remind_of_picture(name, words, *then, Source::Snap, Origin::Pin);
+            }
+            Reminded::Kept(on) => self.remind_of_kept(on.clone(), Origin::Pin),
+        }
+    }
+
+    /// Opens the calendar: tomorrow at 9, unless there's a better time.
+    fn pick_for(
+        &self,
+        name: &str,
+        note: &str,
+        time: Option<&(Moment, Heard)>,
+        about: Option<Source>,
+        origin: Origin,
+    ) {
+        let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
+        let when = time.map(|(at, heard)| (*at, heard.repeat, heard.date));
+        let (at, repeat, date) = when.unwrap_or((tomorrow, Repeat::Once, None));
         let note: String = note.trim().chars().take(LONGEST_NOTE).collect();
-        let about = about.map(Source::Saved);
-        let pick = Pick { origin: Origin::Drop, about, ..Pick::new(None, &name, at, repeat, date) };
+        let pick = Pick { origin, about, ..Pick::new(None, name, at, repeat, date) };
         self.start_pick(pick, &note, false);
     }
+}
+
+/// What a text says about when, if that is still ahead. `read` reads it as if this was the moment it was new, and
+/// `then` is when it was. What repeats never gets old.
+fn ahead(read: impl Fn(Moment) -> Option<Heard>, then: Moment, now: Moment) -> Option<(Moment, Heard)> {
+    let first = read(then).filter(|heard| !heard.unclear)?;
+    let heard = if first.repeat == Repeat::Once { first } else { read(now)? };
+    // With only a day, it's that morning.
+    let day = heard.day.filter(|day| heard.said_day && *day > now.day());
+    let at = heard.when().or_else(|| Some(Moment::new(day?, 9 * 60)))?;
+    (at > now).then_some((at, heard))
 }
 
 /// The name and the note for a typed line. When a whole message was pasted, its start becomes the name, and
@@ -2277,14 +2425,14 @@ fn in_short(note: &str) -> String {
 }
 
 /// The text in a snap, to keep with the reminder.
-fn words_of(found: &Found) -> String {
-    let text: String = found.text.replace('\t', "   ").chars().take(LONGEST_NOTE).collect();
+fn words_of(text: &str) -> String {
+    let text: String = text.replace('\t', "   ").chars().take(LONGEST_NOTE).collect();
     text.trim().into()
 }
 
 /// The same for the note, so it can be changed. Not if it says the same as the name.
 fn note_from(found: &Found) -> String {
-    let words = words_of(found);
+    let words = words_of(&found.text);
     if words == found.name { String::new() } else { words }
 }
 

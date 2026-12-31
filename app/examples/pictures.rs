@@ -262,6 +262,7 @@ fn main() {
     ui.set_menu(true);
     snap("missed, menu");
     ui.set_menu(false);
+    ui.set_screen_h(960.0);
     ui.set_mode(Mode::Settings);
     snap("settings");
     // The cats: the picked one, another one under the mouse, and a name.
@@ -275,9 +276,21 @@ fn main() {
     ui.global::<Settings>().invoke_set_cat(Cat::Tilapia);
     ui.global::<Look>().set_dark(true);
     snap("settings, another cat, dark");
+    // The end of them.
+    let check = at(&ui, 100.0, 48.0 + 96.0 + 588.0 + 24.0 + 79.0);
+    view.dispatch_event(WindowEvent::PointerMoved { position: check });
+    snap("settings, the mouse on the button at the end, dark");
+    view.dispatch_event(WindowEvent::PointerExited);
+    ui.global::<Settings>().set_age("5 weeks old".into());
+    snap("settings, an old version, dark");
+    ui.global::<Look>().set_dark(false);
+    snap("settings, an old version");
+    ui.global::<Settings>().set_age("".into());
+    ui.global::<Look>().set_dark(true);
     ui.global::<Settings>().invoke_set_cat(Cat::Black);
     ui.global::<Settings>().set_cat_name("".into());
     call("");
+    ui.global::<Look>().set_dark(true);
     ui.set_screen_h(460.0);
     snap("settings, on a small screen, dark");
     let position = at(&ui, 200.0, 48.0 + 160.0);
@@ -722,7 +735,7 @@ fn main() {
     ui.global::<Shelf>().invoke_begin();
     ui.invoke_open_shelf();
     pass(400);
-    click(272.0, row(0.0));
+    click(300.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
     snap("a dropped text");
     ui.global::<Shelf>().set_text("Words from a web page, shorter".into());
@@ -741,12 +754,30 @@ fn main() {
     snap("shelf, mouse on a picture with text");
     click(280.0, row(0.0));
     view.dispatch_event(WindowEvent::PointerExited);
-    snap("the text in a picture");
+    snap("a snap from the shelf");
     ui.global::<Look>().set_dark(true);
+    snap("a snap from the shelf, dark");
+    ui.global::<Shelf>().invoke_look(false);
     snap("the text in a picture, dark");
     ui.global::<Look>().set_dark(false);
+    snap("the text in a picture");
     ui.global::<Shelf>().set_text("".into());
     snap("the text in a picture, empty");
+    ui.global::<Shelf>().invoke_look(true);
+    too_many_pins(true);
+    ui.global::<Shelf>().invoke_pin_open();
+    snap("a snap from the shelf, too many pins");
+    too_many_pins(false);
+    pass(5000);
+    ui.global::<Shelf>().invoke_close_text();
+    pass(700);
+    snap_is(Some(chat(logical(820.0), logical(150.0))));
+    click(280.0, row(0.0));
+    view.dispatch_event(WindowEvent::PointerExited);
+    snap("a wide snap from the shelf");
+    ui.global::<Shelf>().invoke_look(false);
+    snap("the text in a wide snap");
+    snap_is(Some(chat(logical(340.0), logical(210.0))));
     ui.global::<Shelf>().invoke_close_text();
     let table = Load::Text(
         "Item\tCount\tPrice\nPrinter paper\t2\t1,250.00\nInk\t12\t980.50\nTotal\t\t2,230.50".into(),
@@ -1109,6 +1140,7 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
             [
                 "Copy picture",
                 "Copy text",
+                "Remind me",
                 "Crop",
                 "Draw",
                 "Rename",
@@ -1117,10 +1149,15 @@ fn pins(scale: f32, card: Pixels, mut done: impl FnMut(&str, &[PremultipliedRgba
                 "Unpin",
             ]
             .as_slice(),
-            5,
+            6,
             false,
         ),
-        ("small pin list, dark", ["Open", "Copy picture", "Keep on the shelf", "Unpin"].as_slice(), 2, true),
+        (
+            "small pin list, dark",
+            ["Open", "Copy picture", "Remind me", "Keep on the shelf", "Unpin"].as_slice(),
+            3,
+            true,
+        ),
     ] {
         let list = PinList::new().unwrap();
         let view = newest_view();

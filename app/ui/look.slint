@@ -79,6 +79,11 @@ export global Look {
     // A text that is pinned. It's paper, so it stays light.
     out property <color> note: #fbf7ec;
     out property <color> note-text: #1b1c1e;
+    // The box that the cat sits in, at the end of the settings.
+    out property <color> box-front: dark ? #c9a274 : #dcb88c;
+    out property <color> box-flap: dark ? #b38c5f : #c79f72;
+    out property <color> box-back: dark ? #8d6844 : #a87f55;
+    out property <color> box-ink: dark ? #3f2c19 : #5a4128;
     // The pens for a pin until someone picks other colours, and the line around each. The same as in
     // core/src/pinned.rs, where the ones to pick from are.
     out property <color> pen-red: #d92d20;

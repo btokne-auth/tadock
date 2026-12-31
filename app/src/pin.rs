@@ -7,15 +7,15 @@
 use crate::book::{Book, Shown, first_width};
 use crate::clipboard::{copy, copy_picture};
 use crate::computer::{
-    or_sorry, pictures_folder, read_pixels, read_snap, save_pixels, say_sorry, shot_pixels, wide,
+    Laptop, or_sorry, pictures_folder, read_pixels, read_snap, save_pixels, say_sorry, shot_pixels, wide,
 };
 use crate::convert::Why;
 use crate::keyboard::{Keyboard, held};
 use crate::note::Note;
 use crate::picture::Picture;
-use crate::pinned::{Fed, Feed, Pinning, Pixels, Sheet, ToPin, inks, offer, tidy_name};
+use crate::pinned::{Fed, Feed, Pinning, Pixels, Reminded, Sheet, ToPin, inks, offer, tidy_name};
 use crate::reader::Shot;
-use crate::reminders::Pictures;
+use crate::reminders::{Computer as _, Pictures};
 use crate::show::{Answer, Shower};
 use crate::turned::turned;
 use crate::window::{
@@ -34,6 +34,7 @@ use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use tadock_core::Moment;
 use tadock_core::convert::Kind;
 use tadock_core::files;
 use tadock_core::pinned::{Bookmark, Crop, Details, MOST_PINS, Pen, beside_panel, free_spot};
@@ -51,6 +52,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub const UNPIN: u32 = WM_APP + 5;
 /// The same when a pin goes on the shelf.
 pub const FEED: u32 = WM_APP + 12;
+/// And for a reminder about it. The pin stays.
+pub const REMIND: u32 = WM_APP + 17;
 /// Sent to the pin when something in the list was picked. This waits until that click is over.
 const PICKED: u32 = WM_APP + 1;
 /// The same after a click on the pen that is picked already, with its number.
@@ -374,6 +377,8 @@ pub struct Pin {
     /// The text in it.
     words: String,
     origin: Origin,
+    /// When it was put on the screen.
+    since: Moment,
     /// It was cropped or drawn on since it's on the screen.
     changed: Cell<bool>,
     /// Which time something shows in the place of its name.
@@ -570,6 +575,13 @@ pub fn keep(window: HWND) -> Option<Feed> {
     pin.keep()
 }
 
+/// What a reminder about this pin needs.
+pub fn to_remind(window: HWND) -> Option<Reminded> {
+    let pin = find(window)?;
+    pin.finish();
+    pin.to_remind()
+}
+
 /// It came from the shelf and is still there, so that's where it goes when it's closed.
 pub fn goes_back(window: HWND) -> bool {
     find(window).is_some_and(|pin| pin.on_shelf().is_some())
@@ -696,6 +708,7 @@ impl Pin {
             sheet: RefCell::new(sheet),
             words: words.into(),
             origin,
+            since: Laptop.now(),
             changed: Cell::new(false),
             said: Cell::new(0),
             mode: Cell::new(PinMode::Open),
@@ -1323,10 +1336,11 @@ impl Pin {
 
     fn show_list(&self) {
         let text = (!self.words.is_empty()).then_some(Act::CopyText);
-        let (small, copies) = (self.mode.get() == PinMode::Small, [Some(Act::CopyPicture), text]);
+        let both = [Some(Act::CopyPicture), text, Some(Act::Remind)].into_iter().flatten();
+        let small = self.mode.get() == PinMode::Small;
         let first: Vec<Act> = match small {
-            true => [Act::Open].into_iter().chain(copies.into_iter().flatten()).collect(),
-            false => copies.into_iter().flatten().chain([Act::Crop, Act::Draw, Act::Rename]).collect(),
+            true => [Act::Open].into_iter().chain(both).collect(),
+            false => both.chain([Act::Crop, Act::Draw, Act::Rename]).collect(),
         };
         // Taking off something from the shelf, or putting it back there, is the same.
         let back = self.on_shelf().is_some();
@@ -1348,6 +1362,9 @@ impl Pin {
                     self.say("Text copied", false);
                 }
             }
+            Act::Remind => unsafe {
+                PostMessageW(self.owner, REMIND, self.pane.hwnd as WPARAM, 0);
+            },
             Act::Crop => self.start_crop(),
             Act::Draw => self.start_draw(),
             Act::Rename => self.start_name(),
@@ -1383,6 +1400,25 @@ impl Pin {
             Origin::Kept(fed) => on_shelf(fed.id?, What::Picture, &fed.path.to_string_lossy()),
             Origin::Shelf(Pages { on, .. }) => on_shelf(on.id, on.what, &on.value),
         }
+    }
+
+    fn to_remind(&self) -> Option<Reminded> {
+        let name = self.name();
+        let file = match &self.origin {
+            Origin::Shelf(_) if self.waits() => return None,
+            Origin::Shelf(pages) => {
+                let on = self.on_shelf().unwrap_or(pages.on.clone());
+                let name = if name == pages.name { on.name } else { name.into() };
+                return Some(Reminded::Kept(Shelved { name, ..on }));
+            }
+            Origin::Snap(file) => file.as_deref(),
+            Origin::Kept(fed) => Some(fed.path.as_path()),
+        };
+        // It may be from days ago, and only its file knows that.
+        let age = file.and_then(|file| Laptop.age(file));
+        let then = age.map_or(self.since, |age| Laptop.now().plus(-age));
+        let picture = self.sheet.borrow().looks();
+        Some(Reminded::Snap { name: name.into(), words: self.words.clone(), picture, then })
     }
 
     fn keep(&self) -> Option<Feed> {
@@ -1817,6 +1853,7 @@ enum Act {
     Open,
     CopyPicture,
     CopyText,
+    Remind,
     Crop,
     Draw,
     Rename,
@@ -1827,10 +1864,11 @@ enum Act {
 }
 
 impl Act {
-    const ALL: [Act; 10] = [
+    const ALL: [Act; 11] = [
         Act::Open,
         Act::CopyPicture,
         Act::CopyText,
+        Act::Remind,
         Act::Crop,
         Act::Draw,
         Act::Rename,
@@ -1845,6 +1883,7 @@ impl Act {
             Act::Open => "Open",
             Act::CopyPicture => "Copy picture",
             Act::CopyText => "Copy text",
+            Act::Remind => "Remind me",
             Act::Crop => "Crop",
             Act::Draw => "Draw",
             Act::Rename => "Rename",

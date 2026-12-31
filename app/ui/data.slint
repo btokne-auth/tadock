@@ -315,6 +315,7 @@ export global Shelf {
     callback pin(int); // on the screen, and it stays on the shelf, too
     callback pull(int); // the mouse holds it, and pulls it out of the panel
     callback copy-words(int);
+    callback remind(int); // the calendar for a new reminder about it
     callback open(int);
     callback remove(int);
     callback keep(int); // the green button, whatever it says
@@ -322,8 +323,17 @@ export global Shelf {
     callback rename(int);
     callback add();
 
-    // The screen with a text that is on the shelf.
+    // The screen with something that is open: a text, a text file, or a snap with the text in it.
     in property <Kept> text-of; // a file, a picture or a text
+    in property <View> view; // the snap
+    in property <bool> looks; // the snap shows, and not its text
+    in property <bool> both; // it has a text, so there's something to switch to
+    in property <bool> picture-copied;
+    in property <string> sorry; // "10 pins already. Unpin one first."
+    callback look(bool); // the snap, or its text
+    callback copy-picture();
+    callback pin-open();
+    callback remind-open();
     in property <string> text-name; // empty if it has no name of its own
     in-out property <string> text; // a change is saved when this closes. What is in a file can't be changed here
     in property <bool> text-copied;
@@ -457,6 +467,10 @@ export global Settings {
     in property <int> learning; // which one waits for new keys. 1: open, 2: snap
     in-out property <string> cat-name; // what the user calls the cat
     in property <string> version;
+    in property <string> released; // "Dec 27, 2026"
+    in property <string> age; // "5 weeks old". Empty for the first month
+    in property <bool> opens; // the browser is on its way
+    callback check-updates();
     callback set-start(bool);
     callback set-sound(int);
     callback set-volume(int);

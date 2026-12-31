@@ -2,7 +2,7 @@
 import { Cat, Look } from "look.slint";
 import { CatOnLedge, Mood } from "cat.slint";
 import { Box, Button, Choices, Drawings, Group, Icon, IconButton, Lost, Mat, More, Ring, Setting, Switch, Typing } from "parts.slint";
-import { MadeWithSlint } from "badge.slint";
+import { AboutCard } from "about.slint";
 import { Card, Saving, Settings, Sign, Snap } from "data.slint";
 import { Time } from "list.slint";
 
@@ -221,25 +221,26 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <[int]> rows: [3, 3, 2, 5]; // how many every group has. The six cats are as tall as two
-    property <length> space: room - 136px;
+    property <[int]> rows: [3, 3, 2, 5, 3]; // how many every group has. The six cats are as tall as two, and the last one as three
+    property <length> space: room - 102px;
     property <length> pulled; // how far down it was scrolled
     property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
     property <int> end: root.end-from(above); // the first one that doesn't fit anymore
     // How far down it goes: until the last group shows.
-    property <int> last: root.between(0, 4) <= space ? 0 : root.between(1, 4) <= space ? 1 : root.between(2, 4) <= space ? 2 : 3;
+    property <int> last: root.between(0, 5) <= space ? 0 : root.between(1, 5) <= space ? 1 : root.between(2, 5) <= space ? 2 : root.between(3, 5) <= space ? 3 : 4;
     // The same size wherever it is scrolled to.
-    property <length> groups-h: max(root.fits(0), root.fits(1), root.fits(2), root.fits(3));
-    out property <length> full-h: 136px + groups-h;
+    property <length> groups-h: max(root.fits(0), root.fits(1), root.fits(2), root.fits(3), root.fits(4));
+    out property <length> full-h: 102px + groups-h;
     pure function tall(group: int) -> length { return 30px + rows[group] * 36px; }
     // From the top of one group to the top of another one.
     pure function between(from: int, to: int) -> length {
         return (from <= 0 && to > 0 ? root.tall(0) : 0px) + (from <= 1 && to > 1 ? root.tall(1) : 0px)
-            + (from <= 2 && to > 2 ? root.tall(2) : 0px) + (from <= 3 && to > 3 ? root.tall(3) : 0px);
+            + (from <= 2 && to > 2 ? root.tall(2) : 0px) + (from <= 3 && to > 3 ? root.tall(3) : 0px)
+            + (from <= 4 && to > 4 ? root.tall(4) : 0px);
     }
     pure function end-from(from: int) -> int {
-        return root.between(from, 4) <= space ? 4 : root.between(from, 3) <= space && from < 3 ? 3
-            : root.between(from, 2) <= space && from < 2 ? 2 : from + 1;
+        return root.between(from, 5) <= space ? 5 : root.between(from, 4) <= space && from < 4 ? 4
+            : root.between(from, 3) <= space && from < 3 ? 3 : root.between(from, 2) <= space && from < 2 ? 2 : from + 1;
     }
     pure function fits(from: int) -> length { return from > last ? 0px : root.between(from, root.end-from(from)); }
     callback back();
@@ -325,7 +326,7 @@ export component SettingsScreen inherits Rectangle {
         // One row for every tool, in the order of the buttons along the bottom. A tool that needs more gets a page
         // of its own, like the first one, so this never gets longer than the screen.
         Group {
-            y: root.between(above, 3); visible: end > 3;
+            y: root.between(above, 3); visible: above <= 3 && end > 3;
             rows: 5;
             name: "Tools";
             Page { y: 24px; first: true; name: "Notifications"; picked: Settings.sound-line; open => { root.notices(); } }
@@ -357,8 +358,12 @@ export component SettingsScreen inherits Rectangle {
                 }
             }
         }
+        Group {
+            y: root.between(above, 4); visible: end > 4;
+            rows: 3;
+            name: "About";
+            AboutCard { y: 24px; }
+        }
     }
-    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 4; shown: end - above; above: root.above; }
-    Text { x: 26px; y: full-h - 38px; height: 28px; text: "TaDock " + Settings.version; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-    MadeWithSlint { x: parent.width - self.width - 14px; y: full-h - 38px; }
+    More { x: parent.width - 8px; y: 120px; height: groups-h - 30px; all: 5; shown: end - above; above: root.above; }
 }

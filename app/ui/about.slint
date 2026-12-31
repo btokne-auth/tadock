@@ -1,0 +1,73 @@
+// The end of the settings: the user's cat in a box with its name on it, and which TaDock this is.
+import { Look } from "look.slint";
+import { CatHead, CatPaws, Mood, PawPrint } from "cat.slint";
+import { Button, Drawings } from "parts.slint";
+import { MadeWithSlint } from "badge.slint";
+import { Settings } from "data.slint";
+
+component BoxShape inherits Path {
+    width: 96px;
+    height: 82px;
+    viewbox-width: 96;
+    viewbox-height: 82;
+}
+
+// The box stands on the edge of what is below it.
+component CatInBox inherits Rectangle {
+    in property <Mood> mood;
+    in property <float> look-x;
+    in property <float> look-y;
+    width: 96px;
+    height: 82px;
+    accessible-role: image;
+    accessible-label: "Your cat in a box";
+    BoxShape { commands: "M12 45L18 35H78L84 45Z"; fill: Look.box-back; }
+    CatHead { x: 20px; y: 13px; width: 56px; mood: mood; look-x: root.look-x; look-y: root.look-y; }
+    BoxShape { commands: "M12 44H84V82H12Z"; fill: Look.box-front; }
+    BoxShape { commands: "M12 44L3 51V62L12 56ZM84 44L93 51V62L84 56Z"; fill: Look.box-flap; }
+    Rectangle { x: 12px; y: 43.4px; width: 72px; height: 1.2px; background: Look.box-back; }
+    if Settings.cat-name != "": Text {
+        x: 17px; y: 54px; width: 62px; height: 24px;
+        text: Settings.cat-name;
+        color: Look.box-ink;
+        font-size: 13.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if Settings.cat-name == "": PawPrint { x: (parent.width - self.width) / 2; y: 57px; width: 22px; ink: Look.box-ink; }
+    CatPaws { x: 20px; y: 39.9px; width: 56px; }
+}
+
+export component AboutCard inherits Rectangle {
+    property <bool> old: Settings.age != "";
+    height: 108px;
+    Text { x: 14px; y: 13px; height: 21px; text: "TaDock " + Settings.version; color: Look.text; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    // It opens a page in the browser. TaDock itself never looks for anything on the internet.
+    Text {
+        x: 14px; y: 34px; height: 18px;
+        text: Settings.opens ? "Opening your browser" : check.has-hover ? "Opens in your browser" : old ? Settings.age + ". There may be a newer one." : "Released " + Settings.released;
+        color: Look.muted;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    check := Button {
+        x: 14px; y: 64px; width: self.min-width; height: 30px;
+        radius: 8px;
+        pad: 11px;
+        size: 13px;
+        text: "Check for updates";
+        icon: Drawings.out;
+        main: old;
+        clicked => { Settings.check-updates(); }
+    }
+    MadeWithSlint { x: check.x + check.width + 10px; y: 65px; }
+    CatInBox {
+        x: parent.width - self.width - 14px; y: parent.height - self.height - 1px;
+        // It naps like at the top of the screen, and looks at what the mouse does.
+        mood: check.has-hover || old ? Mood.awake : Mood.asleep;
+        look-x: check.has-hover ? -1 : 0;
+        look-y: check.has-hover ? 0.5 : 0;
+    }
+}

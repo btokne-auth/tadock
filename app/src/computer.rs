@@ -1,6 +1,6 @@
 //! What TaDock asks Windows for: the time, an alarm, the sound, and starting with the laptop.
 
-use crate::clipboard::{MOST_LETTERS, copy, copy_file, is_secret, paste};
+use crate::clipboard::{MOST_LETTERS, copy, copy_file, copy_picture, is_secret, paste};
 use crate::pin;
 use crate::pinned::{Pinning, Pixels, ToPin};
 use crate::reader::Shot;
@@ -187,6 +187,14 @@ impl Computer for Laptop {
         or_sorry(copy_file(our_window(), path))
     }
 
+    fn copy_picture(&self, path: &Path) -> bool {
+        let Some(picture) = read_pixels(path) else {
+            say_sorry("The picture isn’t there anymore, so nothing was copied.");
+            return false;
+        };
+        or_sorry(copy_picture(our_window(), &picture))
+    }
+
     fn there(&self, path: &Path) -> bool {
         far_away(path) || path.exists()
     }
@@ -197,6 +205,11 @@ impl Computer for Laptop {
 
     fn size(&self, path: &Path) -> u64 {
         std::fs::metadata(path).map_or(0, |about| about.len())
+    }
+
+    fn age(&self, path: &Path) -> Option<i64> {
+        let changed = std::fs::metadata(path).ok()?.modified().ok()?;
+        Some((changed.elapsed().ok()?.as_secs() / 60) as i64)
     }
 
     fn save_snap(&self, name: &str) -> Option<PathBuf> {
@@ -212,6 +225,16 @@ impl Computer for Laptop {
         let lost = move |path, why| send(window, LOST, 0, (path, in_short(&why)));
         let shot = last_shot().ok_or("The picture is gone.")?;
         write_shot(Pictures::Reminders, name, shot, lost).map_err(|why| in_short(&why))
+    }
+
+    fn keep_copy(&self, path: &Path, name: &str) -> Result<PathBuf, &'static str> {
+        finish_writing(); // it may be from a moment ago
+        let gone = |why: Error| match why.kind() {
+            ErrorKind::NotFound => "The picture is gone.",
+            _ => "Windows couldn’t open it.",
+        };
+        let bytes = std::fs::read(path).map_err(gone)?;
+        save_in(Pictures::Reminders, name, &ending(path), &bytes).map_err(|why| in_short(&why))
     }
 
     fn picture_size(&self, file: Option<&Path>) -> Option<(u32, u32)> {
@@ -245,12 +268,8 @@ impl Computer for Laptop {
     }
 
     fn save_picture(&self, name: &str, bytes: &[u8]) -> Option<PathBuf> {
-        let folder = pictures_folder(Pictures::Shelf)?;
         let (stem, ending) = name.rsplit_once('.')?;
-        std::fs::create_dir_all(&folder)
-            .and_then(|()| files::save(&folder, stem, ending, bytes))
-            .inspect_err(|why| self.trouble(&why.to_string()))
-            .ok()
+        save_in(Pictures::Shelf, stem, ending, bytes).inspect_err(|why| self.trouble(&why.to_string())).ok()
     }
 
     fn text_in(&self, path: &Path) -> Result<String, &'static str> {
@@ -365,11 +384,19 @@ fn in_short(why: &Error) -> &'static str {
 pub fn save_pixels(name: &str, picture: &Pixels) -> Option<PathBuf> {
     let pixels = picture.as_bytes().chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
     let bytes = Picture { w: picture.width() as usize, h: picture.height() as usize, pixels }.to_png();
-    let folder = pictures_folder(Pictures::Shelf)?;
-    std::fs::create_dir_all(&folder)
-        .and_then(|()| files::save(&folder, name, "png", &bytes))
-        .inspect_err(|why| Laptop.trouble(&why.to_string()))
-        .ok()
+    save_in(Pictures::Shelf, name, "png", &bytes).inspect_err(|why| Laptop.trouble(&why.to_string())).ok()
+}
+
+/// Saves a picture in one of TaDock's own folders.
+fn save_in(folder: Pictures, name: &str, ending: &str, bytes: &[u8]) -> Io<PathBuf> {
+    let folder = pictures_folder(folder).ok_or(ErrorKind::NotFound)?;
+    std::fs::create_dir_all(&folder)?;
+    files::save(&folder, name, ending, bytes)
+}
+
+/// "png"
+fn ending(path: &Path) -> String {
+    path.extension().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// None if it's gone, or not a picture that TaDock saved.
@@ -379,7 +406,7 @@ pub fn read_pixels(path: &Path) -> Option<Pixels> {
 
 /// Only the start of the file is needed for this.
 fn png_size(path: &Path) -> Option<(u32, u32)> {
-    let mut start = [0; 24];
+    let mut start = [0; 29];
     std::fs::File::open(path).ok()?.read_exact(&mut start).ok()?;
     Picture::png_size(&start)
 }
@@ -397,10 +424,11 @@ pub fn read_snap(path: &Path) -> Option<Pixels> {
     picture.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255).then(|| pixels_of(picture))
 }
 
+/// What is see-through in it becomes white.
 fn pixels_of(picture: Picture) -> Pixels {
     let mut pixels = Pixels::new(picture.w as u32, picture.h as u32);
     for (new, old) in pixels.make_mut_bytes().chunks_exact_mut(3).zip(picture.pixels.chunks_exact(4)) {
-        new.copy_from_slice(&old[..3]);
+        new.copy_from_slice(&Picture::on_paper(old));
     }
     pixels
 }
@@ -412,6 +440,12 @@ pub fn shot_pixels(shot: &Shot) -> Pixels {
         new.copy_from_slice(&[old[2], old[1], old[0]]);
     }
     pixels
+}
+
+/// The other way round, so it can be used like the last snap.
+pub fn shot_of(picture: &Pixels) -> Shot {
+    let pixels = picture.as_bytes().chunks_exact(3).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    Shot { w: picture.width() as usize, h: picture.height() as usize, pixels }
 }
 
 /// Where screenshots are that only exist on the shelf, and where a reminder keeps its own.
@@ -442,15 +476,11 @@ fn others(folder: Pictures, except: &[PathBuf]) -> Vec<PathBuf> {
 /// The saved list was damaged. These are the pictures for the shelf, also the ones of reminders that aren't in the
 /// list anymore. `known` are the ones that still are.
 pub fn lost_pictures(known: &[PathBuf]) -> Vec<PathBuf> {
-    if let Some(shelf) = pictures_folder(Pictures::Shelf)
-        && std::fs::create_dir_all(&shelf).is_ok()
-    {
-        for path in others(Pictures::Reminders, known) {
-            let name = path.file_stem().unwrap_or_default().to_string_lossy();
-            let _ = std::fs::read(&path)
-                .and_then(|bytes| files::save(&shelf, &name, "png", &bytes))
-                .and_then(|_| std::fs::remove_file(&path));
-        }
+    for path in others(Pictures::Reminders, known) {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let _ = std::fs::read(&path)
+            .and_then(|bytes| save_in(Pictures::Shelf, &name, &ending(&path), &bytes))
+            .and_then(|_| std::fs::remove_file(&path));
     }
     pictures_in(Pictures::Shelf)
 }

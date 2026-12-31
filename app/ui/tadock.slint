@@ -218,7 +218,7 @@ export component TaDock inherits Window {
         : mode == Mode.case ? { w: 424px, h: case.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.convert ? { w: 424px, h: convert.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.shelf ? { w: 424px, h: shelf.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
-        : mode == Mode.text ? { w: 424px, h: text.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
+        : mode == Mode.text ? { w: text.full-w, h: text.full-h, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
         : mode == Mode.dropped && Dropped.pin ? { w: 300px, h: 76px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
         : mode == Mode.dropped ? { w: 384px, h: 124px, r: 24px, top: 58px, cat: 88px, cat-x: 20px, cat-y: -49px, tail: 0.95 }
         : mode == Mode.making ? { w: 324px, h: 62px, r: 22px, top: 48px, cat: 68px, cat-x: 20px, cat-y: -37px, tail: 0.81 }
@@ -456,7 +456,7 @@ export component TaDock inherits Window {
             }
             Screen {
                 on: mode == Mode.text;
-                x: 0px; y: 0px; width: 424px; height: text.full-h;
+                x: 0px; y: 0px; width: text.full-w; height: text.full-h;
                 text := TextScreen { room: screen-h - 48px - 12px; }
             }
             // They stay at the bottom edge while the panel grows and shrinks.

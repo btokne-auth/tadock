@@ -7,6 +7,7 @@ use crate::drawer::{COPIED, FRESH, close};
 use crate::pinned::{Fed, Feed, Pinning, ToPin};
 use crate::reminders::{Computer, Pictures, Wish, on};
 use crate::rows::{Part, ROWS, show};
+use crate::viewer::Viewer;
 use crate::{Kept, Mode, Shelf as Screen, Shelved as Row, TaDock};
 use slint::{ComponentHandle, Global, Model, ModelRc, Timer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -16,7 +17,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 use tadock_core::convert::Kind;
 use tadock_core::pinned::{Details, is_own, is_pin, too_many_pins};
-use tadock_core::store::{Shelved, Store, What};
+use tadock_core::store::{About, Shelved, Store, What};
 use tadock_core::{files, say};
 
 /// How long something that was removed can be taken back.
@@ -70,6 +71,7 @@ pub struct Shelf {
     ui: slint::Weak<TaDock>,
     store: Rc<Store>,
     computer: Rc<dyn Computer>,
+    viewer: Rc<Viewer>,
     rows: Rc<VecModel<Row>>,
     part: Part,
     copied: Cell<i64>,
@@ -82,8 +84,10 @@ pub struct Shelf {
     note: RefCell<Option<Note>>,
     /// The last one that got another name or text, the way it was before. The number says which change it was.
     changed: RefCell<Option<(u32, Shelved)>>,
-    /// The text that is open, and the one on the shelf that it's from.
+    /// The snap or the text that is open.
     open: RefCell<Option<Shelved>>,
+    /// Another page opened in front of the text of this snap, so that's where it goes back. 0 is none.
+    on_text: Cell<i64>,
     /// Removed, but they can still come back. Each time has its own number.
     leaving: RefCell<Vec<(u32, i64)>>,
     count: Cell<u32>,
@@ -143,7 +147,7 @@ fn has_words(on: &Shelved) -> bool {
 }
 
 /// Its name. Empty for a text that is only called the way it starts.
-fn own_name(on: &Shelved) -> &str {
+pub fn own_name(on: &Shelved) -> &str {
     if on.what == What::Text && on.name == in_short(&on.value) { "" } else { &on.name }
 }
 
@@ -170,13 +174,28 @@ fn place(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// The same as when it was dropped.
+pub fn load(on: Shelved) -> Load {
+    match on.what {
+        What::File | What::Picture => Load::Files(vec![on.value.into()]),
+        What::Link => Load::Link { address: on.value, name: on.name },
+        What::Text => Load::Text(on.value),
+    }
+}
+
+/// The picture of a snap, and the text in it.
+pub fn about(on: &Shelved) -> About {
+    About { words: on.words.clone(), ..About::new(on.what, &on.value) }
+}
+
 impl Shelf {
-    pub fn new(ui: &TaDock, store: Rc<Store>, computer: Rc<dyn Computer>) -> Rc<Shelf> {
+    pub fn new(ui: &TaDock, store: Rc<Store>, computer: Rc<dyn Computer>, viewer: Rc<Viewer>) -> Rc<Shelf> {
         let shelf = Rc::new_cyclic(|me| Shelf {
             me: me.clone(),
             ui: ui.as_weak(),
             store,
             computer,
+            viewer,
             rows: Rc::default(),
             part: Part::of(ROWS),
             copied: Cell::new(0),
@@ -186,6 +205,7 @@ impl Shelf {
             note: RefCell::default(),
             changed: RefCell::default(),
             open: RefCell::default(),
+            on_text: Cell::new(0),
             leaving: RefCell::default(),
             count: Cell::new(0),
         });
@@ -206,6 +226,9 @@ impl Shelf {
             on_start_rename => |shelf, id| shelf.start_rename(id as i64);
             on_rename => |shelf, id| shelf.rename(id as i64);
             on_add => |shelf| shelf.add();
+            on_look => |shelf, picture| shelf.look(picture);
+            on_copy_picture => |shelf| shelf.copy_picture();
+            on_pin_open => |shelf| shelf.pin_open();
             on_copy_text => |shelf| shelf.copy_text();
             on_open_file => |shelf| shelf.open_file();
             on_close_text => |shelf| shelf.close_text();
@@ -554,7 +577,7 @@ impl Shelf {
     // What a row can do
 
     /// Still on the shelf. If it's a file that isn't there anymore, the row says so and this is None.
-    fn get(&self, id: i64) -> Option<Shelved> {
+    pub fn get(&self, id: i64) -> Option<Shelved> {
         let on = self.saved(self.store.on_shelf(id))?.filter(|on| !on.gone)?;
         if is_file(&on) && !self.computer.there(Path::new(&on.value)) {
             self.say(id, "Not found", SORRY, false);
@@ -578,7 +601,16 @@ impl Shelf {
     /// On the screen, and it stays on the shelf, too. It looks the way it was there the last time. A picture, a PDF
     /// or a text can be cropped and drawn on there, and that doesn't change the file.
     fn pin(&self, id: i64) {
-        let Some(on) = self.get(id).filter(|on| self.can_pin(on)) else { return };
+        match self.start_pin(id) {
+            Some(Pinning::Shows) => self.ui().invoke_fold(),
+            Some(Pinning::Opens) => self.say(id, "Opening", PINNING, true),
+            Some(Pinning::TooMany) => self.say(id, &too_many_pins(), SORRY, false),
+            None => {} // its row says why
+        }
+    }
+
+    fn start_pin(&self, id: i64) -> Option<Pinning> {
+        let on = self.get(id).filter(|on| self.can_pin(on))?;
         let what = if on.what == What::Picture && is_own(&on.pin) {
             let (path, details) = (on.value.into(), on.pin);
             ToPin::Kept(Fed { id: Some(id), name: on.name, words: on.words, path, details })
@@ -586,17 +618,13 @@ impl Shelf {
             // The end of a file's name says nothing about what is on the screen.
             let name = if on.what == What::File { parts(Path::new(&on.value)).0 } else { on.name.clone() };
             if on.what == What::Text || has_words(&on) {
-                let Some(text) = self.words(&on) else { return };
+                let text = self.words(&on)?;
                 ToPin::Text { on, name, text }
             } else {
                 ToPin::File { on, name }
             }
         };
-        match self.computer.pin(what) {
-            Pinning::Shows => self.ui().invoke_fold(),
-            Pinning::Opens => self.say(id, "Opening", PINNING, true),
-            Pinning::TooMany => self.say(id, &too_many_pins(), SORRY, false),
-        }
+        Some(self.computer.pin(what))
     }
 
     /// It's on the screen now, or it couldn't be opened and the row says why.
@@ -626,15 +654,10 @@ impl Shelf {
 
     /// The mouse pulls it out of the panel, to another app. It stays on the shelf, too.
     fn pull(&self, id: i64) {
-        let Some(on) = self.get(id) else { return };
-        let load = match on.what {
-            // A file that isn't there anymore says so on its row already.
-            What::File | What::Picture if !self.computer.there(Path::new(&on.value)) => return,
-            What::File | What::Picture => Load::Files(vec![on.value.into()]),
-            What::Link => Load::Link { address: on.value, name: on.name },
-            What::Text => Load::Text(on.value),
-        };
-        self.computer.pull(load);
+        // A file that isn't there anymore says so on its row.
+        if let Some(on) = self.get(id) {
+            self.computer.pull(load(on));
+        }
     }
 
     /// Copies the text in it, and not the file or the picture.
@@ -675,25 +698,34 @@ impl Shelf {
         None
     }
 
+    /// A snap and a text open right here. Everything else opens in its own app.
     fn open(&self, id: i64) {
         let Some(on) = self.get(id) else { return };
+        let on_text = self.on_text.replace(0) == id;
+        let looks = self.viewer.shelved((on.what == What::Picture).then(|| about(&on)));
         match on.what {
-            What::Text => return self.show_text(on),
-            What::File if has_words(&on) => return self.show_text(on),
-            What::Picture if !on.words.is_empty() => return self.show_text(on),
+            _ if looks => return self.show(on, !on_text),
+            What::Text => return self.show(on, false),
+            What::File if has_words(&on) => return self.show(on, false),
+            What::Picture if !on.words.is_empty() => return self.show(on, false),
             What::File | What::Picture => self.computer.open(Path::new(&on.value)),
             What::Link => self.computer.open_link(&on.value),
         }
         self.say(id, "Opening", OPENING, true);
     }
 
-    // The screen with a text
+    // The screen with a snap or a text
 
-    /// Text opens right here, where it can be changed and copied, or become a snippet.
-    fn show_text(&self, on: Shelved) {
+    /// A snap shows its picture first, and its text is one click away. A text can be changed and copied, or become
+    /// a snippet.
+    fn show(&self, on: Shelved, looks: bool) {
         let Some(text) = self.words(&on) else { return };
         let ui = self.ui();
         let screen = Screen::get(&ui);
+        screen.set_looks(looks);
+        screen.set_both(on.what == What::Picture && !text.is_empty());
+        screen.set_picture_copied(false);
+        screen.set_sorry("".into());
         screen.set_text_of(match on.what {
             What::File => Kept::File,
             What::Picture => Kept::Picture,
@@ -704,6 +736,27 @@ impl Shelf {
         screen.set_text_copied(false);
         *self.open.borrow_mut() = Some(on);
         ui.invoke_open_text();
+    }
+
+    /// The picture of the snap that is open, or its text.
+    fn look(&self, picture: bool) {
+        let ui = self.ui();
+        Screen::get(&ui).set_looks(picture);
+        ui.invoke_open_text();
+    }
+
+    /// The picture of the snap that is open can't be read. Its text is still good, or its own app may know more.
+    pub fn no_picture(&self) {
+        let Some(id) = self.open.borrow().as_ref().map(|on| on.id) else { return };
+        self.viewer.shelved(None);
+        if Screen::get(&self.ui()).get_both() {
+            return self.look(false);
+        }
+        self.close_text();
+        if let Some(on) = self.get(id) {
+            self.computer.open(Path::new(&on.value));
+            self.say(id, "Opening", OPENING, true);
+        }
     }
 
     /// Saves the text that is open, if it was changed. With nothing in it, the old one stays.
@@ -721,10 +774,22 @@ impl Shelf {
         }
     }
 
-    /// Another page opens in front of the text for a moment. What was changed in it is saved.
+    /// Another page opens in front of it for a moment. What was changed in the text is saved.
     pub fn leave_text(&self) -> Option<i64> {
         self.save_change();
-        self.open.take().map(|on| on.id)
+        let id = self.open.take()?.id;
+        self.on_text.set(if Screen::get(&self.ui()).get_looks() { 0 } else { id });
+        Some(id)
+    }
+
+    /// Back from the calendar, to the snap that was open there, or to the list.
+    pub fn back_to(&self, open: Option<i64>) {
+        if let Some(id) = open {
+            self.open(id);
+        }
+        if self.ui().get_mode() != Mode::Text {
+            self.close_text();
+        }
     }
 
     /// A name for a snippet or a file, and the text.
@@ -747,14 +812,44 @@ impl Shelf {
 
     fn copy_text(&self) {
         self.save_change();
+        if self.computer.copy(&Screen::get(&self.ui()).get_text()) {
+            self.open_copied(|screen, copied| screen.set_text_copied(copied));
+        }
+    }
+
+    /// The picture itself, for a chat or a document.
+    fn copy_picture(&self) {
+        self.save_change();
+        let path = self.open.borrow().as_ref().map(|on| PathBuf::from(&on.value));
+        if path.is_some_and(|path| self.computer.copy_picture(&path)) {
+            self.open_copied(|screen, copied| screen.set_picture_copied(copied));
+        }
+    }
+
+    fn open_copied(&self, say: fn(&Screen, bool)) {
         let ui = self.ui();
-        let screen = Screen::get(&ui);
-        if self.computer.copy(&screen.get_text()) {
-            screen.set_text_copied(true);
-            ui.set_aside(true);
-            self.later(COPIED, |shelf| {
-                close(&shelf.ui(), Mode::Text);
-            });
+        say(&Screen::get(&ui), true);
+        ui.set_aside(true);
+        self.later(COPIED, move |shelf| {
+            let ui = shelf.ui();
+            if !close(&ui, Mode::Text) {
+                say(&Screen::get(&ui), false);
+            }
+        });
+    }
+
+    /// The same as Pin on its row.
+    fn pin_open(&self) {
+        self.save_change();
+        let Some(id) = self.open.borrow().as_ref().map(|on| on.id) else { return };
+        match self.start_pin(id) {
+            Some(Pinning::Shows) => self.ui().invoke_fold(),
+            Some(Pinning::TooMany) => self.viewer.sorry(&too_many_pins()),
+            Some(Pinning::Opens) => {
+                self.close_text();
+                self.say(id, "Opening", PINNING, true);
+            }
+            None => self.close_text(), // its row says why
         }
     }
 
@@ -767,7 +862,7 @@ impl Shelf {
         self.ui().invoke_fold();
     }
 
-    fn close_text(&self) {
+    pub fn close_text(&self) {
         self.save_change();
         self.open.take();
         self.refresh();
@@ -925,6 +1020,7 @@ impl Shelf {
             self.clean_up();
         }
         self.copied.set(0);
+        self.on_text.set(0);
         self.note.take();
         self.save_change();
         self.open.take();

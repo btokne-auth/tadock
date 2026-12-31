@@ -1,5 +1,6 @@
 //! What a reminder is about: its picture, its file or its link. It shows on the calendar screen, on the card of a
-//! reminder that is due, and on the small banner. Looking at it never answers the reminder.
+//! reminder that is due, and on the small banner. Looking at it never answers the reminder. The picture of a snap on
+//! the shelf shows the same way.
 //!
 //! Like in `reminders.rs`, there is no Windows code in here, so it can be tested anywhere.
 
@@ -7,7 +8,7 @@ use crate::convert::name;
 use crate::pinned::{Pinning, Pixels, ToPin};
 use crate::reminders::{Computer, on};
 use crate::shelf::{OPENING, SORRY, spoken};
-use crate::{Card, Mode, Picker, Sign, TaDock, Thing, View};
+use crate::{Card, Mode, Picker, Shelf, Sign, TaDock, Thing, View};
 use slint::{ComponentHandle, Global, Image, SharedString, Timer};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -21,33 +22,38 @@ use tadock_core::view::{Place, Size, large, on_banner, on_calendar, on_card};
 const FADED: Duration = Duration::from_millis(600);
 /// The button says this for a moment, so nobody opens the same thing twice.
 const OPENS: &str = "Opening";
+/// As many as the largest screens have. A picture with more opens in its own app.
+const MOST_PIXELS: u64 = 1 << 25;
 
 /// What a reminder on the calendar screen is about.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Source {
     /// The last snap, with the text in it. Its picture is saved together with the reminder.
     Snap(String),
+    /// A picture that TaDock has somewhere else, like the one of a snap on the shelf. The reminder gets a copy of its
+    /// own when it's saved.
+    Copy(About),
     Saved(About),
 }
 
 impl Source {
-    fn is_picture(&self) -> bool {
-        !matches!(self, Source::Saved(about) if about.what != What::Picture)
+    fn about(&self) -> Option<&About> {
+        match self {
+            Source::Snap(_) => None,
+            Source::Copy(about) | Source::Saved(about) => Some(about),
+        }
     }
 
     /// Where the picture is. None is the last snap.
     fn file(&self) -> Option<&Path> {
-        match self {
-            Source::Snap(_) => None,
-            Source::Saved(about) => Some(Path::new(&about.value)),
-        }
+        self.about().map(|about| Path::new(&about.value))
     }
 
     /// The same for a pin. That one is a snap like any other, and the reminder keeps its own.
     fn to_pin(&self, name: SharedString) -> ToPin {
         let words = match self {
             Source::Snap(words) => words,
-            Source::Saved(about) => &about.words,
+            Source::Copy(about) | Source::Saved(about) => &about.words,
         };
         ToPin::Reminder { name: name.into(), words: words.clone(), file: self.file().map(PathBuf::from) }
     }
@@ -60,9 +66,11 @@ enum Frame {
     Large,
     Card,
     Banner,
+    /// A snap that is open on the shelf.
+    Shelf,
 }
 
-const FRAMES: [Frame; 4] = [Frame::Calendar, Frame::Large, Frame::Card, Frame::Banner];
+const FRAMES: [Frame; 5] = [Frame::Calendar, Frame::Large, Frame::Card, Frame::Banner, Frame::Shelf];
 
 /// The number of a reminder, and what it's about.
 type On = (i64, Option<About>);
@@ -75,7 +83,7 @@ pub struct Viewer {
     card: RefCell<Option<On>>,
     banner: RefCell<Option<On>>,
     /// The last picture that was asked for in every frame.
-    asked: [Cell<u32>; 4],
+    asked: [Cell<u32>; 5],
     /// The last time something was opened, or couldn't be pinned.
     opened: Cell<u32>,
     sorry: Cell<u32>,
@@ -142,26 +150,41 @@ impl Viewer {
         }
     }
 
+    /// TaDock can show it by itself, or could if it was still there. One from a web page can be any kind, and then it
+    /// opens in the app that the user has for it, like a file.
+    fn shows_here(&self, about: &About) -> bool {
+        let path = Path::new(&about.value);
+        let is_png = about.what == What::Picture && about.value.to_lowercase().ends_with(".png");
+        is_png && (self.computer.picture_size(Some(path)).is_some() || !self.computer.there(path))
+    }
+
+    fn shows(&self, source: &Source) -> bool {
+        source.about().is_none_or(|about| self.shows_here(about))
+    }
+
     fn thing(&self, about: &About) -> Thing {
         let (sign, path) = (self.sign(Some(about)), Path::new(&about.value));
         let (what, button) = match sign {
-            Sign::Picture => ("Picture".into(), "View picture"),
+            Sign::Picture if self.shows_here(about) => ("Picture".into(), "View picture"),
+            Sign::Picture => (name(path), "Open picture"),
             Sign::Link => (spoken(&about.value), "Open link"),
             Sign::Folder => (name(path), "Open folder"),
             _ => (name(path), "Open file"),
         };
-        let lost = match sign {
-            Sign::Link => false,
-            Sign::Picture => self.computer.picture_size(Some(path)).is_none(),
-            _ => !self.computer.there(path),
-        };
+        let lost = self.is_lost(about);
         Thing { sign, name: what.into(), lost, button: if lost { "" } else { button }.into() }
+    }
+
+    /// Its picture or its file isn't there anymore.
+    pub fn is_lost(&self, about: &About) -> bool {
+        about.what != What::Link && !self.computer.there(Path::new(&about.value))
     }
 
     /// What this screen is about.
     fn source(&self, frame: Frame) -> Option<Source> {
         let on = match frame {
             Frame::Calendar | Frame::Large => return self.calendar.borrow().clone(),
+            Frame::Shelf => return None, // `shelf.rs` knows
             Frame::Card => &self.card,
             Frame::Banner => &self.banner,
         };
@@ -175,6 +198,7 @@ impl Viewer {
             Frame::Large => Picker::get(&ui).get_large(),
             Frame::Card => Card::get(&ui).get_view(),
             Frame::Banner => Card::get(&ui).get_banner_view(),
+            Frame::Shelf => Shelf::get(&ui).get_view(),
         }
     }
 
@@ -185,6 +209,7 @@ impl Viewer {
             Frame::Large => Picker::get(&ui).set_large(view),
             Frame::Card => Card::get(&ui).set_view(view),
             Frame::Banner => Card::get(&ui).set_banner_view(view),
+            Frame::Shelf => Shelf::get(&ui).set_view(view),
         }
     }
 
@@ -194,6 +219,7 @@ impl Viewer {
             Frame::Calendar | Frame::Large => Picker::get(&ui).get_thing(),
             Frame::Card => Card::get(&ui).get_thing(),
             Frame::Banner => Card::get(&ui).get_banner_thing(),
+            Frame::Shelf => Thing::default(), // its row says what it is
         }
     }
 
@@ -203,6 +229,7 @@ impl Viewer {
             Frame::Calendar | Frame::Large => Picker::get(&ui).set_thing(thing),
             Frame::Card => Card::get(&ui).set_thing(thing),
             Frame::Banner => Card::get(&ui).set_banner_thing(thing),
+            Frame::Shelf => {}
         }
     }
 
@@ -222,7 +249,7 @@ impl Viewer {
                 Picker::get(&ui).set_beside(place == Place::Beside);
                 size
             }
-            Frame::Large => large(picture, room(48.0)),
+            Frame::Large | Frame::Shelf => large(picture, room(48.0)),
             Frame::Card => on_card(picture, ui.get_card_h(), room(52.0)),
             Frame::Banner => on_banner(picture, ui.get_goal_w(), room(48.0)),
         })
@@ -239,17 +266,19 @@ impl Viewer {
         self.computer.draw_picture(number, source.file(), (w as u32, h as u32));
     }
 
-    /// A picture is here, or it can't be read.
-    pub fn drawn(&self, number: u32, picture: Option<Pixels>) {
+    /// A picture is here, or it can't be read. False if that was the one of a snap on the shelf.
+    pub fn drawn(&self, number: u32, picture: Option<Pixels>) -> bool {
         let Some(frame) = FRAMES.into_iter().find(|frame| self.asked[*frame as usize].get() == number) else {
-            return; // another one was asked for since then
+            return true; // another one was asked for since then
         };
         let view = self.view(frame);
         match picture {
             _ if !view.open => {}
             Some(picture) => self.set_view(frame, View { picture: Image::from_rgb8(picture), ..view }),
+            None if frame == Frame::Shelf => return false,
             None => self.lost(frame),
         }
+        true
     }
 
     /// The picture was there a moment ago, but it isn't anymore, or it's damaged.
@@ -278,11 +307,13 @@ impl Viewer {
         self.set_thing(Frame::Calendar, Thing::default());
         Picker::get(&self.ui()).set_sorry("".into());
         match &source {
-            Some(source) if source.is_picture() => match self.size(Frame::Calendar, source) {
+            Some(source) if self.shows(source) => match self.size(Frame::Calendar, source) {
                 Some(size) => self.show(Frame::Calendar, source, size, Image::default()),
                 None => self.lost(Frame::Calendar),
             },
-            Some(Source::Saved(about)) => self.set_thing(Frame::Calendar, self.thing(about)),
+            Some(Source::Copy(about) | Source::Saved(about)) => {
+                self.set_thing(Frame::Calendar, self.thing(about))
+            }
             _ => {}
         }
         *self.calendar.borrow_mut() = source;
@@ -306,6 +337,29 @@ impl Viewer {
             self.fit_banner();
         }
         there
+    }
+
+    // The shelf
+
+    /// Shows the picture of a snap as large as it fits. None is for something else. False if TaDock can't show this
+    /// one by itself.
+    pub fn shelved(&self, about: Option<About>) -> bool {
+        let source = about.filter(|about| self.shows_here(about)).map(Source::Copy);
+        // A page can have a really large one, and then it takes too much memory.
+        let fits = |(w, h): (u32, u32)| w as u64 * h as u64 <= MOST_PIXELS;
+        let fine = |source: &&Source| self.computer.picture_size(source.file()).is_some_and(fits);
+        let size =
+            source.as_ref().filter(fine).and_then(|source| Some((source, self.size(Frame::Shelf, source)?)));
+        match size {
+            Some((source, size)) => self.show(Frame::Shelf, source, size, Image::default()),
+            None => self.set_view(Frame::Shelf, View::default()),
+        }
+        size.is_some()
+    }
+
+    /// The snap that is open there couldn't be pinned, and this is why.
+    pub fn sorry(&self, why: &str) {
+        self.say(Frame::Shelf, why.into(), SORRY);
     }
 
     // The card and the banner
@@ -360,13 +414,13 @@ impl Viewer {
         let Some(source) = self.source(frame) else { return };
         if self.view(frame).open {
             self.set_view(frame, View::default());
-        } else if source.is_picture() {
+        } else if let Some(about) = source.about().filter(|about| !self.shows_here(about)) {
+            return self.open_outside(frame, about);
+        } else {
             match self.size(frame, &source) {
                 Some(size) => self.show(frame, &source, size, Image::default()),
                 None => return self.lost(frame),
             }
-        } else if let Source::Saved(about) = &source {
-            return self.open_outside(frame, about);
         }
         let button = if self.view(frame).open { "Hide picture" } else { "View picture" };
         self.set_thing(frame, Thing { button: button.into(), ..self.shown_thing(frame) });
@@ -403,12 +457,13 @@ impl Viewer {
     /// On top of other windows, as a pin of its own. The reminder keeps its picture, and it still waits for an
     /// answer.
     fn pin(&self, frame: Frame) {
-        let Some(source) = self.source(frame).filter(Source::is_picture) else { return };
+        let Some(source) = self.source(frame).filter(|source| self.shows(source)) else { return };
         let ui = self.ui();
         let name = match frame {
             Frame::Calendar | Frame::Large => Picker::get(&ui).get_name(),
             Frame::Card => Card::get(&ui).get_name(),
             Frame::Banner => Card::get(&ui).get_banner_name(),
+            Frame::Shelf => return, // `shelf.rs` does that
         };
         if self.computer.pin(source.to_pin(name)) == Pinning::TooMany {
             let short = format!("{MOST_PINS} pins already");
@@ -430,6 +485,7 @@ impl Viewer {
                 Frame::Calendar | Frame::Large => Picker::get(&ui).set_sorry(text),
                 Frame::Card => Card::get(&ui).set_sorry(text),
                 Frame::Banner => Card::get(&ui).set_banner_sorry(text),
+                Frame::Shelf => Shelf::get(&ui).set_sorry(text),
             }
         };
         let number = self.next_number();
@@ -455,6 +511,7 @@ impl Viewer {
                 (Frame::Large, mode == Mode::Edit),
                 (Frame::Card, mode == Mode::Due),
                 (Frame::Banner, Card::get(&ui).get_banner()),
+                (Frame::Shelf, mode == Mode::Text),
             ] {
                 let view = viewer.view(frame);
                 if !there && view.picture.size().width > 0 {

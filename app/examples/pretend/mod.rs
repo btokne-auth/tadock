@@ -138,8 +138,13 @@ impl reminders::Computer for Pretend {
     fn copy_file(&self, _path: &Path) -> bool {
         true
     }
+    fn copy_picture(&self, _path: &Path) -> bool {
+        true
+    }
     fn there(&self, path: &Path) -> bool {
-        !path.ends_with("Old invoice.pdf")
+        // The picture of a reminder is there for as long as there's one to show.
+        let shows = SNAP.with_borrow(Option::is_some) || !path.starts_with("reminders");
+        shows && !path.ends_with("Old invoice.pdf")
     }
     fn is_folder(&self, path: &Path) -> bool {
         path.extension().is_none()
@@ -147,11 +152,17 @@ impl reminders::Computer for Pretend {
     fn size(&self, _path: &Path) -> u64 {
         0
     }
+    fn age(&self, _path: &Path) -> Option<i64> {
+        None
+    }
     fn save_snap(&self, name: &str) -> Option<PathBuf> {
         Some(format!("{name}.png").into())
     }
     fn keep_snap(&self, name: &str) -> Result<PathBuf, &'static str> {
-        Ok(format!("{name}.png").into())
+        Ok(format!("reminders/{name}.png").into())
+    }
+    fn keep_copy(&self, path: &Path, _name: &str) -> Result<PathBuf, &'static str> {
+        Ok(path.into())
     }
     fn picture_size(&self, _file: Option<&Path>) -> Option<(u32, u32)> {
         SNAP.with_borrow(|snap| snap.as_ref().map(|snap| (snap.width(), snap.height())))
