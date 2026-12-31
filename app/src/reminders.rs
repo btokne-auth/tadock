@@ -200,6 +200,8 @@ enum Undo {
     Pin,
     /// It went on the shelf, so it's not on the screen anymore.
     Fed(Put),
+    /// Nothing was saved, and what was typed is still here.
+    Draft(Box<Unsaved>),
 }
 
 impl How {
@@ -301,7 +303,23 @@ struct Pick {
     as_text: bool,
     /// The note at first, and the one that the user already answered "Use 7:32 PM" for.
     old_note: String,
+    /// The time and how often it repeats, when this opened.
+    first_at: (Moment, Repeat),
     seen_note: Option<String>,
+}
+
+/// The edit screen as it was when it closed, before anything was saved.
+struct Unsaved {
+    pick: Pick,
+    name: String,
+    note: String,
+}
+
+/// What the small banner can take back.
+enum Back {
+    How(How),
+    /// Back was pressed, and this wasn't saved.
+    Draft(Box<Unsaved>),
 }
 
 /// What was saved on the edit screen.
@@ -342,7 +360,7 @@ pub struct Desk {
     /// The one on the banner, which shows while TaDock is in use.
     on_banner: Cell<Option<i64>>,
     /// What a button on the banner just did. The number says which time that was.
-    banner_undo: RefCell<Option<(u32, How)>>,
+    banner_undo: RefCell<Option<(u32, Back)>>,
     /// The banner only shows how it looks.
     trying: Cell<Option<u32>>,
     /// When something rang again for the last time.
@@ -357,6 +375,12 @@ pub struct Desk {
     undo: RefCell<Option<Undo>>,
     /// What the last snap gave, until its card is closed.
     snapped: RefCell<Option<Found>>,
+    /// Nobody said yet what to do with that snap. It waits on the line then, however long that takes.
+    snap_waits: Cell<bool>,
+    /// What was typed on the edit screen and not saved, the last one first. They wait on the line, too.
+    drafts: RefCell<Vec<Unsaved>>,
+    /// "Snooze until" of a reminder that is still due.
+    snoozing: RefCell<Option<Unsaved>>,
     /// Something was saved or removed, so the next wake-up time may be different.
     changed: Cell<bool>,
     /// Which sample is in the empty field.
@@ -441,6 +465,9 @@ impl Desk {
             missed: RefCell::default(),
             undo: RefCell::default(),
             snapped: RefCell::default(),
+            snap_waits: Cell::new(false),
+            drafts: RefCell::default(),
+            snoozing: RefCell::default(),
             changed: Cell::new(true),
             sample: Cell::new(0),
             pens: Cell::new(Pen::FIRST),
@@ -473,8 +500,11 @@ impl Desk {
     }
 
     fn connect(&self, ui: &TaDock) {
+        let me = self.me.clone();
+        ui.on_resume(move || me.upgrade().is_some_and(|desk| desk.resume()));
         on!(self, ui,
             on_opening => |desk| desk.refresh();
+            on_see_waiting => |desk| desk.see_waiting();
             on_folded => |desk| desk.folded();
             on_escaped => |desk| desk.escape();
             on_look_again => |desk| desk.look_again();
@@ -509,7 +539,7 @@ impl Desk {
             on_delete => |desk| desk.delete();
             on_back => |desk| desk.back();
             on_name_typed => |desk| desk.name_typed();
-            on_note_typed => |desk| desk.show_offer();
+            on_note_typed => |desk| desk.note_typed();
             on_use_time => |desk| desk.use_time();
             on_undo_time => |desk| desk.undo_time();
             on_use_calendar => |desk| desk.use_calendar();
@@ -539,7 +569,10 @@ impl Desk {
             on_edit => |desk| desk.edit_snap();
             on_copy => |desk| desk.copy_snap();
             on_keep => |desk| desk.keep_snap();
-            on_remove => |desk| desk.card_over();
+            on_remove => |desk| {
+                desk.drop_snap();
+                desk.card_over();
+            };
         );
         on!(self, ui.global::<Finished>(),
             on_use => |desk, id| desk.use_finished(id);
@@ -1095,13 +1128,21 @@ impl Desk {
         let mut still = self.saved(self.store.reminder_pictures())?;
         let (leaving, undo, banner) = (self.leaving.borrow(), self.undo.borrow(), self.banner_undo.borrow());
         let card = if let Some(Undo::Due(how)) = &*undo { Some(how) } else { None };
-        let hows =
-            leaving.iter().map(|leaving| &leaving.how).chain(card).chain(banner.iter().map(|(_, how)| how));
+        let on_banner = if let Some((_, Back::How(how))) = &*banner { Some(how) } else { None };
+        let hows = leaving.iter().map(|leaving| &leaving.how).chain(card).chain(on_banner);
         still.extend(hows.filter_map(|how| Some(how.reminder().about.as_ref()?.value.clone())));
         still.extend(self.planner.with_undo(|r| r.about.as_ref().map(|about| about.value.clone())).flatten());
-        if let Some(Pick { about: Some(Source::Saved(about)), .. }) = &*self.pick.borrow() {
-            still.push(about.value.clone());
-        }
+        let (pick, drafts, snoozing) = (self.pick.borrow(), self.drafts.borrow(), self.snoozing.borrow());
+        let not_saved = match (&*undo, &*banner) {
+            (Some(Undo::Draft(unsaved)), _) | (_, Some((_, Back::Draft(unsaved)))) => Some(&unsaved.pick),
+            _ => None,
+        };
+        let open =
+            drafts.iter().chain(&*snoozing).map(|unsaved| &unsaved.pick).chain(&*pick).chain(not_saved);
+        still.extend(open.filter_map(|pick| match &pick.about {
+            Some(Source::Saved(about)) => Some(about.value.clone()),
+            _ => None,
+        }));
         Some(still.into_iter().map(PathBuf::from).collect())
     }
 
@@ -1201,10 +1242,36 @@ impl Desk {
         show(&self.items, rows);
         screen.set_new(new);
 
+        screen.set_nothing(self.nothing_left().into());
+        self.forget_old_drafts();
+        self.show_line();
+        self.show_banner();
+    }
+
+    /// The line at the top: what still waits for the user, or what comes next.
+    fn show_line(&self) {
+        let (ui, now) = (self.ui(), self.computer.now());
+        let screen = Reminders::get(&ui);
+        let waiting = self.store.waiting().unwrap_or_default();
+        let done = self.store.done_between(now.day(), now.day()).unwrap_or(0);
+        let today = if done > 0 { format!("{done} done today") } else { String::new() };
         let late = waiting.iter().take_while(|r| r.when() <= now).count();
+        // What was typed and not saved comes first. Its screen also says what is late.
+        let unanswered = if let Some(unsaved) = self.drafts.borrow().first() {
+            let name = unsaved.pick.name(&unsaved.name);
+            let name = if name.is_empty() { unsaved.pick.old_name.clone() } else { name };
+            Some((if name.is_empty() { "Your reminder".into() } else { name }, "Not saved yet"))
+        } else if let Some(found) = self.snapped.borrow().as_ref().filter(|_| self.snap_waits.get()) {
+            Some((found.name.clone(), "Your snap"))
+        } else {
+            let typed = screen.get_typed();
+            (!typed.trim().is_empty()).then(|| (in_short(&typed), "Not added yet"))
+        };
+        screen.set_waits(unanswered.is_some() || late > 0);
         let next = waiting.get(late).filter(|_| screen.get_peek());
         let (name, time) = match (waiting.first(), late) {
             _ if let Some(next) = next => (next.name.clone(), say::row(next.when(), now)),
+            _ if let Some((name, what)) = unanswered => (name, what.into()),
             (Some(first), 0) => {
                 let at = first.when();
                 let today = at.day() == now.day();
@@ -1221,11 +1288,9 @@ impl Desk {
             (Some(_), _) => (format!("{late} missed"), "See them".into()),
             (None, _) => (self.nothing_left(), today),
         };
-        screen.set_nothing(self.nothing_left().into());
         screen.set_pill_name(name.into());
         screen.set_pill_time(time.into());
         screen.set_late(late > 0);
-        self.show_banner();
     }
 
     /// While a screen is open: keeps "in 45 min" and the picker true.
@@ -1309,6 +1374,7 @@ impl Desk {
         let text = screen.get_typed();
         let now = self.computer.now();
         screen.set_nudge(false);
+        self.show_line();
         if text.trim().is_empty() {
             self.heard.take();
             return screen.set_heard(Shown::Nothing);
@@ -1443,12 +1509,23 @@ impl Desk {
     }
 
     fn start_pick(&self, mut pick: Pick, note: &str, with_name: bool) {
-        let today = self.computer.now().day();
-        pick.turn_to(today);
+        // Something else was open here, and nobody saved it.
+        self.put_away_open();
         pick.old_note = note.into();
+        let name = pick.old_name.clone();
+        self.open_pick(Unsaved { pick, name, note: note.into() }, with_name);
+    }
+
+    fn open_pick(&self, Unsaved { mut pick, name, note }: Unsaved, with_name: bool) {
+        let now = self.computer.now();
+        // It waited for so long that its time is over.
+        if pick.at <= now {
+            (pick.gone, pick.at, pick.before) = (Some(pick.at), next_hour(now), None);
+        }
+        pick.turn_to(now.day());
         let ui = self.ui();
         let screen = Picker::get(&ui);
-        screen.set_name(pick.old_name.as_str().into());
+        screen.set_name(name.into());
         screen.set_note(note.into());
         let snoozing = pick.origin == Origin::Due;
         screen.set_can_repeat(!snoozing);
@@ -1532,6 +1609,7 @@ impl Desk {
         screen.set_repeats(list(Repeat::ALL.map(name).to_vec()));
         screen.set_repeat_picked(Repeat::ALL.iter().position(|r| *r == pick.repeat).unwrap_or(0) as i32);
         self.show_offer_of(pick);
+        self.show_unsaved(pick);
         // A snooze never goes in the calendar.
         let now = (pick.origin != Origin::Due).then(|| self.preview(pick));
         self.planner.show_row(now.as_ref());
@@ -1541,7 +1619,157 @@ impl Desk {
     fn name_typed(&self) {
         let (name, now) = (Picker::get(&self.ui()).get_name(), self.computer.now());
         let changed = self.pick.borrow_mut().as_mut().is_some_and(|pick| pick.hear_name(&name, now));
-        if changed { self.show_pick(false) } else { self.show_row() }
+        if changed {
+            self.show_pick(false)
+        } else {
+            self.show_row()
+        }
+        self.note_typed();
+    }
+
+    fn note_typed(&self) {
+        if let Some(pick) = &*self.pick.borrow() {
+            self.show_offer_of(pick);
+            self.show_unsaved(pick);
+        }
+    }
+
+    // What isn't saved yet
+
+    /// True if something was typed or picked on the edit screen.
+    fn is_changed(&self, pick: &Pick) -> bool {
+        let ui = self.ui();
+        let screen = Picker::get(&ui);
+        let (name, note) = (screen.get_name(), screen.get_note());
+        let same = name.trim() == pick.old_name.trim() && note.trim() == pick.old_note.trim();
+        !same || (pick.at, pick.repeat) != pick.first_at || pick.bad.is_some()
+    }
+
+    /// Then a click in another window leaves it open.
+    fn show_unsaved(&self, pick: &Pick) {
+        let unsaved = self.is_changed(pick) || (pick.id.is_none() && !pick.old_name.is_empty());
+        Picker::get(&self.ui()).set_unsaved(unsaved);
+    }
+
+    /// Takes what is on the edit screen, if the user would miss it. What was dropped on the cat isn't anywhere else, so
+    /// that also counts if nothing was changed.
+    fn unsaved(&self) -> Option<Unsaved> {
+        let pick = self.pick.take()?;
+        if !self.is_changed(&pick) && pick.origin != Origin::Drop {
+            self.pick.replace(Some(pick));
+            return None;
+        }
+        let ui = self.ui();
+        let screen = Picker::get(&ui);
+        let (name, note) = (screen.get_name().into(), screen.get_note().into());
+        Some(Unsaved { pick, name, note })
+    }
+
+    /// Something else needs the place of the last snap, or the edit screen.
+    pub fn put_away_open(&self) {
+        if let Some(unsaved) = self.unsaved() {
+            self.put_away(unsaved);
+        }
+    }
+
+    /// It waits until the user comes back to it.
+    fn put_away(&self, mut unsaved: Unsaved) {
+        let pick = &mut unsaved.pick;
+        if pick.origin == Origin::Due {
+            self.snoozing.replace(Some(unsaved));
+            return;
+        }
+        // The last snap is only there until the next one, and something on the shelf clears after a while.
+        if let Some(about) = &pick.about
+            && !matches!(about, Source::Saved(_))
+        {
+            let name = pick.name(&unsaved.name);
+            pick.about = match self.own_picture(&name, about.clone()) {
+                Ok(about) => Some(Source::Saved(about)),
+                Err(why) => {
+                    self.computer
+                        .trouble(&format!("“{name}” is still there, but without its picture. {why}"));
+                    None
+                }
+            };
+        }
+        match pick.origin {
+            Origin::Snap => {
+                pick.origin = Origin::Drop;
+                self.drop_snap();
+            }
+            // It was picked up from there.
+            Origin::List if pick.id.is_none() => {
+                Reminders::get(&self.ui()).set_typed("".into());
+                self.hear();
+            }
+            _ => {}
+        }
+        self.drafts.borrow_mut().insert(0, unsaved);
+    }
+
+    /// Opens what wasn't saved again. False if there's nothing.
+    fn resume(&self) -> bool {
+        self.forget_old_drafts();
+        if self.drafts.borrow().is_empty() {
+            return false;
+        }
+        let unsaved = self.drafts.borrow_mut().remove(0);
+        self.open_pick(unsaved, false);
+        self.refresh();
+        true
+    }
+
+    /// A reminder that was finished or deleted meanwhile can't be changed anymore.
+    fn forget_old_drafts(&self) {
+        let there = |id: i64| !matches!(self.store.get(id), Ok(None));
+        self.drafts.borrow_mut().retain(|draft| draft.pick.id.is_none_or(there));
+        let late = |draft: &Unsaved| draft.pick.id.is_some_and(there);
+        self.snoozing.borrow_mut().take_if(|draft| !late(draft));
+    }
+
+    /// The snap got its answer.
+    pub fn drop_snap(&self) {
+        self.snap_waits.set(false);
+        self.banner_undo.borrow_mut().take_if(|(_, back)| matches!(back, Back::Draft(_)));
+    }
+
+    /// Its picture has to stay for as long as this is true.
+    pub fn snap_waits(&self) -> bool {
+        self.snap_waits.get()
+    }
+
+    /// Another snap is about to come, so the one that still waits goes on the shelf.
+    pub fn shelve_snap(&self) {
+        if self.snap_waits.replace(false)
+            && let Some(found) = self.snapped.take()
+        {
+            self.shelf.put_snap(&found.name, &found.text);
+            self.refresh();
+        }
+    }
+
+    /// A click on the line opens what it's about.
+    fn see_waiting(&self) {
+        if self.resume() {
+            return;
+        }
+        let ui = self.ui();
+        if self.snap_waits.get() {
+            return self.show_snap();
+        }
+        let now = self.computer.now();
+        let waiting = self.store.waiting().unwrap_or_default();
+        let late: Vec<i64> = waiting.iter().filter(|r| r.when() <= now).map(|r| r.id).collect();
+        // More than one: the list has room for all of them.
+        if late.len() != 1
+            || !Reminders::get(&ui).get_typed().trim().is_empty()
+            || Reminders::get(&ui).get_peek()
+        {
+            return ui.invoke_open_list();
+        }
+        self.due.replace(late);
+        self.show_due();
     }
 
     /// What the note says about when. It only asks, because a note often has other times in it: "gate closes 2pm".
@@ -1568,12 +1796,6 @@ impl Desk {
         };
         screen.set_offer(self.offer(pick).map(use_it).unwrap_or_default().into());
         screen.set_can_undo_time(pick.before.is_some());
-    }
-
-    fn show_offer(&self) {
-        if let Some(pick) = &*self.pick.borrow() {
-            self.show_offer_of(pick);
-        }
     }
 
     /// "Use 7:32 PM"
@@ -1775,6 +1997,9 @@ impl Desk {
             // The small card says what it is now, with Undo. If it couldn't be saved, there's nothing to say.
             let Some(saved) = saved else { return self.card_over() };
             let undo = if from == Origin::Snap { Undo::Snap(saved.id) } else { Undo::Dropped(saved.id) };
+            if from == Origin::Snap {
+                self.drop_snap();
+            }
             return self.say_added(&saved, undo);
         }
         if let Some(saved) = saved {
@@ -1832,7 +2057,8 @@ impl Desk {
         let Some(pick) = self.picked() else { return };
         let ui = self.ui();
         let saved = self.save_picked(pick);
-        self.snapped.take(); // its card doesn't come back after this
+        self.drop_snap(); // its card doesn't come back after this
+        self.snapped.take();
         let reminder = saved.as_ref().and_then(|saved| self.saved(self.store.get(saved.id))?);
         if let (Some(saved), Some(reminder)) = (saved, reminder) {
             self.light_up(saved.id);
@@ -1907,7 +2133,33 @@ impl Desk {
     }
 
     fn back(&self) {
-        match self.pick.take().map_or(Origin::List, |pick| pick.origin) {
+        let unsaved = self.unsaved();
+        let from = unsaved.as_ref().map(|unsaved| unsaved.pick.origin);
+        let from = from.or(self.pick.take().map(|pick| pick.origin)).unwrap_or(Origin::List);
+        self.go_back(from);
+        match unsaved {
+            Some(unsaved) if from == Origin::Due => _ = self.snoozing.replace(Some(unsaved)),
+            Some(unsaved) => self.not_saved(unsaved),
+            None => {}
+        }
+    }
+
+    /// Back is for leaving, so this doesn't wait on the line. But for a few seconds it can come back.
+    fn not_saved(&self, unsaved: Unsaved) {
+        let name = unsaved.pick.name(&unsaved.name);
+        let name = if name.is_empty() { "Your reminder".into() } else { name };
+        let ui = self.ui();
+        if matches!(unsaved.pick.origin, Origin::Drop | Origin::Pin) {
+            return self.say(&name, "Not saved", Undo::Draft(Box::new(unsaved)));
+        }
+        self.banner_undo.replace(None);
+        Card::get(&ui).set_banner_name(name.into());
+        self.banner_says("Not saved", Back::Draft(Box::new(unsaved)));
+        self.show_banner();
+    }
+
+    fn go_back(&self, from: Origin) {
+        match from {
             Origin::List => self.ui().invoke_open_list(),
             Origin::Due => self.show_due(),
             Origin::Snap => self.show_snap(),
@@ -1948,16 +2200,26 @@ impl Desk {
         self.converter.closed();
         self.leaving.take();
         self.next_sample();
+        let from = self.unsaved().map(|unsaved| {
+            let from = unsaved.pick.origin;
+            self.put_away(unsaved);
+            // This one waits on the line now.
+            if from == Origin::Due { from } else { Origin::List }
+        });
         self.refresh();
         // Closed without picking a time: the card comes back.
-        match self.pick.take().map(|pick| pick.origin) {
+        match from.or(self.pick.take().map(|pick| pick.origin)) {
             Some(Origin::Due) => return self.show_due(),
             Some(Origin::Snap) => return self.show_snap(),
             _ => {}
         }
-        self.snapped.take();
-        // Closed the card itself: it waits in the list, and on the pill.
-        if self.on_card.take().is_some() {
+        if !self.snap_waits.get() {
+            self.snapped.take();
+        }
+        // Closed the card itself: it waits in the list, and on the line. After anything else it comes back, because
+        // nobody answered it.
+        if self.ui().get_folded_from() == Mode::Due {
+            self.on_card.take();
             self.due.take();
         }
         self.undo.take();
@@ -2071,7 +2333,7 @@ impl Desk {
             && let Some(Some(ticked)) = self.saved(self.store.tick(id, now))
         {
             let said = ticked.next.map_or("Done".into(), |next| format!("Next: {}", soon(next, now)));
-            self.banner_says(&said, How::Ticked(ticked));
+            self.banner_answered(&said, How::Ticked(ticked));
         }
         self.refresh();
     }
@@ -2082,21 +2344,25 @@ impl Desk {
         if let Some(id) = self.on_banner.get()
             && let Some(Some(before)) = self.saved(self.store.snooze(id, until))
         {
-            self.banner_says(&format!("Again at {}", clock(until.minute())), How::Was(before));
+            self.banner_answered(&format!("Again at {}", clock(until.minute())), How::Was(before));
         }
         self.refresh();
     }
 
-    /// Says what happened for a few seconds, with Undo. After that the next one shows, if there is one.
-    fn banner_says(&self, said: &str, how: How) {
-        let number = self.next_number();
+    fn banner_answered(&self, said: &str, how: How) {
         let answered = self.on_banner.get();
         self.due.borrow_mut().retain(|id| Some(*id) != answered);
         self.missed.borrow_mut().retain(|id| Some(*id) != answered);
         if self.on_card.get() == answered {
             self.on_card.take(); // its large card was up before
         }
-        self.banner_undo.replace(Some((number, how)));
+        self.banner_says(said, Back::How(how));
+    }
+
+    /// Says what happened for a few seconds, with Undo. After that the next one shows, if there is one.
+    fn banner_says(&self, said: &str, back: Back) {
+        let number = self.next_number();
+        self.banner_undo.replace(Some((number, back)));
         let ui = self.ui();
         Card::get(&ui).set_banner_said(said.into());
         ui.invoke_wag();
@@ -2110,7 +2376,13 @@ impl Desk {
     }
 
     fn banner_back(&self) {
-        let Some((_, how)) = self.banner_undo.take() else { return };
+        let how = match self.banner_undo.take() {
+            Some((_, Back::How(how))) => how,
+            Some((_, Back::Draft(unsaved))) => {
+                return self.open_pick(*unsaved, false);
+            }
+            None => return,
+        };
         self.take_back(&how);
         self.due.borrow_mut().insert(0, how.reminder().id);
         self.refresh();
@@ -2146,6 +2418,11 @@ impl Desk {
         if self.ui().get_mode() == Mode::Due && (self.unseen.replace(away) || away) {
             return;
         }
+        // Copying its text is an answer, too. Without any, it waits on the line.
+        let ui = self.ui();
+        if ui.get_mode() == Mode::Snapped && Snap::get(&ui).get_copied() {
+            self.drop_snap();
+        }
         self.card_over();
     }
 
@@ -2159,7 +2436,9 @@ impl Desk {
                 {
                     self.shelf.clean_up();
                 }
-                self.snapped.take();
+                if !self.snap_waits.get() {
+                    self.snapped.take();
+                }
                 self.clean_up(); // the picture of a reminder that was taken back
             }
             Mode::Made | Mode::Problem => self.converter.closed(),
@@ -2240,6 +2519,10 @@ impl Desk {
     fn snooze_until(&self) {
         let reminder = self.on_card.get().and_then(|id| self.store.get(id).ok()?);
         let Some(reminder) = reminder else { return self.card_over() };
+        // It was open before, and something was typed or picked there.
+        if let Some(before) = self.snoozing.take().filter(|before| before.pick.id == Some(reminder.id)) {
+            return self.open_pick(before, false);
+        }
         let tomorrow = Moment::new(self.computer.now().day().plus(1), 9 * 60);
         let pick = Pick {
             origin: Origin::Due,
@@ -2279,6 +2562,7 @@ impl Desk {
                 self.computer.pin_again();
                 return self.card_over();
             }
+            Some(Undo::Draft(unsaved)) => return self.open_pick(*unsaved, false),
             None => return self.card_over(),
         };
         self.take_back(&how);
@@ -2300,6 +2584,7 @@ impl Desk {
     fn show_snap(&self) {
         let snapped = self.snapped.borrow();
         let Some(found) = snapped.as_ref() else { return };
+        self.snap_waits.set(true);
         let now = self.computer.now();
         let time = found.time.as_ref();
         let when = time.and_then(|heard| Some((heard, heard.when().filter(|at| *at > now)?)));
@@ -2346,6 +2631,7 @@ impl Desk {
         });
         let Some((draft, about)) = draft else { return self.edit_snap() };
         if let Some((id, lost)) = self.add_new(&draft, Some(about)) {
+            self.drop_snap();
             let saved = Saved { id, name: draft.name, due: draft.due, before: None, lost };
             self.say_added(&saved, Undo::Snap(id));
         }
@@ -2369,6 +2655,11 @@ impl Desk {
 
     /// The reminder gets its own copy of the picture.
     fn keep_picture(&self, id: i64, name: &str, picture: Source) -> Result<(), &'static str> {
+        let about = self.own_picture(name, picture)?;
+        self.store.set_about(id, Some(&about)).map_err(|_| "Windows couldn’t save it.")
+    }
+
+    fn own_picture(&self, name: &str, picture: Source) -> Result<About, &'static str> {
         let name = files::from_text(name).unwrap_or("Screenshot".into());
         let (path, words) = match picture {
             Source::Snap(words) => (self.computer.keep_snap(&name)?, words),
@@ -2376,8 +2667,7 @@ impl Desk {
                 (self.computer.keep_copy(Path::new(&about.value), &name)?, about.words)
             }
         };
-        let about = About { words, ..About::new(What::Picture, &path.to_string_lossy()) };
-        self.store.set_about(id, Some(&about)).map_err(|_| "Windows couldn’t save it.")
+        Ok(About { words, ..About::new(What::Picture, &path.to_string_lossy()) })
     }
 
     /// The small card is there, and also says that.
@@ -2535,6 +2825,7 @@ impl Desk {
         let name = Snap::get(&self.ui()).get_name();
         let text = self.snap_text();
         if let Some(put) = self.shelf.put_snap(&name, &text) {
+            self.drop_snap();
             let said = if text.is_empty() { "On your shelf" } else { "Kept with its text" };
             self.say(&name, said, Undo::Shelf(put, Some(Mode::Snapped)));
         }
@@ -2817,6 +3108,7 @@ impl Pick {
             before: None,
             as_text: false,
             old_note: String::new(),
+            first_at: (at, repeat),
             seen_note: None,
         }
     }

@@ -402,8 +402,9 @@ impl Notch {
         snap.on_start(with(|n| unsafe {
             PostMessageW(n.hwnd, START_SNAP, 0, 0);
         }));
-        snap.on_again(with(|n| unsafe {
-            PostMessageW(n.hwnd, START_SNAP, 0, 0);
+        snap.on_again(with(|n| {
+            n.desk.drop_snap(); // the box was wrong, so nobody wants this one
+            unsafe { PostMessageW(n.hwnd, START_SNAP, 0, 0) };
         }));
         snap.on_cancel(with(|n| unsafe {
             PostMessageW(n.hwnd, AIM, aim::STOPPED, 0);
@@ -593,6 +594,7 @@ impl Notch {
         // A picture takes room, so it goes as soon as nothing can ask for it again.
         match self.ui.get_mode() {
             Mode::Aim | Mode::Snapped | Mode::Edit | Mode::Said => {}
+            _ if self.desk.snap_waits() => {}
             _ => {
                 self.shot.take();
             }
@@ -749,7 +751,6 @@ impl Notch {
             return;
         }
         self.words.take(); // the one before may still be read, but it's too late now
-        self.shot.take();
         self.come_back();
         let front = unsafe { GetForegroundWindow() };
         let before = if front == self.hwnd { self.app_before.get() } else { front };
@@ -759,6 +760,8 @@ impl Notch {
             _ if !self.ui.get_small() => self.ui.invoke_fold(),
             _ => {}
         }
+        self.desk.shelve_snap();
+        self.shot.take();
         // Two frames after hiding, TaDock is out of the picture. The sleep is for computers that don't wait.
         let hid = Instant::now();
         unsafe {
@@ -838,6 +841,7 @@ impl Notch {
         let Some((shot, at)) = self.shot.take() else { return };
         let name = self.ui.global::<Snap>().get_name();
         pin::add(self.hwnd, &shot, at, &name, &self.desk.snap_text(), self.style());
+        self.desk.drop_snap();
         self.desk.card_over();
     }
 
@@ -865,6 +869,8 @@ impl Notch {
         let Some(what) = pin::to_remind(window) else { return };
         self.come_back();
         if let Reminded::Snap { picture, .. } = &what {
+            self.desk.put_away_open();
+            self.desk.shelve_snap();
             self.shot.replace(Some((Arc::new(shot_of(picture)), mouse())));
         }
         self.desk.remind_pin(&what);
@@ -874,6 +880,7 @@ impl Notch {
 
     /// TaDock closes, or the laptop does. The same as pressing the x on every pin, but nobody sees it anymore.
     fn put_all_back(&self) {
+        self.desk.shelve_snap();
         for window in pin::all() {
             if pin::goes_back(window)
                 && let Some(feed) = pin::keep(window)

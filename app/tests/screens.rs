@@ -1968,8 +1968,14 @@ fn dropping_links_and_text() {
     l.wait(400);
     let p = l.ui.global::<Picker>();
     assert_eq!((p.get_name().as_str(), p.get_when().as_str()), ("Meeting sa Zoom", "Tomorrow, 3:00 PM"));
+    // Nothing was changed, but the text isn't anywhere else.
     l.ui.invoke_escaped();
-    l.wait(1000);
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Meeting sa Zoom | Not saved"));
+    l.ui.global::<Card>().invoke_undo();
+    assert_eq!((l.ui.get_mode(), p.get_when().as_str()), (Mode::Edit, "Tomorrow, 3:00 PM"));
+    l.ui.invoke_escaped();
+    l.wait(6000);
     assert!(l.ui.get_small());
     let long = Load::Text("Good day!\n\nHere are the notes\nfrom the meeting.".into());
     assert!(l.desk.over(&long));
@@ -2787,9 +2793,12 @@ fn due_snoozed_and_ignored() {
     l.clock("2026-12-24 15:06");
     assert_eq!(
         (l.ui.get_mode(), l.pill().as_str(), l.sounds.get()),
-        (Mode::Nap, "Submit form | Missed 3:00 PM", 1)
+        (Mode::Rest, "Submit form | Missed 3:00 PM", 1)
     );
     assert!(l.ui.global::<Reminders>().get_late());
+    // A click on the line brings the card back, without the sound.
+    l.click(100.0, 18.0);
+    assert_eq!((l.ui.get_mode(), card.get_name().as_str(), l.sounds.get()), (Mode::Due, "Submit form", 1));
     // Snoozed from the list, it rings again.
     l.ui.global::<Reminders>().invoke_change(1, false);
     assert_eq!(l.ui.global::<Picker>().get_when(), "Today, 4:00 PM");
@@ -2857,7 +2866,7 @@ fn missed_while_the_laptop_was_off() {
     l.click(100.0, 146.0 - 30.0);
     l.away();
     l.wait(2000);
-    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "3 missed | See them"));
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "3 missed | See them"));
     l.point(32.0, 10.0);
     l.wait(400);
     assert_eq!(l.ui.get_mode(), Mode::Rest); // the mouse is on the cat
@@ -2923,8 +2932,17 @@ fn a_snap_without_a_time_asks_for_one() {
     snap.invoke_remind();
     l.ui.invoke_fold();
     assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Snapped, 0));
-    // Closing the card itself forgets it.
+    // Closing the card itself isn't an answer, so it waits on the line. Its x is one.
     l.ui.invoke_fold();
+    l.away();
+    l.wait(1000);
+    assert_eq!(
+        (l.ui.get_mode(), l.pill().as_str()),
+        (Mode::Rest, "Pa-send naman ng updated file | Your snap")
+    );
+    l.click(100.0, 18.0);
+    assert_eq!(l.ui.get_mode(), Mode::Snapped);
+    snap.invoke_remove();
     l.away();
     l.wait(1000);
     assert_eq!(l.ui.get_mode(), Mode::Nap);
@@ -2971,6 +2989,7 @@ fn pinning_and_unpinning() {
         l.snap(text);
         l.click(50.0, 122.0 - 30.0);
         assert_eq!(l.pins.get(), times);
+        l.desk.drop_snap();
         l.desk.card_over(); // the window does this after pinning it
         assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Rest, 0));
     }
@@ -2990,7 +3009,7 @@ fn pinning_and_unpinning() {
     l.desk.too_many_pins();
     l.snap("");
     assert_eq!((snap.get_sorry().as_str(), l.found()), ("", "Screenshot | No text in this one".into()));
-    l.desk.card_over();
+    snap.invoke_remove();
 
     // Unpin can be taken back for a few seconds. The next one replaces it.
     assert!(l.desk.unpinned("Screenshot") && l.desk.unpinned("Team lunch"));
@@ -4061,7 +4080,8 @@ fn something_is_due_during_a_snap() {
     l.snap("Total: P1,250.00");
     l.away();
     l.wait(61_000);
-    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Nap, 1));
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Rest, 1));
+    assert_eq!(l.pill(), "Total: P1,250.00 | Your snap");
 }
 
 #[test]
@@ -4491,7 +4511,7 @@ fn heads_up_and_ringing_again() {
         l.ui.global::<Card>().invoke_later();
         l.away();
         l.wait(2000);
-        assert_eq!(l.ui.get_mode(), Mode::Nap);
+        assert_eq!(l.ui.get_mode(), Mode::Rest);
     }
     assert_eq!(next(), "00:00");
     // Once it's answered, it's quiet.
@@ -5235,6 +5255,7 @@ fn a_picture_of_any_size() {
         assert!(near((view.w, view.h), large), "{shot:?} is {} x {}", view.w, view.h);
         assert!(fits(&l), "{shot:?}: {:?} on {w} x {h}", l.size());
         l.close();
+        snap.invoke_remove();
         l.close();
         assert_eq!(l.ui.get_mode(), Mode::Nap);
         l.wanted.take();
@@ -5348,7 +5369,7 @@ fn looking_at_the_picture_never_answers_the_reminder() {
     l.wait(58_000);
     assert_eq!(l.ui.get_mode(), Mode::Due);
     l.wait(4000);
-    assert_eq!((l.ui.get_mode(), r.get_late()), (Mode::Nap, true));
+    assert_eq!((l.ui.get_mode(), r.get_late()), (Mode::Rest, true));
     assert_eq!(l.names(), ["Your interview is in Room 204"]);
 
     // Snoozed while it's open. Undo brings the card back with its picture closed.
@@ -5596,7 +5617,7 @@ fn reminders_from_files_and_links() {
     l.wait(58_000);
     assert_eq!(l.ui.get_mode(), Mode::Due);
     l.wait(4000);
-    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Nap, 1));
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Rest, 1));
     l.ui.invoke_open();
     l.ui.global::<Reminders>().invoke_tick(1);
     l.close();
@@ -7626,4 +7647,238 @@ fn a_time_in_the_note() {
     let note = format!("{}\nin 2 min", p.get_note());
     retype(&l, None, Some(&note));
     assert_eq!(p.get_offer(), "Use today, 2:18 PM");
+}
+
+/// Clicks in another window, the way Windows says it.
+fn elsewhere(l: &Laptop) {
+    l.away();
+    if l.ui.get_stays_open() {
+        l.ui.set_aside(true);
+    } else if l.ui.get_takes_keys() {
+        l.ui.invoke_fold();
+    }
+    l.wait(500);
+}
+
+#[test]
+fn a_reminder_that_is_not_saved_yet() {
+    let l = Laptop::new();
+    let p = l.ui.global::<Picker>();
+    drop_report(&l);
+    retype(&l, Some("Read the report in 45 min"), Some("chapter 5"));
+    // Opening its file puts another window in front. This stays, and then waits on the line.
+    elsewhere(&l);
+    assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Read the report in 45 min"));
+    l.wait(58_000);
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+    l.wait(3000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Read the report | Not saved yet"));
+    l.wait(600_000);
+    assert_eq!(l.ui.get_mode(), Mode::Rest);
+    // Back where it was. Clicking the cat is the same as clicking the line, and closes it again.
+    l.click(100.0, 18.0);
+    assert_eq!((l.ui.get_mode(), p.get_when().as_str()), (Mode::Edit, "Today, 3:00 PM"));
+    assert_eq!((p.get_note().as_str(), p.get_thing().name.as_str()), ("chapter 5", "Report.pdf"));
+    l.ui.invoke_fold();
+    l.wait(500);
+    l.ui.invoke_open();
+    assert_eq!((l.ui.get_mode(), p.get_note().as_str()), (Mode::Edit, "chapter 5"));
+    // Something else was dropped before this was saved: both of them wait.
+    l.ui.invoke_fold();
+    l.wait(500);
+    let call = Load::Text("call Leo bukas 3pm".into());
+    l.desk.over(&call);
+    l.desk.dropped(&call, 200.0, 60.0);
+    l.wait(400);
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(500);
+    assert_eq!(l.pill(), "Call Leo | Not saved yet");
+    l.click(100.0, 18.0);
+    p.invoke_save();
+    l.away();
+    l.wait(6000);
+    assert_eq!(l.pill(), "Read the report | Not saved yet");
+    // Its time went by meanwhile.
+    l.now.set("2026-12-24 15:10".parse().unwrap());
+    l.click(100.0, 18.0);
+    assert_eq!((p.get_when().as_str(), p.get_hint().as_str()), ("Today, 4:00 PM", "3 PM has passed"));
+    p.invoke_save();
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Nap, vec!["Read the report".into(), "Call Leo".into()]));
+
+    // One from the list. If it's done or deleted meanwhile, there's nothing left to save.
+    let r = l.ui.global::<Reminders>();
+    let id = l.first_item().id;
+    l.ui.invoke_open();
+    r.invoke_change(id, true);
+    elsewhere(&l);
+    l.wait(500);
+    assert_eq!(l.ui.get_mode(), Mode::Nap, "nothing was changed, so this just closes");
+    l.ui.invoke_open();
+    r.invoke_change(id, true);
+    retype(&l, Some("Read all of it"), None);
+    l.ui.invoke_fold();
+    l.away();
+    l.wait(500);
+    assert_eq!(l.pill(), "Read all of it | Not saved yet");
+    l.clock("2026-12-24 16:00");
+    l.ui.global::<Card>().invoke_done();
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Nap, "Call Leo | Tomorrow, 3 PM"));
+}
+
+#[test]
+fn back_can_be_taken_back() {
+    let l = Laptop::new();
+    let (p, card) = (l.ui.global::<Picker>(), l.ui.global::<Card>());
+    let r = l.ui.global::<Reminders>();
+    let banner = || format!("{} | {}", card.get_banner_name(), card.get_banner_said());
+    l.ui.invoke_open();
+    l.add("submit form 5pm");
+    r.invoke_change(1, true);
+    p.invoke_back();
+    assert!(!card.get_banner(), "nothing was changed");
+    r.invoke_change(1, true);
+    retype(&l, Some("Submit the long form"), Some("page 2"));
+    l.desk_escape();
+    assert_eq!((l.ui.get_mode(), card.get_banner()), (Mode::Open, true));
+    assert_eq!(banner(), "Submit the long form | Not saved");
+    card.invoke_banner_undo();
+    l.wait(100);
+    assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Submit the long form"));
+    assert_eq!((p.get_note().as_str(), card.get_banner()), ("page 2", false));
+    // After a few seconds it's gone, and nothing waits on the line.
+    p.invoke_back();
+    l.wait(6000);
+    assert!(!card.get_banner());
+    l.close();
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Nap, vec!["Submit form".to_string()]));
+
+    // From the card of a snap. That one still needs its answer.
+    let snap = l.ui.global::<Snap>();
+    l.snap("Team lunch bukas 12nn");
+    snap.invoke_edit();
+    retype(&l, Some("Team dinner"), None);
+    p.invoke_back();
+    l.wait(100);
+    assert_eq!((l.ui.get_mode(), banner().as_str()), (Mode::Snapped, "Team dinner | Not saved"));
+    card.invoke_banner_undo();
+    assert_eq!((l.ui.get_mode(), p.get_name().as_str()), (Mode::Edit, "Team dinner"));
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!((l.said().as_str(), l.kept().len()), ("Team dinner | Tomorrow, 12 PM", 1));
+
+    // "Snooze until" remembers what was picked there, for as long as that one is due.
+    l.away();
+    l.wait(6000);
+    l.clock("2026-12-24 17:00");
+    card.invoke_until();
+    p.invoke_type("jan 5 8am".into());
+    p.invoke_back();
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    card.invoke_until();
+    assert_eq!(p.get_when(), "Tue, Jan 5, 2027, 8:00 AM");
+    elsewhere(&l);
+    l.wait(61_000);
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    card.invoke_until();
+    p.invoke_save();
+    assert_eq!(l.said(), "Submit form | Jan 5, 8 AM");
+}
+
+#[test]
+fn a_snap_waits_for_its_answer() {
+    let l = Laptop::new();
+    let (p, snap) = (l.ui.global::<Picker>(), l.ui.global::<Snap>());
+    l.snap("Team lunch bukas 12nn");
+    l.away();
+    l.wait(61_000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Team lunch | Your snap"));
+    assert!(l.desk.snap_waits());
+    // The list is still one click on the cat away.
+    l.ui.invoke_open();
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.close();
+    l.click(100.0, 18.0);
+    assert_eq!((l.ui.get_mode(), l.found().as_str()), (Mode::Snapped, "Team lunch | Tomorrow, 12:00 PM"));
+    // Changed and not saved: it has its own picture from then on, and the snap itself is answered.
+    snap.invoke_edit();
+    retype(&l, Some("Team dinner"), None);
+    l.ui.invoke_fold();
+    l.wait(500);
+    assert_eq!((l.pill().as_str(), l.desk.snap_waits()), ("Team dinner | Not saved yet", false));
+    assert_eq!(l.kept().len(), 1);
+    // Another snap doesn't change that one. And the snap after it puts it on the shelf.
+    l.snap("Quiz friday 10am");
+    l.ui.invoke_fold();
+    l.desk.shelve_snap();
+    l.away();
+    l.wait(500);
+    assert_eq!((l.pill().as_str(), l.kept().len()), ("Team dinner | Not saved yet", 1));
+    let shelf = l.ui.global::<Shelf>();
+    shelf.invoke_begin();
+    assert_eq!(shelf.get_rows().row_data(0).unwrap().name, "Quiz");
+    l.click(100.0, 18.0);
+    assert!(p.get_view().open);
+    p.invoke_save();
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.ui.get_mode(), l.names(), l.kept().len()), (Mode::Nap, vec!["Team dinner".to_string()], 1));
+
+    // Copying the text of a snap is an answer.
+    l.snap("Wifi: guest1234");
+    snap.invoke_copy();
+    l.away();
+    l.wait(62_000);
+    assert_eq!((l.ui.get_mode(), l.desk.snap_waits()), (Mode::Nap, false));
+}
+
+#[test]
+fn what_is_due_comes_back_after_a_panel() {
+    let l = Laptop::new();
+    let (card, case) = (l.ui.global::<Card>(), l.ui.global::<LetterCase>());
+    l.ui.invoke_open();
+    l.add("submit form 3pm");
+    l.close();
+    l.clock("2026-12-24 15:00");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    // Case opens in front of its card, and the banner says it there.
+    l.ui.invoke_open_case();
+    case.set_text("SUBMIT YOUR TIMESHEETS".into());
+    l.wait(400);
+    assert!(card.get_banner());
+    // The text isn't copied yet, so it stays next to the other window. After a minute the card is back.
+    elsewhere(&l);
+    l.wait(5000);
+    assert_eq!((l.ui.get_mode(), card.get_banner()), (Mode::Case, true));
+    l.wait(57_000);
+    assert_eq!((l.ui.get_mode(), card.get_name().as_str()), (Mode::Due, "Submit form"));
+    assert_eq!(case.get_text(), "SUBMIT YOUR TIMESHEETS");
+    // Ignored for another minute, it's on the line until someone answers.
+    l.wait(61_000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "Submit form | Missed 3:00 PM"));
+    l.click(100.0, 18.0);
+    card.invoke_done();
+    l.away();
+    l.wait(6000);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
+
+    // A line in the list that wasn't added.
+    let r = l.ui.global::<Reminders>();
+    l.ui.invoke_open();
+    l.write("call the bank");
+    elsewhere(&l);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.wait(61_000);
+    assert_eq!((l.ui.get_mode(), l.pill().as_str()), (Mode::Rest, "call the bank | Not added yet"));
+    l.click(100.0, 18.0);
+    assert_eq!((l.ui.get_mode(), r.get_typed().as_str()), (Mode::Open, "call the bank"));
+    r.set_typed("".into());
+    r.invoke_hear("".into());
+    elsewhere(&l);
+    l.wait(500);
+    assert_eq!(l.ui.get_mode(), Mode::Nap);
 }

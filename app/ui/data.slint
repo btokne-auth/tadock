@@ -46,6 +46,7 @@ export global Reminders {
     in property <string> pill-name: nothing;
     in property <string> pill-time;
     in property <bool> late; // something was missed, so the cat keeps its eyes open
+    in property <bool> waits; // something is late, or isn't saved or answered yet, so the line stays
     in property <bool> peek; // something is coming up, so the pill comes out for a few seconds
     in property <int> new: -1; // the row that was just added or changed
 
@@ -152,6 +153,7 @@ export global Picker {
     // A time that was typed in the name or the note.
     in property <string> offer; // "Use 7:32 PM"
     in property <bool> can-undo-time;
+    in property <bool> unsaved; // so a click in another window leaves it open
     callback use-time();
     callback undo-time();
     callback name-typed();

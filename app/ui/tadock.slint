@@ -84,7 +84,10 @@ export component TaDock inherits Window {
         || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf
         || mode == Mode.text || mode == Mode.ask || (mode == Mode.made && Convert.renaming));
     // These stay open next to other windows.
-    out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert || mode == Mode.ask;
+    out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert || mode == Mode.ask
+        // What was typed here isn't saved, added or copied yet.
+        || (mode == Mode.edit && Picker.unsaved) || (mode == Mode.open && Reminders.typed != "")
+        || (mode == Mode.case && LetterCase.text != "" && !LetterCase.copied);
     property <bool> with-tools: mode == Mode.open || mode == Mode.history || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     // The panel isn't as large as it will be. A field can still be outside of it then, and as soon as the mouse
@@ -108,6 +111,9 @@ export component TaDock inherits Window {
     callback check-mouse();
     callback opening();
     callback folded();
+    out property <Mode> folded-from;
+    callback resume() -> bool; // opens what isn't saved yet
+    callback see-waiting(); // what the line is about
     callback escaped();
     callback look-again(); // once in a while, but only while someone is looking
     callback card-over(); // nobody touched the card for a while
@@ -130,10 +136,12 @@ export component TaDock inherits Window {
         } else if (Snippets.unfinished) {
             Snippets.unfinished = false;
             root.open-snippet(false);
-        } else {
+        } else if (!(small && root.resume())) {
             root.open-list();
         }
     }
+    // A click on the line.
+    function see() { if (Reminders.waits && !Snippets.unfinished) { root.see-waiting(); } else { root.open(); } }
     public function open-list() {
         opening();
         root.go(Mode.open);
@@ -205,6 +213,7 @@ export component TaDock inherits Window {
         if (mode == Mode.ask || mode == Mode.guide) { Ask.leave(); }
         if (!small) {
             root.clear-focus-now();
+            folded-from = mode;
             mode = Mode.rest; // then back to sleep, if nothing is late
             folded();
             aside = false;
@@ -245,13 +254,13 @@ export component TaDock inherits Window {
         : { w: mode == Mode.said ? said.full-w : mode == Mode.guide ? guide.full-w : 384px, h: mode == Mode.said ? said.full-h : 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover || on-banner;
-    property <bool> stays: near || menu || sliding || Reminders.peek;
+    property <bool> stays: near || menu || sliding || Reminders.peek || Reminders.waits;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
     property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.history || mode == Mode.shelf || mode == Mode.text || copied ? Mood.happy
         : mode == Mode.dropped || mode == Mode.ask || (mode == Mode.convert && Convert.over) ? Mood.curious
         : mode == Mode.problem ? Mood.worried
         : small && watches ? Mood.curious
-        : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
+        : small && !Reminders.waits && !Reminders.peek ? Mood.asleep : Mood.awake;
 
     changed mode => {
         if (Settings.learning != 0 && mode != Mode.settings) { Settings.learn(0); }
@@ -287,13 +296,13 @@ export component TaDock inherits Window {
     // A case was picked and copied. TaDock stays open for as long as the mouse is on it.
     Timer {
         interval: 800ms;
-        running: mode == Mode.case && aside && !near;
+        running: mode == Mode.case && aside && !near && !stays-open;
         triggered => { root.fold(); }
     }
     // Left open next to another window, but nobody came back to it.
     Timer {
         interval: 60s;
-        running: mode == Mode.convert && aside && !panel-area.has-hover;
+        running: stays-open && mode != Mode.snippet && mode != Mode.ask && aside && !near;
         triggered => { root.fold(); }
     }
 
@@ -348,7 +357,7 @@ export component TaDock inherits Window {
     // out from under the mouse as the pill grows. The strip is almost see-through (1 of 255),
     // because Windows never sends the mouse to a pixel that is fully see-through.
     above-area := TouchArea {
-        visible: mode == Mode.rest && (near || !Reminders.peek);
+        visible: mode == Mode.rest && (near || !(Reminders.peek || Reminders.waits));
         x: left; y: 0px; width: w; height: top;
         clicked => { root.open(); }
         pointer-event(e) => {
@@ -392,7 +401,7 @@ export component TaDock inherits Window {
         clip: true;
 
         panel-area := TouchArea {
-            clicked => { if (small) { root.open(); } }
+            clicked => { if (small) { root.see(); } }
             pointer-event(e) => {
                 if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right && small) { menu = !menu; }
             }
