@@ -995,6 +995,7 @@ fn main() {
         pass(600);
         ask.invoke_next();
     };
+    settings.set_calendars(true);
     settings.invoke_set_calendar(1);
     plan("interview tomorrow 2pm");
     looks("edit, for the calendar");
@@ -1092,6 +1093,7 @@ fn main() {
     ask.invoke_answer(false);
     ui.invoke_fold();
     settings.invoke_set_calendar(0);
+    settings.set_calendars(false);
 
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     pins(scale, card, |name, page, w, h, dark| {

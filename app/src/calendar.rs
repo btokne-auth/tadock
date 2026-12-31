@@ -103,6 +103,9 @@ impl Planner {
 
     /// None at first, so nothing changes for people who don't use one.
     fn picked(&self) -> Option<App> {
+        if !Settings::get(&self.ui()).get_calendars() {
+            return None;
+        }
         App::from_word(&self.store.setting(SETTING).ok()??)
     }
 

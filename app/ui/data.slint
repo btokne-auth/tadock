@@ -555,6 +555,9 @@ export global Settings {
     callback set-cat(Cat);
     callback name-cat(string);
     callback set-paw(bool);
+    // The row for the user's own calendar, its page in the guide and the button on every reminder. Off until TaDock
+    // can change the calendar by itself.
+    in property <bool> calendars;
     callback set-calendar(int);
     callback set-shelf(int);
     callback set-case-copies(bool);

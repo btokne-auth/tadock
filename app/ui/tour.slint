@@ -234,18 +234,17 @@ component ShelfThing inherits Rectangle {
     in property <bool> pin;
     in property <string> icon: pin ? Drawings.pin : Drawings.file;
     in property <bool> pins: pin; // there's something to pin
-    in property <bool> words; // and text to copy
-    property <bool> reminds: !words && !pin; // there's only room for one of the two
-    property <length> copy-x: words ? open.x - copy.width - 12px : open.x - (reminds ? 28px : 0px);
     height: 38px;
     Rectangle { border-radius: 10px; background: hot ? Look.button : transparent; animate background { duration: Look.quick; } }
     Icon { x: 11px; y: 10px; size: 18px; commands: root.icon; tint: Look.muted; }
     Text { x: 36px; text: name; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
-    if tools: Icon { x: (pins ? pinned.x : copy-x) - 28px; y: 11px; size: 16px; commands: Drawings.pen; tint: Look.muted; }
-    pinned := Text { visible: tools && pins; x: copy-x - self.width - 12px; text: "Pin"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    copy := Text { visible: tools && words; x: copy-x; text: "Copy text"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
-    if tools && reminds: Icon { x: open.x - 27px; y: 11px; size: 16px; commands: Drawings.calendar; tint: Look.muted; }
-    open := Text { visible: tools; x: parent.width - 100px - self.width; text: pin ? "Copy" : "Open"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
+    if tools: Rectangle {
+        // The same as on the real one: rename, Pin, Remind me and copy.
+        for icon[i] in [Drawings.pen, Drawings.pin, Drawings.calendar, Drawings.copy]: Icon {
+            x: open.x - 106px + i * 26px; y: 11px; size: 16px; commands: icon; tint: i == 1 && !pins ? Look.off : Look.muted;
+        }
+    }
+    open := Text { visible: tools; x: parent.width - 100px - self.width; text: "Open"; color: Look.text; font-size: 13px; font-weight: 500; vertical-alignment: center; }
     if tools: Icon { x: parent.width - 88px; y: 11px; size: 16px; commands: Drawings.clear; tint: Look.muted; }
     if !tools: Text { x: parent.width - 66px - self.width; text: time; color: good ? Look.accent-text : Look.muted; font-size: 13px; font-weight: good ? 500 : 400; vertical-alignment: center; }
     Rectangle { x: parent.width - 58px; y: 5px; width: 54px; height: 28px; border-radius: 8px; background: kept ? Look.chip : transparent; }
@@ -618,7 +617,8 @@ component SnapCard inherits Rectangle {
     in property <bool> again; // the mouse is on the arrow
     Text { x: 16px; y: 12px; height: 22px; text: name; color: Look.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
     Text { x: 16px; y: 34px; height: 18px; text: line; color: Look.muted; font-size: 13px; vertical-alignment: center; }
-    Text { x: parent.width - 108px; y: 18px; height: 24px; text: "Edit"; color: Look.accent-text; font-weight: 500; vertical-alignment: center; }
+    Text { x: parent.width - 138px; y: 18px; height: 24px; text: "Edit"; color: Look.accent-text; font-weight: 500; vertical-alignment: center; }
+    Icon { x: parent.width - 98px; y: 21px; size: 18px; commands: Drawings.down-here; tint: Look.text; }
     Rectangle { x: parent.width - 72px; y: 16px; width: 28px; height: 28px; border-radius: 8px; background: again ? Look.button : transparent; Icon { x: 5px; y: 5px; size: 18px; commands: Drawings.again; tint: Look.text; } }
     Icon { x: parent.width - 34px; y: 21px; size: 18px; commands: Drawings.clear; tint: Look.text; }
     Button { x: 10px; y: 62px; width: 54px; pad: 6px; text: "Pin"; }
@@ -923,7 +923,7 @@ component Filed inherits Stage {
             }
         }
     }
-    Pointer { to-x: t < 1 ? 372px : t < 5 ? 227px : t < 15 ? 229px : 372px; to-y: t < 1 ? 150px : t < 5 ? 74px : t < 15 ? 118px : 150px; down: t == 3 || t == 8 || t == 12; }
+    Pointer { to-x: t < 1 ? 372px : t < 5 ? 177px : t < 15 ? 229px : 372px; to-y: t < 1 ? 150px : t < 5 ? 74px : t < 15 ? 118px : 150px; down: t == 3 || t == 8 || t == 12; }
 }
 
 // Where the new file goes, below the kinds.
@@ -1157,7 +1157,7 @@ component Seen inherits Stage {
         mood: Mood.happy;
         Shown {
             on: !open; width: 376px; height: 92px;
-            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Lunch"; icon: Drawings.picture; pins: true; words: true; hot: t >= 2; tools: t >= 2; }
+            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Lunch"; icon: Drawings.picture; pins: true; hot: t >= 2; tools: t >= 2; }
             ShelfThing { x: 6px; y: 46px; width: parent.width - 12px; name: "Report.docx"; time: "5 days left"; }
         }
         Shown {
@@ -1175,11 +1175,14 @@ component Seen inherits Stage {
                 Shown { on: words; y: 34px; width: parent.width; height: 32px; Text { x: 12px; text: "Team lunch bukas 12nn sa Ayala"; color: Look.text; vertical-alignment: center; } }
             }
             Button { x: 10px; y: 98px; height: 30px; radius: 8px; size: 13px; width: 50px; pad: 6px; text: "Back"; }
+            for icon[i] in [Drawings.pin, Drawings.calendar]: Rectangle {
+                x: 66px + i * 34px; y: 98px; width: 28px; height: 30px; border-radius: 8px; background: Look.button;
+                Icon { x: 6px; y: 7px; size: 16px; commands: icon; tint: Look.text; }
+            }
             if !words: Rectangle {
                 y: 98px; height: 30px;
-                Button { x: 66px; y: 0px; height: 30px; radius: 8px; size: 13px; width: 46px; pad: 6px; text: "Pin"; }
-                Button { x: 118px; y: 0px; height: 30px; radius: 8px; size: 13px; width: 92px; pad: 6px; text: "Remind me"; }
-                Button { x: 216px; y: 0px; height: 30px; radius: 8px; size: 13px; width: 150px; pad: 6px; main: true; text: "Copy picture"; }
+                Button { x: 134px; y: 0px; height: 30px; radius: 8px; size: 13px; width: 92px; pad: 6px; text: "Save as PNG"; }
+                Button { x: 232px; y: 0px; height: 30px; radius: 8px; size: 13px; width: 134px; pad: 6px; main: true; text: "Copy picture"; }
             }
             if words: Rectangle {
                 y: 98px; height: 30px;
@@ -1203,7 +1206,7 @@ component Reading inherits Stage {
         mood: Mood.happy;
         Shown {
             on: !open; width: 376px; height: 92px;
-            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Visit.txt"; pins: true; words: true; hot: t >= 2; tools: t >= 2; }
+            ShelfThing { x: 6px; y: 8px; width: parent.width - 12px; name: "Visit.txt"; pins: true; hot: t >= 2; tools: t >= 2; }
             ShelfThing { x: 6px; y: 46px; width: parent.width - 12px; name: "Report.docx"; time: "5 days left"; }
         }
         Shown {
@@ -1216,11 +1219,15 @@ component Reading inherits Stage {
                 Text { x: 12px; y: 33px; height: 32px; text: "Room 301. Bring an ID and the list of names."; color: Look.text; vertical-alignment: center; }
             }
             Button { x: 10px; y: 82px; height: 34px; width: 56px; pad: 6px; text: "Back"; }
-            Button { x: 72px; y: 82px; height: 34px; width: 130px; pad: 6px; text: "Add to snippets"; }
-            Button { x: 208px; y: 82px; height: 34px; width: 158px; pad: 6px; text: copied ? "Copied" : "Copy text"; main: !copied; good: copied; }
+            for icon[i] in [Drawings.pin, Drawings.calendar]: Rectangle {
+                x: 72px + i * 38px; y: 82px; width: 32px; height: 34px; border-radius: 10px; background: Look.button;
+                Icon { x: 7px; y: 8px; size: 18px; commands: icon; tint: Look.text; }
+            }
+            Button { x: 148px; y: 82px; height: 34px; width: 114px; pad: 4px; text: "Add to snippets"; }
+            Button { x: 268px; y: 82px; height: 34px; width: 98px; pad: 4px; text: copied ? "Copied" : "Copy text"; main: !copied; good: copied; }
         }
     }
-    Pointer { to-x: t < 1 || t > 12 ? 383px : t < 7 ? 262px : 300px; to-y: t < 1 || t > 12 ? 146px : t < 7 ? 74px : 150px; down: t == 4 || t == 10; }
+    Pointer { to-x: t < 1 || t > 12 ? 383px : t < 7 ? 262px : 328px; to-y: t < 1 || t > 12 ? 146px : t < 7 ? 74px : 150px; down: t == 4 || t == 10; }
 }
 
 // Keep, so it doesn't clear.
@@ -1361,6 +1368,8 @@ export component TourScreen inherits Rectangle {
     callback back(); // to the settings
     callback try(int); // opens what this topic is about
     callback finish();
+    // Between "Change it anytime" and "See what you finished", as soon as `Settings.calendars` is on.
+    property <Page> with-calendar: { title: "Have it in your calendar, too", text: "Pick yours in Settings, then press Add on a reminder. When you change it, your cat asks about the calendar." };
     property <[Topic]> topics: [
         { name: "The basics", line: "Open it, move it and hide it", pages: [
             { title: "Click the cat to open", text: "It naps at the top of your screen. Click it again, or press Esc, and it goes back to sleep." },
@@ -1368,21 +1377,20 @@ export component TourScreen inherits Rectangle {
             { title: "Open or hide it quickly", text: (Settings.shortcut == "" ? "A shortcut from Settings" : Settings.shortcut) + " opens TaDock from any app. Right-click the cat to hide it for an hour." },
         ] },
         { name: "Reminders", line: "Type it the way you say it", pages: [
-            { title: "Type it the way you say it", text: "English or Taglish, with a day or a time in it. Then press Enter." },
-            { title: "Your cat tells you when it’s time", text: "Press Done, or snooze it until any day and time you like. While TaDock is open, a small banner says it." },
-            { title: "Change it anytime", text: "Click a reminder to change its name, note, day or time. Click the ring when it’s done." },
-            { title: "Have it in your calendar, too", text: "Pick yours in Settings, then press Add on a reminder. When you change it, your cat asks about the calendar." },
+            { title: "Type it the way you say it", text: "English or Taglish, with a day or a time in it. Then press Enter. In the name of a reminder it works, too." },
+            { title: "Your cat tells you when it’s time", text: "Press Done, or snooze it until any time you like. If you don’t answer, it stays as a small line. Click that to answer." },
+            { title: "Change it anytime", text: "Click it for its name, note, day or time. If you leave before saving, it waits for you as a small line." },
             { title: "See what you finished", text: "It’s all there, by day. Copy a week of it for a report, do something again, or clear it." },
         ] },
         { name: "Snap", line: "Grab anything on your screen", pages: [
             { title: "Drag a box around anything", text: "Press Snap" + (Settings.snap-shortcut == "" ? "" : ", or " + Settings.snap-shortcut) + ". The screen dims, and you drag a box over the part you want." },
             { title: "TaDock reads what’s in it", text: "If it says when, the reminder is ready. Nothing is saved until you press Remind me." },
-            { title: "Not the right part?", text: "The arrow on the card starts over, and the x drops it. Keep puts a snap on your shelf, with its text." },
+            { title: "Not the right part?", text: "The round arrow starts over, the x drops it, and the one that points down saves it as a picture. Keep puts it on your shelf." },
             { title: "The picture stays with it", text: "When it’s due, View picture shows the snap again. Reminders can also open a file or a link from your shelf." },
         ] },
         { name: "Pins", line: "Snaps and files that stay on top", pages: [
             { title: "Pin it on top", text: "Press Pin after a snap, and it stays above your other windows. Drag it to move it, or a side to resize it." },
-            { title: "Crop it, or draw on it", text: "Point at it for the buttons, or right-click it for more, like Remind me. Click the pen in use for other colours." },
+            { title: "Crop it, or draw on it", text: "Point at it for the buttons, or right-click it for more, like Save as PNG. Click the pen in use for other colours." },
             { title: "Make it small", text: "The arrow sends it to the side of your screen, as a cat or a paw. Click it there to open it again." },
             { title: "Give it to your cat", text: "Drag it onto the cat, and it goes on your shelf. Click it there, and it’s back the way it was." },
             { title: "Pin a file, too", text: "Press Pin on a picture, a PDF or a text on your shelf. When it goes back, your drawings stay on their pages." },
@@ -1404,7 +1412,7 @@ export component TourScreen inherits Rectangle {
         { name: "Shelf", line: "Files, links and text for later", pages: [
             { title: "Put it on the shelf", text: "Pull a file, a link or some text up to the cat, and let go on Keep. Snaps and pins can go there, too." },
             { title: "Click it to copy it again", text: "Or pull it out, into a folder or another app. The pencil renames the real file, and the x never deletes it." },
-            { title: "Open a snap again", text: "Open shows the picture, and its text is one click away. Remind me makes a reminder of anything on your shelf." },
+            { title: "Open a snap again", text: "Open shows the picture, and its text is one click away. Copy it, save it as PNG, pin it, or make it a reminder." },
             { title: "Read and change text there", text: "Open also shows a note or a text file. Copy it, or make it a snippet or a TXT file. Save in picks its folder." },
             { title: "It clears by itself", text: "Things stay for 7 days, unless you change that in Settings. Press Keep for what should stay." },
         ] },
@@ -1484,8 +1492,8 @@ export component TourScreen inherits Rectangle {
             if at == 10: Typed { }
             if at == 11: Due { }
             if at == 12: Changed { }
-            if at == 13: Both { }
-            if at == 14: Finishing { }
+            if at == 13 && Settings.calendars: Both { }
+            if at == (Settings.calendars ? 14 : 13): Finishing { }
             if at == 20: Boxed { }
             if at == 21: Found { }
             if at == 22: Again { }

@@ -225,7 +225,7 @@ component Cats inherits Rectangle {
 export component SettingsScreen inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     // On a small screen not every group fits. Then it scrolls, always by a whole one.
-    property <[int]> rows: [3, 3, 2, 6, 3]; // how many every group has. The six cats are as tall as two, and the last one as three
+    property <[int]> rows: [3, 3, 2, Settings.calendars ? 6 : 5, 3]; // how many every group has. The six cats are as tall as two, and the last one as three
     property <length> space: room - 102px;
     property <length> pulled; // how far down it was scrolled
     property <int> above: max(0, min(last, round(pulled / 102px))); // groups that are scrolled away
@@ -331,7 +331,8 @@ export component SettingsScreen inherits Rectangle {
         // of its own, like the first one, so this never gets longer than the screen.
         Group {
             y: root.between(above, 3); visible: above <= 3 && end > 3;
-            rows: 6;
+            property <length> calendar: Settings.calendars ? 36px : 0px;
+            rows: Settings.calendars ? 6 : 5;
             name: "Tools";
             Page { y: 24px; first: true; name: "Notifications"; picked: Settings.sound-line; open => { root.notices(); } }
             Setting {
@@ -347,7 +348,7 @@ export component SettingsScreen inherits Rectangle {
             }
             Page { y: 96px; name: "Save new files in"; picked: Saving.picked; open => { Saving.open(); } }
             // Nothing at first. Then every reminder can also go in there.
-            Setting {
+            if Settings.calendars: Setting {
                 y: 132px; name: "Your calendar";
                 Choices {
                     x: parent.width - self.width - 6px; y: 4px; height: 28px;
@@ -359,11 +360,11 @@ export component SettingsScreen inherits Rectangle {
                 }
             }
             Setting {
-                y: 168px; name: "Picking a case also copies it";
+                y: 132px + calendar; name: "Picking a case also copies it";
                 Switch { x: parent.width - 46px; y: 7px; on: Settings.case-copies; clicked => { Settings.set-case-copies(!Settings.case-copies); } }
             }
             Setting {
-                y: 204px; name: "Shelf clears after";
+                y: 168px + calendar; name: "Shelf clears after";
                 Choices {
                     x: parent.width - self.width - 6px; y: 4px; height: 28px;
                     names: ["1 day", "7 days", "Never"];

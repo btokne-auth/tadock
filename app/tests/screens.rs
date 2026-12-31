@@ -59,7 +59,7 @@ use tadock_core::{Keys, Moment, Sound};
 const CATS: f32 = 138.0;
 const GENERAL: f32 = 138.0;
 const KEYS: f32 = 102.0;
-const TOOLS: f32 = 246.0;
+const TOOLS: f32 = 210.0;
 /// The middle of "Check for updates", from the top of the last group.
 const CHECK: f32 = 24.0 + 79.0;
 
@@ -1902,13 +1902,13 @@ fn settings_on_a_small_screen() {
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
     // On a small one they scroll, one whole group at a time.
     let sizes = [
-        (960.0, 864.0),
-        (900.0, 726.0),
-        (816.0, 726.0),
-        (768.0, 588.0),
-        (614.0, 486.0),
+        (960.0, 828.0),
+        (900.0, 828.0),
+        (816.0, 690.0),
+        (768.0, 690.0),
+        (614.0, 552.0),
         (540.0, 480.0),
-        (400.0, 348.0),
+        (400.0, 312.0),
     ];
     for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
@@ -2418,7 +2418,7 @@ fn letter_case() {
 }
 
 /// How many pages every topic of the guide has.
-const PAGES: [i32; 9] = [3, 5, 4, 5, 4, 2, 2, 5, 4];
+const PAGES: [i32; 9] = [3, 4, 4, 5, 4, 2, 2, 5, 4];
 
 #[test]
 fn how_to_use() {
@@ -2522,7 +2522,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, tools_row(4));
+    l.click(390.0, tools_row(3));
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -6420,6 +6420,7 @@ fn which_tadock_this_is() {
 impl Laptop {
     /// Picks one in the settings. 0 is none, 1 is Google, and 2 is another one.
     fn use_calendar(&self, which: i32) {
+        self.ui.global::<Settings>().set_calendars(true);
         self.ui.global::<Settings>().invoke_set_calendar(which);
     }
 
@@ -6555,6 +6556,8 @@ fn a_reminder_also_goes_in_the_calendar() {
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
     let s = l.ui.global::<Settings>();
+    s.set_calendars(true);
+    l.wait(100);
     l.click(373.0, tools_row(3));
     assert_eq!(s.get_calendar(), 2);
     l.click(311.0, tools_row(3));
@@ -7975,4 +7978,30 @@ fn every_row_has_the_same_buttons() {
         l.ui.invoke_fold();
         l.wait(300);
     }
+}
+
+#[test]
+fn no_calendar_for_now() {
+    let l = Laptop::new();
+    let (r, p) = (l.ui.global::<Reminders>(), l.ui.global::<Picker>());
+    // It was picked in a build where that was possible, and a reminder went in there.
+    l.use_calendar(1);
+    l.ui.invoke_open();
+    l.add("interview tomorrow 2pm");
+    r.invoke_change(1, false);
+    p.invoke_use_calendar();
+    l.wait(600);
+    l.ui.global::<Ask>().invoke_next();
+    l.wait(6000);
+    let s = l.ui.global::<Settings>();
+    s.set_calendars(false);
+    l.ui.invoke_open();
+    r.invoke_change(1, false);
+    assert_eq!(p.get_calendar(), "");
+    p.invoke_type("tomorrow 4pm".into());
+    p.invoke_save();
+    l.wait(400);
+    assert_eq!(l.ui.get_mode(), Mode::Open, "nothing asks about the calendar");
+    r.invoke_tick(1);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
 }
