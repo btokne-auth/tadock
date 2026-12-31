@@ -15,6 +15,7 @@ use tadock_core::convert::{Kind, Way};
 use tadock_core::resize::resize;
 use tadock_core::snap::Piece;
 use tadock_core::sound::{self, Listener, Own, Part};
+use tadock_core::zone::{MANILA, Zone};
 use tadock_core::{Keys, Moment, Sound};
 
 thread_local!(static CLOCK: Cell<u64> = const { Cell::new(0) });
@@ -92,6 +93,9 @@ impl reminders::Computer for Pretend {
     fn now(&self) -> Moment {
         self.time.get()
     }
+    fn zone(&self) -> Zone {
+        Zone { name: MANILA.0.into(), ahead: 480, summer: None, here: Some(MANILA.1) }
+    }
     fn sound(&self, sound: Sound, volume: u32) {
         println!("(sound) {sound:?}, {volume}%");
     }
@@ -131,6 +135,9 @@ impl reminders::Computer for Pretend {
     fn convert(&self, _number: u32, _files: &[PathBuf], _to: Kind, _wait: u32, _folder: Option<&Path>) {}
     fn stop_converting(&self) {}
     fn open(&self, _path: &Path) {}
+    fn has_app_for(&self, _ending: &str) -> bool {
+        true
+    }
     fn rename(&self, _old: &Path, _new: &Path) -> Result<(), &'static str> {
         Ok(())
     }
@@ -179,8 +186,8 @@ impl reminders::Computer for Pretend {
     fn downloads(&self) -> Option<PathBuf> {
         Some(r"C:\Users\Pau\Downloads".into())
     }
-    fn save_text(&self, name: &str, _text: &str, folder: &Path) -> Option<PathBuf> {
-        Some(folder.join(format!("{name}.txt")))
+    fn save_text(&self, name: &str, ending: &str, _text: &str, folder: &Path) -> Option<PathBuf> {
+        Some(folder.join(format!("{name}.{ending}")))
     }
     fn pull(&self, _load: Load) {}
     fn hide_from_sharing(&self, _on: bool) -> bool {

@@ -3,8 +3,10 @@
 `TaDock.exe` has these libraries in it. Thank you to everyone who made them.
 
 They come with licences that ask for their text to go along with the app, so all of it is below. The list is
-made by `cargo run --example libraries`. Two more things are inside: [SQLite](https://sqlite.org), which is in
-the public domain, and the font [Geist](https://vercel.com/font), with its licence in `app/fonts`.
+made by `cargo run --example libraries`. Three more things are inside: [SQLite](https://sqlite.org), which is in
+the public domain, the font [Geist](https://vercel.com/font), with its licence in `app/fonts`, and the names of
+the time zones from the [Unicode CLDR](https://cldr.unicode.org), with the same Unicode licence as the icu
+libraries.
 
 | Library | Version | Licence |
 |---|---|---|

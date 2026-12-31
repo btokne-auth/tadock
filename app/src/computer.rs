@@ -14,19 +14,21 @@ use crate::{office, sound, workshop};
 use std::collections::HashSet;
 use std::io::{Error, ErrorKind, Read, Result as Io};
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tadock_core::convert::{Kind, Picture, Way, text_of};
 use tadock_core::resize::resize;
 use tadock_core::sound::Part;
+use tadock_core::zone::{Change, MANILA, Zone};
 use tadock_core::{Day, Keys, Moment, Sound, files};
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION,
-    ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND,
-    SYSTEMTIME,
+    ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_SUCCESS, FILETIME,
+    GetLastError, HANDLE, HWND, SYSTEMTIME,
 };
+use windows_sys::Win32::Globalization::{GEOCLASS_NATION, GetUserGeoID};
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, MoveFileExW};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
@@ -36,8 +38,12 @@ use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GetTickCount, GetVersionExW, OSVERSIONINFOW,
 };
 use windows_sys::Win32::System::Threading::{CreateWaitableTimerExW, SetWaitableTimer, TIMER_ALL_ACCESS};
-use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
+use windows_sys::Win32::System::Time::{
+    DYNAMIC_TIME_ZONE_INFORMATION, GetDynamicTimeZoneInformation, SystemTimeToFileTime,
+    TzSpecificLocalTimeToSystemTime,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows_sys::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, AssocQueryStringW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, MB_ICONWARNING, MB_TOPMOST, MessageBoxW, PostMessageW, SM_CXVIRTUALSCREEN,
     SM_CYVIRTUALSCREEN,
@@ -46,6 +52,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// The apps in this list open when the user signs in to Windows. No admin rights needed.
 const AT_SIGN_IN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NAME: &str = "TaDock";
+/// The number that Windows has for the Philippines.
+const PHILIPPINES: i32 = 201;
 
 pub struct Laptop;
 
@@ -56,6 +64,29 @@ impl Computer for Laptop {
         let day =
             Day::new(t.wYear as i32, t.wMonth as u32, t.wDay as u32).expect("the clock has no such day");
         Moment::new(day, t.wHour as u32 * 60 + t.wMinute as u32)
+    }
+
+    fn zone(&self) -> Zone {
+        let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
+        unsafe { GetDynamicTimeZoneInformation(&mut zone) };
+        // Without a year it's the same every time, like "the last Sunday of March". Without a month it never changes.
+        let change = |at: &SYSTEMTIME| {
+            let (month, week, weekday) = (at.wMonth as u32, at.wDay as u32, at.wDayOfWeek as u32);
+            let minute = at.wHour as u32 * 60 + at.wMinute as u32;
+            (at.wYear == 0 && (1..=12).contains(&month)).then_some(Change { month, week, weekday, minute })
+        };
+        let summer = change(&zone.DaylightDate).zip(change(&zone.StandardDate));
+        let name: String = String::from_utf16_lossy(&zone.TimeZoneKeyName).trim_end_matches('\0').into();
+        let in_manila = name == MANILA.0 && unsafe { GetUserGeoID(GEOCLASS_NATION) } == PHILIPPINES;
+        Zone {
+            name,
+            here: in_manila.then_some(MANILA.1),
+            ahead: -(zone.Bias + zone.StandardBias),
+            // The user can turn this off in Windows.
+            summer: summer
+                .filter(|_| !zone.DynamicDaylightTimeDisabled)
+                .map(|(from, until)| (from, until, zone.StandardBias - zone.DaylightBias)),
+        }
     }
 
     fn sound(&self, sound: Sound, volume: u32) {
@@ -159,6 +190,14 @@ impl Computer for Laptop {
 
     fn open(&self, path: &Path) {
         workshop::open(path);
+    }
+
+    fn has_app_for(&self, ending: &str) -> bool {
+        let (ending, mut long) = (wide(&format!(".{ending}")), 0);
+        let (how, what) = (ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID);
+        let answer =
+            unsafe { AssocQueryStringW(how, what, ending.as_ptr(), null(), null_mut(), &raw mut long) };
+        answer as u32 & 0xFFFF != ERROR_NO_ASSOCIATION
     }
 
     /// Only the kinds that go to a browser or a mail program. Anything else could start any program.
@@ -287,9 +326,9 @@ impl Computer for Laptop {
         downloads()
     }
 
-    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf> {
+    fn save_text(&self, name: &str, ending: &str, text: &str, folder: &Path) -> Option<PathBuf> {
         let text = text.trim_end().replace("\r\n", "\n").replace('\n', "\r\n") + "\r\n";
-        let save = |folder: &Path| files::save(folder, name, "txt", text.as_bytes());
+        let save = |folder: &Path| files::save(folder, name, ending, text.as_bytes());
         let first = save(folder);
         // That folder is gone, or on a disk that isn't there right now.
         let saved = first.or_else(|why| downloads().map_or(Err(why), |folder| save(&folder)));

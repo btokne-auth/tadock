@@ -5,6 +5,8 @@ slint::include_modules!();
 
 #[path = "../src/book.rs"]
 mod book;
+#[path = "../src/calendar.rs"]
+mod calendar;
 #[path = "../src/convert.rs"]
 #[allow(dead_code)]
 mod convert;
@@ -50,13 +52,14 @@ use tadock_core::pinned::{Bookmark, Crop, Details, Pen};
 use tadock_core::snap::Piece;
 use tadock_core::sound::{BARS, Own, Part};
 use tadock_core::store::{self, Store, What};
+use tadock_core::zone::{MANILA, Zone};
 use tadock_core::{Keys, Moment, Sound};
 
 /// How tall the first groups in the settings are: the cats, General, and Shortcuts.
 const CATS: f32 = 138.0;
 const GENERAL: f32 = 138.0;
 const KEYS: f32 = 102.0;
-const TOOLS: f32 = 210.0;
+const TOOLS: f32 = 246.0;
 /// The middle of "Check for updates", from the top of the last group.
 const CHECK: f32 = 24.0 + 79.0;
 
@@ -101,11 +104,19 @@ struct Pretend {
     refuses: Rc<Cell<Option<&'static str>>>,
     /// How many minutes old every file is.
     age: Rc<Cell<Option<i64>>>,
+    /// There is an app that opens a calendar file.
+    has_app: Rc<Cell<bool>>,
 }
 /// Its number, where it is, and how large it should be.
 type Wanted = (u32, Option<PathBuf>, (u32, u32));
 
 impl reminders::Computer for Pretend {
+    fn zone(&self) -> Zone {
+        Zone { name: MANILA.0.into(), ahead: 480, summer: None, here: Some(MANILA.1) }
+    }
+    fn has_app_for(&self, _ending: &str) -> bool {
+        self.has_app.get()
+    }
     fn now(&self) -> Moment {
         self.now.get()
     }
@@ -259,9 +270,12 @@ impl reminders::Computer for Pretend {
     fn downloads(&self) -> Option<PathBuf> {
         Some("/downloads".into())
     }
-    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf> {
-        self.asked.borrow_mut().push(format!("save {name}.txt: {text}"));
-        Some(folder.join(format!("{name}.txt")))
+    fn save_text(&self, name: &str, ending: &str, text: &str, folder: &Path) -> Option<PathBuf> {
+        if self.refuses.get().is_some() {
+            return None;
+        }
+        self.asked.borrow_mut().push(format!("save {name}.{ending}: {text}"));
+        Some(folder.join(format!("{name}.{ending}")))
     }
     fn pull(&self, load: Load) {
         self.asked.borrow_mut().push(format!("pull {load:?}"));
@@ -324,6 +338,7 @@ struct Laptop {
     wanted: Rc<RefCell<Vec<Wanted>>>,
     refuses: Rc<Cell<Option<&'static str>>>,
     age: Rc<Cell<Option<i64>>>,
+    has_app: Rc<Cell<bool>>,
 }
 
 impl Laptop {
@@ -341,7 +356,7 @@ impl Laptop {
         let pictures = Rc::<RefCell<Vec<PathBuf>>>::default();
         let to_pin = Rc::<RefCell<Option<ToPin>>>::default();
         let (shot, wanted, refuses) = (Rc::new(Cell::new((340, 292))), Rc::default(), Rc::default());
-        let age = Rc::<Cell<Option<i64>>>::default();
+        let (age, has_app) = (Rc::<Cell<Option<i64>>>::default(), Rc::new(Cell::new(true)));
         let computer = Pretend {
             now: now.clone(),
             sounds: sounds.clone(),
@@ -359,6 +374,7 @@ impl Laptop {
             wanted: Rc::clone(&wanted),
             refuses: Rc::clone(&refuses),
             age: age.clone(),
+            has_app: has_app.clone(),
         };
         let desk = reminders::Desk::new(&ui, Store::in_memory().unwrap(), Rc::new(computer));
         desk.check("While your laptop was off");
@@ -382,6 +398,7 @@ impl Laptop {
             wanted,
             refuses,
             age,
+            has_app,
         };
         laptop.wait(100);
         laptop
@@ -408,8 +425,8 @@ impl Laptop {
     /// Counted from the panel's top left corner.
     fn point(&self, x: f32, y: f32) -> LogicalPosition {
         let top = match self.ui.get_mode() {
-            Mode::Said | Mode::Aim => 34.0,
-            Mode::Due | Mode::Missed | Mode::Snapped | Mode::Problem => 52.0,
+            Mode::Said | Mode::Aim | Mode::Guide => 34.0,
+            Mode::Due | Mode::Missed | Mode::Snapped | Mode::Problem | Mode::Ask => 52.0,
             Mode::Dropped => 58.0,
             Mode::Rest => 30.0,
             Mode::Nap => 28.0,
@@ -1879,15 +1896,22 @@ fn settings_on_a_small_screen() {
     l.wait(400);
     let height = || l.ui.get_canvas_h() - 48.0 - 56.0;
     // On a small one they scroll, one whole group at a time.
-    let sizes =
-        [(900.0, 828.0), (816.0, 690.0), (768.0, 690.0), (614.0, 552.0), (540.0, 480.0), (400.0, 312.0)];
+    let sizes = [
+        (960.0, 864.0),
+        (900.0, 726.0),
+        (816.0, 726.0),
+        (768.0, 588.0),
+        (614.0, 486.0),
+        (540.0, 480.0),
+        (400.0, 348.0),
+    ];
     for (screen, fits) in sizes {
         l.ui.set_screen_h(screen);
         l.wait(400);
         assert_eq!(height(), fits, "{screen}");
         assert!(48.0 + height() < screen);
     }
-    l.ui.set_screen_h(540.0);
+    l.ui.set_screen_h(552.0);
     l.wait(400);
     let s = l.ui.global::<Settings>();
     let first_switch = |y: f32| {
@@ -2487,7 +2511,7 @@ fn a_case_that_copies_at_once() {
     assert!(!settings.get_case_copies());
     l.ui.set_mode(Mode::Settings);
     l.wait(400);
-    l.click(390.0, tools_row(3));
+    l.click(390.0, tools_row(4));
     assert!(settings.get_case_copies());
     let pick = |i: usize| l.pick_case(i);
     let open = || {
@@ -6344,7 +6368,7 @@ fn which_tadock_this_is() {
     );
 
     // One click, one page. The panel is as large as the screen allows, so the button is in its last group.
-    l.ui.set_screen_h(900.0);
+    l.ui.set_screen_h(960.0);
     l.wait(400);
     let check = 96.0 + CATS + GENERAL + KEYS + TOOLS + CHECK;
     l.point(100.0, check);
@@ -6358,4 +6382,983 @@ fn which_tadock_this_is() {
     assert!(!s.get_opens());
     l.click(100.0, check);
     assert_eq!(asked(&l), page);
+}
+
+/// The user's own calendar.
+impl Laptop {
+    /// Picks one in the settings. 0 is none, 1 is Google, and 2 is another one.
+    fn use_calendar(&self, which: i32) {
+        self.ui.global::<Settings>().invoke_set_calendar(which);
+    }
+
+    /// The edit screen for a new line, and after that the calendar row on it.
+    fn plan(&self, line: &str) -> String {
+        self.ui.invoke_open();
+        self.wait(400);
+        let r = self.ui.global::<Reminders>();
+        r.set_typed(line.into());
+        r.invoke_pick();
+        self.wait(400);
+        self.row()
+    }
+
+    /// Adds it, and presses Save in the calendar, too.
+    fn plan_in_both(&self, line: &str) {
+        self.plan(line);
+        self.ui.global::<Picker>().invoke_use_calendar();
+        self.wait(600);
+        self.did_it();
+        assert!(self.said().ends_with("| In your calendar too"), "{}", self.said());
+        self.away();
+        self.wait(6000);
+    }
+
+    /// One that only TaDock knows.
+    fn add_reminder(&self, line: &str) {
+        self.ui.invoke_open();
+        self.wait(400);
+        self.add(line);
+    }
+
+    /// The green button on the line.
+    fn did_it(&self) {
+        assert_eq!(self.ui.get_mode(), Mode::Guide);
+        self.click(self.size().0 - 97.0, 22.0);
+    }
+
+    /// Opens it from the list.
+    fn edit(&self, name: &str) -> String {
+        self.ui.invoke_open();
+        self.wait(400);
+        let r = self.ui.global::<Reminders>();
+        let item = r.get_items().iter().find(|item| item.name == name).expect(name);
+        r.invoke_change(item.id, false);
+        self.wait(400);
+        self.row()
+    }
+
+    fn change(&self, name: &str, when: &str) {
+        self.edit(name);
+        let p = self.ui.global::<Picker>();
+        p.invoke_type(when.into());
+        p.invoke_save();
+        self.wait(600);
+    }
+
+    fn row(&self) -> String {
+        let p = self.ui.global::<Picker>();
+        format!("{} | {} | {}", p.get_calendar(), p.get_calendar_line(), p.get_calendar_button())
+    }
+
+    fn question(&self) -> String {
+        assert_eq!(self.ui.get_mode(), Mode::Ask);
+        let a = self.ui.global::<Ask>();
+        format!("{} | {} | {} | {}", a.get_title(), a.get_said(), a.get_no(), a.get_yes())
+    }
+
+    /// The small calendar in the question: "Thu 31 2:00 PM (old, crossed)".
+    fn sketch(&self) -> Vec<String> {
+        let row = |row: Planned| {
+            let signs = [(row.old, "old"), (row.crossed, "crossed")];
+            let signs: Vec<&str> = signs.into_iter().filter(|(on, _)| *on).map(|(_, sign)| sign).collect();
+            let words = [&row.day, &row.number, &row.time, &row.often].map(ToString::to_string);
+            let words = words.into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+            if signs.is_empty() { words } else { format!("{words} ({})", signs.join(", ")) }
+        };
+        self.ui.global::<Ask>().get_rows().iter().map(row).collect()
+    }
+
+    /// The line on top: "1/2 Press [Save] in the calendar | I saved it".
+    fn line(&self) -> String {
+        assert_eq!(self.ui.get_mode(), Mode::Guide);
+        let a = self.ui.global::<Ask>();
+        let press = |press: Press| match (press.bin, press.more.is_empty()) {
+            (true, _) => "[bin]".into(),
+            (_, true) => format!("[{}]", press.text),
+            _ => format!("[{} {}]", press.text, press.more),
+        };
+        let presses: Vec<String> = a.get_presses().iter().map(press).collect();
+        let words = [a.get_verb().to_string(), presses.join(" "), a.get_tail().to_string()];
+        let words = words.into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        format!("{}/{} {words} | {}", a.get_step() + 1, a.get_steps(), a.get_ok())
+    }
+
+    /// The pages that were opened since the last time, in short: "add Interview 20261231T060000Z", or "day 2026/12/31".
+    fn pages(&self) -> Vec<String> {
+        let sign_in = "open https://accounts.google.com/ServiceLogin?service=cl&continue=";
+        let page = |asked: String| {
+            let page = decoded(asked.strip_prefix(sign_in).unwrap_or(&asked));
+            if let Some((_, day)) = page.split_once("/calendar/r/") {
+                return day.replacen('/', " ", 1);
+            }
+            let part =
+                |name: &str| page.split(name).nth(1).map(|rest| decoded(rest.split('&').next().unwrap()));
+            let Some((name, dates)) = part("&text=").zip(part("&dates=")) else { return page };
+            let rule = part("&recur=RRULE%3A").map(|rule| format!(" {rule}")).unwrap_or_default();
+            format!("add {name} {}{rule}", dates.split('/').next().unwrap())
+        };
+        self.asked.take().into_iter().map(page).collect()
+    }
+}
+
+/// Turns every %26 back into &.
+fn decoded(text: &str) -> String {
+    let (mut bytes, mut rest) = (Vec::new(), text.as_bytes());
+    while let Some((first, more)) = rest.split_first() {
+        let byte = more.get(..2).filter(|_| *first == b'%').and_then(|two| std::str::from_utf8(two).ok());
+        let byte = byte.and_then(|two| u8::from_str_radix(two, 16).ok());
+        bytes.push(byte.unwrap_or(*first));
+        rest = if byte.is_some() { &more[2..] } else { more };
+    }
+    String::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn a_reminder_also_goes_in_the_calendar() {
+    let l = Laptop::new();
+    // Nobody has to use one, so at first there's nothing to see.
+    assert_eq!(l.plan("interview bukas 2pm"), " |  | ");
+    l.desk_escape();
+    l.ui.set_screen_h(960.0);
+    l.ui.set_mode(Mode::Settings);
+    l.wait(400);
+    let s = l.ui.global::<Settings>();
+    l.click(373.0, tools_row(3));
+    assert_eq!(s.get_calendar(), 2);
+    l.click(311.0, tools_row(3));
+    assert_eq!(s.get_calendar(), 1);
+    l.close();
+
+    assert_eq!(l.plan("interview bukas 2pm"), "Google Calendar |  | Add");
+    l.asked.take();
+    // The reminder is saved first, and a second click doesn't open a second page.
+    l.click(430.0, 115.0);
+    l.click(430.0, 115.0);
+    assert_eq!(l.pages(), ["add Interview 20261225T060000Z"]);
+    assert_eq!(
+        (l.names(), l.line().as_str()),
+        (vec!["Interview".into()], "1/1 Press [Save] in the calendar | I saved it")
+    );
+    assert_eq!(l.ui.global::<Reminders>().get_typed(), "");
+    // It never takes the keyboard, and it waits for as long as it needs to.
+    assert!(!l.ui.get_takes_keys());
+    l.away();
+    l.wait(600_000);
+    assert_eq!(l.ui.get_mode(), Mode::Guide);
+    // They closed the page. A click on Save opens it again, but only once.
+    for _ in 0..2 {
+        l.click(100.0, 22.0);
+    }
+    assert_eq!(l.pages(), ["add Interview 20261225T060000Z"]);
+    l.did_it();
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Interview | In your calendar too"));
+    assert!(!l.ui.global::<Card>().get_can_undo(), "it can't take that back in the calendar");
+    l.away();
+    l.wait(6000);
+    assert!(l.ui.get_small());
+
+    // Now it knows. Open shows that day, and nothing else changes.
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(400);
+    assert_eq!((l.pages(), l.ui.get_mode()), (vec!["day 2026/12/25".to_string()], Mode::Open));
+    // It was never saved there, or someone deleted it by hand.
+    l.edit("Interview");
+    l.click(456.0, 121.0);
+    assert_eq!(l.row(), "Google Calendar |  | Add");
+    l.desk_escape();
+    assert_eq!(l.edit("Interview"), "Google Calendar |  | Add");
+    // Without a time that is right, there's nothing to add.
+    l.ui.global::<Picker>().invoke_type("today 1pm".into());
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(400);
+    assert_eq!((l.ui.get_mode(), l.pages()), (Mode::Edit, vec![]));
+}
+
+#[test]
+fn stopping_before_it_is_saved_there() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan("interview bukas 2pm");
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    // The x: TaDock never says "Added" just because a page opened.
+    l.click(l.size().0 - 21.0, 22.0);
+    l.away();
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    assert_eq!(l.edit("Interview"), "Google Calendar |  | Add");
+}
+
+#[test]
+fn asking_after_a_change() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.asked.take();
+    let (p, a) = (l.ui.global::<Picker>(), l.ui.global::<Ask>());
+
+    // The row already says it while the time or the name changes.
+    l.edit("Interview");
+    p.invoke_type("bukas 4pm".into());
+    assert_eq!(l.row(), "Google Calendar | Added for 2 PM | Update");
+    p.invoke_type("bukas 2pm".into());
+    assert_eq!(l.row(), "Google Calendar | Added | Open");
+    l.click(200.0, 32.0);
+    l.write("!");
+    assert_eq!(l.row(), "Google Calendar | Added with the old name | Update");
+    l.press(Key::Backspace.into());
+    assert_eq!(l.row(), "Google Calendar | Added | Open");
+    p.invoke_pick_repeat(1);
+    assert_eq!(l.row(), "Google Calendar | Added for one day only | Update");
+    p.invoke_pick_repeat(0);
+
+    // Another time. It's saved in TaDock before it asks.
+    p.invoke_type("bukas 4pm".into());
+    p.invoke_save();
+    l.wait(100);
+    assert_eq!(
+        l.question(),
+        "Update it in your Google Calendar too? | Saved: Interview | Not now | Update it there"
+    );
+    assert_eq!(l.sketch(), ["Fri 25 2:00 PM (old, crossed)", "4:00 PM"]);
+    assert_eq!((a.get_from(), a.get_to(), a.get_moves()), (0, 1, true));
+    assert_eq!(l.first_item().time, "4:00");
+    // A second click or Enter right after the first one doesn't answer it.
+    assert!(!a.get_ready());
+    l.click(290.0, 198.0);
+    l.press(Key::Return.into());
+    assert_eq!((l.ui.get_mode(), l.pages()), (Mode::Ask, vec![]));
+    // It waits. A click somewhere else doesn't close it.
+    l.ui.set_aside(true);
+    l.away();
+    l.wait(600_000);
+    assert_eq!(l.ui.get_mode(), Mode::Ask);
+
+    // Not now: the reminder still says it. It was left alone, so the list doesn't open.
+    l.click(102.0, 198.0);
+    l.away();
+    l.wait(1000);
+    assert!(l.ui.get_small());
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added for 2 PM | Update");
+    // Saving it again only asks if something changed that also shows there.
+    p.set_note("Bring my ID".into());
+    p.invoke_save();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.change("Interview", "bukas 5pm");
+    assert_eq!(l.sketch(), ["Fri 25 2:00 PM (old, crossed)", "5:00 PM"]);
+    // Escape means the same, and the list is there again, like after any other change.
+    l.desk_escape();
+    assert_eq!((l.ui.get_mode(), l.pages()), (Mode::Open, vec![]));
+    // The same as in the calendar again: nothing to ask.
+    l.change("Interview", "bukas 2pm");
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+}
+
+#[test]
+fn undo_on_the_question() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.asked.take();
+    l.change("Interview", "bukas 4pm");
+    l.click(358.0, 48.0);
+    assert_eq!((l.ui.get_mode(), l.first_item().time.as_str()), (Mode::Open, "2:00"));
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    assert_eq!(
+        l.question(),
+        "Remove it from your Google Calendar too? | Deleted: Interview | Keep it there | Remove it there"
+    );
+    assert_eq!((l.names().len(), l.sketch()), (0, vec!["Fri 25 2:00 PM (old)".to_string()]));
+    l.click(358.0, 48.0);
+    assert_eq!((l.ui.get_mode(), l.names()), (Mode::Open, vec!["Interview".into()]));
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    assert!(l.pages().is_empty(), "the calendar was never touched");
+}
+
+#[test]
+fn one_step_after_the_other() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.asked.take();
+    l.change("Interview", "bukas 4pm");
+    // The new one first, so there's never a moment without one.
+    l.click(290.0, 198.0);
+    assert_eq!(l.pages(), ["add Interview 20261225T080000Z"]);
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    // A double click on it doesn't jump over the next step.
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.pages(), ["day 2026/12/25"]);
+    assert_eq!(l.line(), "2/2 Click [2:00 PM Interview] [bin] | I deleted it");
+    l.did_it();
+    assert_eq!(l.line(), "2/2 Click [2:00 PM Interview] [bin] | I deleted it");
+    l.wait(200);
+    l.did_it();
+    assert_eq!((l.ui.get_mode(), l.said().as_str()), (Mode::Said, "Interview | 4 PM in both"));
+    l.away();
+    l.wait(6000);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+
+    // Another day, and then only another name: that's at the same time, so the old one goes first.
+    l.ui.global::<Picker>().invoke_type("dec 28 4pm".into());
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it", "Update doesn't ask first");
+    l.did_it();
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Interview | Mon, 4 PM in both");
+    l.away();
+    l.wait(6000);
+    l.asked.take();
+    l.edit("Interview");
+    l.ui.global::<Picker>().set_name("Interview, Room 205".into());
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(600);
+    assert_eq!(l.sketch(), ["Mon 28 4:00 PM (old)", "4:00 PM"], "nothing is crossed out but the name");
+    l.click(290.0, 198.0);
+    assert_eq!(l.line(), "1/2 Click [4:00 PM Interview] [bin] | I deleted it");
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.pages(), ["day 2026/12/28", "add Interview, Room 205 20261228T080000Z"]);
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Interview, Room 205 | The same in both");
+}
+
+#[test]
+fn stopped_halfway() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.change("Interview", "bukas 4pm");
+    l.click(290.0, 198.0);
+    l.wait(300);
+    l.did_it();
+    l.wait(300);
+    l.click(l.size().0 - 21.0, 22.0); // the x
+    l.away();
+    l.wait(1000);
+    // TaDock knows how far they got, and the row has the rest.
+    assert_eq!(l.edit("Interview"), "Google Calendar | The old one is still there | Remove");
+    l.desk_escape();
+    // Changed once more: every old one gets its own step.
+    l.asked.take();
+    l.change("Interview", "bukas 6pm");
+    assert_eq!(l.sketch(), ["Fri 25 2:00 PM (old, crossed)", "4:00 PM (old, crossed)", "6:00 PM"]);
+    l.click(102.0, 242.0); // a row more, so the buttons are further down
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added for 2 PM and 4 PM | Update");
+    // Changed back: only the other one has to go.
+    l.ui.global::<Picker>().invoke_type("bukas 4pm".into());
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(600);
+    assert_eq!(
+        l.question(),
+        "Remove the old one from Google Calendar? | Saved: Interview | Not now | Remove it there"
+    );
+    assert_eq!(l.sketch(), ["Fri 25 2:00 PM (old)", "4:00 PM"]);
+    l.click(290.0, 198.0);
+    assert_eq!(l.line(), "1/1 Click [2:00 PM Interview] [bin] | I deleted it");
+    l.wait(300);
+    l.did_it();
+    assert_eq!(
+        (l.said().as_str(), l.pages()),
+        ("Interview | 4 PM in both", vec!["day 2026/12/25".to_string()])
+    );
+    l.away();
+    l.wait(6000);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+}
+
+#[test]
+fn deleted_or_done_early() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.asked.take();
+    // Ticked in the list, a day before its time.
+    l.ui.invoke_open();
+    l.wait(400);
+    l.click(30.0, 90.0);
+    assert_eq!(
+        l.question(),
+        "Remove it from your Google Calendar too? | Done: Interview | Keep it there | Remove it there"
+    );
+    assert_eq!(l.ui.global::<Reminders>().get_finished(), "1 done today");
+    l.wait(200);
+    l.click(102.0, 154.0); // keep it
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Open, 0));
+    // It's still in there, so putting the reminder back makes both the same again.
+    let h = l.ui.global::<History>();
+    h.invoke_begin();
+    l.ui.invoke_open_history();
+    l.wait(400);
+    let id = h.get_rows().iter().find(|row| row.name == "Interview").unwrap().id;
+    h.invoke_use(id);
+    l.wait(400);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    l.desk_escape();
+
+    // Done early again, and this time it goes from the calendar, too.
+    l.click(30.0, 90.0);
+    l.wait(200);
+    l.click(290.0, 154.0);
+    assert_eq!(l.line(), "1/1 Click [2:00 PM Interview] [bin] | I deleted it");
+    l.wait(300);
+    l.did_it();
+    assert_eq!(
+        (l.said().as_str(), l.pages()),
+        ("Interview | Gone in both", vec!["day 2026/12/25".to_string()])
+    );
+    l.away();
+    l.wait(6000);
+    l.ui.invoke_open();
+    l.wait(400);
+    h.invoke_begin();
+    l.ui.invoke_open_history();
+    l.wait(400);
+    let id = h.get_rows().iter().find(|row| row.name == "Interview").unwrap().id;
+    h.invoke_use(id);
+    l.wait(400);
+    assert_eq!(l.edit("Interview"), "Google Calendar |  | Add", "it isn't in there anymore");
+
+    // Deleted, and kept there: that's the end of it.
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    l.did_it();
+    l.away();
+    l.wait(6000);
+    l.edit("Interview");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    l.click(102.0, 154.0);
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Open, 0));
+}
+
+#[test]
+fn nothing_to_ask() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    // It was never added.
+    l.add_reminder("water the plants bukas 7am");
+    l.change("Water the plants", "bukas 8am");
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    // Its time has passed: due and done, snoozed, or deleted after that.
+    l.plan_in_both("call Leo 3pm");
+    l.plan_in_both("pasa report 4pm");
+    l.clock("2026-12-24 15:00");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.ui.global::<Card>().invoke_done();
+    l.wait(400);
+    assert_eq!(l.said(), "Call Leo | Done");
+    assert!(l.ui.global::<Card>().get_can_undo());
+    l.away();
+    l.wait(6000);
+    l.clock("2026-12-24 16:00");
+    l.ui.global::<Card>().invoke_snooze(60);
+    l.wait(6000);
+    // The calendar has reminded already, so this would be a new one there.
+    assert_eq!(l.edit("Pasa report"), "Google Calendar |  | Add");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    // One that repeats goes on in both, however often it's ticked.
+    l.plan_in_both("vitamins every day 7am");
+    l.ui.invoke_open();
+    l.wait(400);
+    let r = l.ui.global::<Reminders>();
+    r.invoke_tick(r.get_items().iter().find(|item| item.name == "Vitamins").unwrap().id);
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.wait(6000);
+    assert_eq!(l.edit("Vitamins"), "Google Calendar | Added | Open");
+    l.asked.take();
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(400);
+    assert_eq!(
+        l.pages(),
+        ["day 2026/12/26"],
+        "the day that the screen says, and not the one that was ticked"
+    );
+    // The user doesn't want this anymore: no row, and no question.
+    l.use_calendar(0);
+    l.edit("Vitamins");
+    assert_eq!(l.ui.global::<Picker>().get_calendar(), "");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+}
+
+#[test]
+fn what_repeats_in_the_calendar() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("timesheet every friday 5pm");
+    assert_eq!(l.pages().last().unwrap(), "add Timesheet 20261225T090000Z FREQ=WEEKLY;BYDAY=FR");
+    // It didn't start yet, so all of it can go.
+    l.change("Timesheet", "every friday 6pm");
+    assert_eq!(l.sketch(), ["Fri 25 5:00 PM every Fri (old, crossed)", "6:00 PM every Fri"]);
+    l.click(290.0, 198.0);
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.line(), "2/2 Click [5:00 PM Timesheet] [bin] [All events] | I deleted it");
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Timesheet | The same in both");
+    l.away();
+    l.wait(6000);
+    // Two weeks later the old days stay in the calendar.
+    l.clock("2027-01-07 10:00");
+    l.close();
+    l.asked.take();
+    l.edit("Timesheet");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    l.click(290.0, 154.0);
+    assert_eq!(l.line(), "1/1 Click [6:00 PM Timesheet] [bin] [This and following events] | I deleted it");
+    assert_eq!(l.pages(), ["day 2027/1/8"]);
+}
+
+#[test]
+fn something_else_comes_first() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.add_reminder("call Leo 3pm");
+    l.plan_in_both("interview bukas 2pm");
+    // Something is due while TaDock asks. The question comes back after it, and never takes the keyboard for that.
+    l.change("Interview", "bukas 4pm");
+    let card = l.ui.global::<Card>();
+    l.clock("2026-12-24 15:00");
+    assert_eq!(
+        (l.ui.get_mode(), card.get_name().as_str(), card.get_banner()),
+        (Mode::Due, "Call Leo", false)
+    );
+    card.invoke_snooze(10);
+    l.away();
+    l.wait(6000);
+    assert_eq!(
+        l.question(),
+        "Update it in your Google Calendar too? | Saved: Interview | Not now | Update it there"
+    );
+    assert!(!l.ui.get_takes_keys());
+    // The same for the line. If nobody answers what is due, it's missed, like always.
+    l.click(290.0, 198.0);
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    l.clock("2026-12-24 15:10");
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    l.away();
+    l.wait(61_000);
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    // The list can be opened to look something up, and after that the line is back.
+    l.ui.invoke_open();
+    l.wait(1000);
+    assert_eq!((l.ui.get_mode(), l.names().len()), (Mode::Open, 2));
+    l.close();
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    // So can the calendar for a pin, or a snap.
+    l.desk.remind_pin(&Reminded::Kept(shelved("Room 204", "Room 204")));
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Edit);
+    l.desk_escape();
+    l.wait(600);
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    l.did_it();
+    assert_eq!(l.line(), "2/2 Click [2:00 PM Interview] [bin] | I deleted it");
+}
+
+/// A text on the shelf.
+fn shelved(name: &str, text: &str) -> store::Shelved {
+    store::Shelved {
+        id: 1,
+        what: What::Text,
+        name: name.into(),
+        value: text.into(),
+        words: String::new(),
+        pin: String::new(),
+        since: "2026-12-24 10:00".parse().unwrap(),
+        kept: false,
+        gone: false,
+    }
+}
+
+#[test]
+fn closing_the_question_and_the_line() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.asked.take();
+    // A click on the cat closes it, and that's a no.
+    l.change("Interview", "bukas 4pm");
+    l.close();
+    assert!(l.ui.get_small());
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added for 2 PM | Update");
+    l.desk_escape();
+    // Opening TaDock with the shortcut is a no, too.
+    l.change("Interview", "bukas 5pm");
+    l.ui.set_aside(true);
+    l.ui.invoke_open();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.close();
+    assert!(l.ui.get_small());
+    // A click on the cat also stops the line.
+    l.edit("Interview");
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    l.close();
+    assert!(l.ui.get_small());
+    assert_eq!(l.pages(), ["add Interview 20261225T090000Z"]);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added for 2 PM | Update");
+    // Turning it off in the settings ends whatever is still open.
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    l.ui.invoke_open();
+    l.use_calendar(0);
+    l.close();
+    assert!(l.ui.get_small());
+}
+
+#[test]
+fn another_calendar_app() {
+    let l = Laptop::new();
+    l.use_calendar(2);
+    assert_eq!(l.plan("dentist bukas 2pm"), "Your calendar |  | Add");
+    l.asked.take();
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    let asked = l.asked.take();
+    let (file, open) = (&asked[0], &asked[1]);
+    assert_eq!((asked.len(), open.as_str()), (2, "open /downloads/Dentist.ics"));
+    let part = |file: &str, name: &str| {
+        let line = file.lines().find(|line| line.starts_with(name)).unwrap();
+        line[name.len()..].trim().to_string()
+    };
+    assert!(file.starts_with("save Dentist.ics: BEGIN:VCALENDAR"));
+    assert_eq!((part(file, "DTSTART:"), part(file, "SEQUENCE:")), ("20261225T060000Z".into(), "0".into()));
+    let id = part(file, "UID:");
+    assert_eq!(l.line(), "1/1 Save [Dentist] in your calendar | I saved it");
+    // The same file opens again, if it's still there.
+    l.wait(1200);
+    l.click(100.0, 22.0);
+    assert_eq!(l.asked.take(), ["open /downloads/Dentist.ics"]);
+    l.did_it();
+    l.away();
+    l.wait(6000);
+    // TaDock can't open that app on the right day, so there's no button for it.
+    assert_eq!(l.edit("Dentist"), "Your calendar | Added | ");
+
+    // A change is a new file with the same ID and a higher number. Some apps then change the old one, and others don't.
+    l.change("Dentist", "dec 28 2pm");
+    assert_eq!(l.question(), "Update it in your calendar too? | Saved: Dentist | Not now | Update it there");
+    l.asked.take();
+    l.click(290.0, 198.0);
+    let file = l.asked.borrow()[0].clone();
+    assert_eq!((part(&file, "UID:"), part(&file, "SEQUENCE:")), (id.clone(), "1".into()));
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.line(), "2/2 Delete [Fri, Dec 25, 2:00 PM Dentist] if it’s there | I looked");
+    l.asked.take();
+    l.click(200.0, 22.0);
+    assert!(l.asked.take().is_empty(), "there's nothing to open");
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Dentist | Mon, 2 PM in both");
+    l.away();
+    l.wait(6000);
+    l.edit("Dentist");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    assert_eq!(
+        l.question(),
+        "Remove it from your calendar too? | Deleted: Dentist | Keep it there | Remove it there"
+    );
+    l.click(290.0, 154.0);
+    assert_eq!(l.line(), "1/1 Delete [Mon, Dec 28, 2:00 PM Dentist] in your calendar | I deleted it");
+
+    // No app here opens such a file. Then its folder opens, for a calendar on a web page.
+    l.wait(300);
+    l.did_it();
+    l.away();
+    l.wait(6000);
+    l.has_app.set(false);
+    l.plan("laba sa linggo 8am");
+    l.asked.take();
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    assert_eq!(l.asked.borrow()[1], "open /downloads");
+    assert_eq!(l.line(), "1/1 Import [Laba.ics] into your calendar | I saved it");
+    l.click(l.size().0 - 21.0, 22.0);
+    // The file can't be saved at all. The reminder is there, and TaDock doesn't pretend anything else.
+    l.refuses.set(Some("The disk is full."));
+    l.plan("water the plants bukas 7am");
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    assert!(l.names().contains(&"Water the plants".into()));
+    assert_eq!(l.edit("Water the plants"), "Your calendar |  | Add");
+}
+
+#[test]
+fn another_one_is_picked_later() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    // What was added to Google stays with Google.
+    l.use_calendar(2);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    l.asked.take();
+    l.ui.global::<Picker>().invoke_type("bukas 4pm".into());
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    assert_eq!(l.pages(), ["add Interview 20261225T080000Z"]);
+    l.click(l.size().0 - 21.0, 22.0);
+    // Anything else goes to the new one.
+    assert_eq!(l.plan("dentist bukas 5pm"), "Your calendar |  | Add");
+}
+
+#[test]
+fn done_again_while_it_is_in_the_calendar() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.plan_in_both("interview bukas 2pm");
+    l.ui.invoke_open();
+    l.wait(400);
+    l.click(30.0, 90.0);
+    l.wait(200);
+    l.click(102.0, 154.0); // keep it there
+    // A click on its name opens it, to do it again. What is in the calendar comes along.
+    let h = l.ui.global::<History>();
+    let open = || {
+        h.invoke_begin();
+        l.ui.invoke_open_history();
+        l.wait(400);
+        h.invoke_open(h.get_rows().iter().find(|row| row.name == "Interview").unwrap().id);
+        l.wait(400);
+    };
+    open();
+    assert_eq!(l.row(), "Google Calendar | Added | Open");
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(600);
+    assert_eq!(l.edit("Interview"), "Google Calendar | Added | Open");
+    l.desk_escape();
+    // Only one of them can have it.
+    open();
+    assert_eq!(l.row(), "Google Calendar |  | Add");
+}
+
+#[test]
+fn a_snap_in_the_calendar_keeps_its_picture() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    l.snap("Interview in Room 204\nDec 26, 2:00 PM\nBring your ID");
+    l.ui.global::<Snap>().invoke_edit();
+    l.wait(400);
+    assert_eq!(l.row(), "Google Calendar |  | Add");
+    l.ui.global::<Picker>().invoke_use_calendar();
+    l.wait(600);
+    // Only the name, the time and the repeat go there.
+    assert_eq!(l.pages(), ["add Interview in Room 204 20261226T060000Z"]);
+    l.did_it();
+    l.away();
+    l.wait(6000);
+    assert_eq!((l.kept().len(), l.first_item().sign), (1, Sign::Picture));
+    // Deleted, and TaDock still asks: Undo needs the picture, whatever happens meanwhile.
+    l.edit("Interview in Room 204");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    l.desk.tidy_up(Path::new("/nowhere"));
+    assert_eq!(l.kept().len(), 1);
+    l.click(358.0, 48.0);
+    assert_eq!((l.names().len(), l.kept().len()), (1, 1));
+    l.edit("Interview in Room 204");
+    l.ui.global::<Picker>().invoke_delete();
+    l.wait(600);
+    l.click(102.0, 154.0);
+    assert!(l.kept().is_empty(), "nobody needs it anymore");
+}
+
+#[test]
+fn changed_while_the_line_is_open() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    let (p, a) = (l.ui.global::<Picker>(), l.ui.global::<Ask>());
+    l.plan("interview bukas 2pm");
+    p.invoke_use_calendar();
+    l.wait(600);
+    // The time was wrong, so they correct it in TaDock. TaDock doesn't know if the page was saved already.
+    l.change("Interview", "bukas 4pm");
+    assert_eq!(l.ui.get_mode(), Mode::Open);
+    l.close();
+    assert_eq!(l.line(), "1/1 Press [Save] in the calendar | I saved it");
+    l.wait(200);
+    // It was, with the old time. So that's not "In your calendar too".
+    l.asked.take();
+    l.did_it();
+    assert_eq!(
+        l.question(),
+        "Update it in your Google Calendar too? | Changed meanwhile: Interview | Not now | Update it there"
+    );
+    assert_eq!(l.sketch(), ["Fri 25 2:00 PM (old, crossed)", "4:00 PM"]);
+    assert!(!a.get_can_undo() && !l.ui.get_takes_keys());
+    l.click(358.0, 48.0); // where Undo would be
+    assert_eq!((l.ui.get_mode(), l.pages()), (Mode::Ask, vec![]));
+    l.click(290.0, 198.0);
+    l.wait(300);
+    l.did_it();
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Interview | 4 PM in both");
+    l.away();
+    l.wait(6000);
+
+    // The same if it was deleted meanwhile. A reminder that is only its text now is nothing to ask about.
+    l.edit("Interview");
+    p.invoke_type("bukas 5pm".into());
+    p.invoke_use_calendar();
+    l.wait(600);
+    l.edit("Interview");
+    p.set_note("Bring my ID".into());
+    p.invoke_save();
+    l.wait(600);
+    l.close();
+    assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+    l.wait(200);
+    l.did_it();
+    assert_eq!(l.line(), "2/2 Click [4:00 PM Interview] [bin] | I deleted it");
+    l.wait(200);
+    l.did_it();
+    assert_eq!(l.said(), "Interview | 5 PM in both");
+    l.away();
+    l.wait(6000);
+    l.plan("dentist bukas 9am");
+    p.invoke_use_calendar();
+    l.wait(600);
+    l.edit("Dentist");
+    p.invoke_delete();
+    l.wait(600);
+    assert_eq!(l.ui.get_mode(), Mode::Open, "as far as TaDock knows, it isn't in there");
+    l.close();
+    l.wait(200);
+    l.did_it();
+    assert_eq!(
+        l.question(),
+        "Remove it from your Google Calendar too? | Not in TaDock anymore: Dentist | Keep it there | Remove it there"
+    );
+    l.asked.take();
+    l.wait(200);
+    l.click(290.0, 154.0);
+    assert_eq!(l.pages(), ["day 2026/12/25"]);
+    l.wait(300);
+    l.did_it();
+    assert_eq!(l.said(), "Dentist | Gone in both");
+}
+
+#[test]
+fn its_time_comes_while_tadock_asks() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    let card = l.ui.global::<Card>();
+    // Moved to later, and nobody answered until then. Both times are over, so there's nothing left to ask.
+    l.plan_in_both("call Leo 2:30pm");
+    l.change("Call Leo", "3pm");
+    l.clock("2026-12-24 15:00");
+    assert_eq!((l.ui.get_mode(), card.get_name().as_str()), (Mode::Due, "Call Leo"));
+    card.invoke_done();
+    l.wait(400);
+    assert_eq!(l.said(), "Call Leo | Done");
+    l.away();
+    l.wait(6000);
+    assert!(l.ui.get_small());
+
+    // Moved to earlier. The calendar would still remind them at the old time.
+    l.plan_in_both("pasa report 5pm");
+    l.change("Pasa report", "4pm");
+    l.clock("2026-12-24 16:00");
+    assert_eq!((l.ui.get_mode(), card.get_name().as_str()), (Mode::Due, "Pasa report"));
+    card.invoke_snooze(10);
+    l.away();
+    l.wait(6000);
+    assert_eq!(
+        l.question(),
+        "Remove the old one from Google Calendar? | Saved: Pasa report | Not now | Remove it there"
+    );
+    assert_eq!(l.sketch(), ["Thu 24 5:00 PM (old)"]);
+    assert!(!l.ui.global::<Ask>().get_can_undo() && !l.ui.get_takes_keys());
+    l.click(102.0, 154.0);
+    l.away();
+    l.wait(1000);
+    assert!(l.ui.get_small(), "it was left alone, so the list doesn't open");
+    // Done, also ten minutes later: now it's about the whole thing.
+    l.clock("2026-12-24 16:10");
+    card.invoke_done();
+    l.wait(600);
+    assert_eq!(
+        l.question(),
+        "Remove it from your Google Calendar too? | Done: Pasa report | Keep it there | Remove it there"
+    );
+    assert!(!l.ui.get_takes_keys());
+    l.asked.take();
+    l.click(290.0, 154.0);
+    assert_eq!(
+        (l.pages(), l.line().as_str()),
+        (vec!["day 2026/12/24".to_string()], "1/1 Click [5:00 PM Pasa report] [bin] | I deleted it")
+    );
+    // Nobody looks at the line until that time is over, too. Then it's gone after the next thing that is due.
+    l.close();
+    l.add_reminder("laba 6pm");
+    l.plan_in_both("gym 7pm");
+    l.change("Gym", "7:30pm");
+    l.wait(200);
+    l.click(290.0, 198.0);
+    assert_eq!(l.ui.get_mode(), Mode::Guide);
+    for (time, name) in [("18:00", "Laba"), ("19:30", "Gym")] {
+        assert_eq!(l.line(), "1/2 Press [Save] in the calendar | I saved it");
+        l.clock(&format!("2026-12-24 {time}"));
+        assert_eq!((l.ui.get_mode(), card.get_name().as_str()), (Mode::Due, name));
+        card.invoke_done();
+        l.away();
+        l.wait(6000);
+    }
+    assert!(l.ui.get_small());
+}
+
+#[test]
+fn done_when_the_calendar_has_more_days() {
+    let l = Laptop::new();
+    l.use_calendar(1);
+    let card = l.ui.global::<Card>();
+    l.plan_in_both("vitamins every day 3pm");
+    // Only once in TaDock now, and the user didn't want to change the calendar.
+    l.edit("Vitamins");
+    l.ui.global::<Picker>().invoke_pick_repeat(0);
+    l.ui.global::<Picker>().invoke_save();
+    l.wait(600);
+    assert_eq!(l.sketch(), ["Thu 24 3:00 PM every day (old)", "3:00 PM once"]);
+    l.click(102.0, 198.0);
+    l.close();
+    // Something else is due at the same time. That comes first, and then the question.
+    l.add_reminder("call Leo 3pm");
+    l.close();
+    l.clock("2026-12-24 15:00");
+    let first = card.get_name();
+    card.invoke_done();
+    l.away();
+    l.wait(6000);
+    assert_eq!(l.ui.get_mode(), Mode::Due);
+    assert_ne!(card.get_name(), first);
+    card.invoke_done();
+    l.away();
+    l.wait(6000);
+    assert_eq!(
+        l.question(),
+        "Remove it from your Google Calendar too? | Done: Vitamins | Keep it there | Remove it there"
+    );
+    l.click(290.0, 154.0);
+    assert_eq!(l.line(), "1/1 Click [3:00 PM Vitamins] [bin] [This and following events] | I deleted it");
 }

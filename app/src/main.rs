@@ -9,6 +9,8 @@ mod aim;
 #[cfg(windows)]
 mod book;
 #[cfg(windows)]
+mod calendar;
+#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
 mod computer;

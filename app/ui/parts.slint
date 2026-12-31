@@ -34,6 +34,7 @@ export global Drawings {
     out property <string> link: "M9 7.5H7.5A4.5 4.5 0 0 0 7.5 16.5H9M15 7.5H16.5A4.5 4.5 0 0 1 16.5 16.5H15M8.5 12H15.5";
     out property <string> picture: "M6.5 4.5H17.5A2.5 2.5 0 0 1 20 7V17A2.5 2.5 0 0 1 17.5 19.5H6.5A2.5 2.5 0 0 1 4 17V7A2.5 2.5 0 0 1 6.5 4.5ZM4 16.5L8.5 12L15.5 19M13.5 17L16 14.5L20 18M14 9.2A1.3 1.3 0 1 1 16.6 9.2A1.3 1.3 0 1 1 14 9.2";
     out property <string> clear: "M7 7L17 17M17 7L7 17";
+    out property <string> trash: "M5 7H19M10 7V5H14V7M7 7L8 19H16L17 7M10.5 10.5V15.5M13.5 10.5V15.5";
     out property <string> pen: "M5 19L5.8 15.2L15.8 5.2A1.9 1.9 0 0 1 18.8 8.2L8.8 18.2ZM13.8 7.2L16.8 10.2";
     out property <string> clock: "M4 12A8 8 0 1 1 20 12A8 8 0 1 1 4 12M12 7.5V12L15 14";
     out property <string> convert: "M4 9H19M15.5 5.5L19 9L15.5 12.5M20 15.5H5M8.5 12L5 15.5L8.5 19";
@@ -84,8 +85,11 @@ export component Button {
     callback clicked();
     callback pulled <=> area.pulled;
     height: 36px;
-    min-width: label.preferred-width + 2 * pad + (icon == "" ? 0px : 14px) + before;
+    min-width: needs + 2 * pad;
     property <length> before: front == "" ? 0px : 25px;
+    property <length> needs: label.preferred-width + (icon == "" ? 0px : 14px) + before;
+    // The text and its icons are always in the middle together, also in a button that is wider than it needs to be.
+    property <length> start: (self.width - needs) / 2;
 
     Rectangle {
         border-radius: radius;
@@ -96,14 +100,14 @@ export component Button {
         background: off ? transparent : area.pressed ? Look.pressed : area.has-hover ? (link ? Look.button : Look.hover) : transparent;
     }
     if front != "": Icon {
-        x: pad;
+        x: start;
         y: (parent.height - self.height) / 2;
         size: 18px;
         tint: label.color;
         commands: root.front;
     }
     label := Text {
-        x: icon == "" && front == "" ? 0px : pad + before;
+        x: icon == "" && front == "" ? 0px : start + before;
         width: icon == "" && front == "" ? parent.width : self.preferred-width;
         text: root.text;
         color: off ? Look.muted : link || good ? Look.accent-text : main ? Look.on-accent : Look.text;

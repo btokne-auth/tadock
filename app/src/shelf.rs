@@ -807,7 +807,7 @@ impl Shelf {
         let (name, text) = self.opened_text();
         let name = files::from_text(&name).or_else(|| files::from_text(&in_short(&text)));
         let name = name.unwrap_or("Text".into());
-        self.computer.save_text(&name, &text, folder)
+        self.computer.save_text(&name, "txt", &text, folder)
     }
 
     fn copy_text(&self) {

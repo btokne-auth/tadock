@@ -4,6 +4,8 @@
 
 slint::include_modules!();
 
+#[path = "../src/calendar.rs"]
+mod calendar;
 #[path = "../src/convert.rs"]
 #[allow(dead_code)]
 mod convert;
@@ -972,6 +974,113 @@ fn main() {
     ui.invoke_open();
     looks("the list, with what everything is about");
     ui.invoke_fold();
+
+    // The user's own calendar.
+    time.set("2027-03-30 17:20".parse().unwrap());
+    let settings = ui.global::<Settings>();
+    let ask = ui.global::<Ask>();
+    let list = ui.global::<Reminders>();
+    let plan = |line: &str| {
+        ui.invoke_open();
+        pass(400);
+        list.set_typed(line.into());
+        list.invoke_pick();
+    };
+    let change = |name: &str| {
+        ui.invoke_open();
+        pass(400);
+        list.invoke_change(list.get_items().iter().find(|item| item.name == name).unwrap().id, false);
+    };
+    let next = || {
+        pass(600);
+        ask.invoke_next();
+    };
+    settings.invoke_set_calendar(1);
+    plan("interview tomorrow 2pm");
+    looks("edit, for the calendar");
+    picker.invoke_use_calendar();
+    looks("the line, save it there");
+    next();
+    looks("in the calendar too");
+    change("Interview");
+    looks("edit, in the calendar");
+    write("tomorrow 4pm");
+    looks("edit, another time in the calendar");
+    picker.invoke_save();
+    looks("the question, another time");
+    point(100.0, 202.0);
+    snap("the question, mouse on not now");
+    view.dispatch_event(WindowEvent::PointerExited);
+    ask.invoke_answer(false);
+    change("Interview");
+    picker.invoke_type("apr 1 9am".into());
+    picker.set_name("Interview, Room 205".into());
+    picker.invoke_save();
+    snap("the question, another day and name");
+    ask.invoke_answer(true);
+    snap("the line, first of two");
+    next();
+    looks("the line, second of two");
+    pass(600);
+    ask.invoke_stop();
+    change("Interview, Room 205");
+    snap("edit, an old one in the calendar");
+    picker.invoke_type("apr 2 9am".into());
+    picker.invoke_save();
+    snap("the question, two old ones");
+    ask.invoke_answer(false);
+    change("Interview, Room 205");
+    picker.invoke_delete();
+    looks("the question, two are gone");
+    ask.invoke_answer(false);
+    plan("call Leo tomorrow 9am");
+    picker.invoke_use_calendar();
+    change("Call Leo");
+    picker.invoke_type("tomorrow 10am".into());
+    picker.invoke_save();
+    ui.invoke_fold();
+    next();
+    snap("the question, changed meanwhile");
+    pass(600);
+    ask.invoke_answer(true);
+    next();
+    next();
+    change("Call Leo");
+    picker.invoke_delete();
+    looks("the question, deleted");
+    ask.invoke_answer(true);
+    snap("the line, delete it there");
+    next();
+    snap("gone in both");
+    plan("water the plants every friday 5pm");
+    picker.invoke_use_calendar();
+    next();
+    change("Water the plants");
+    picker.invoke_type("every friday 6pm".into());
+    picker.invoke_save();
+    looks("the question, it repeats");
+    ask.invoke_answer(true);
+    next();
+    looks("the line, it repeats");
+    next();
+    settings.invoke_set_calendar(2);
+    plan("dentist, bring the form from the clinic apr 6 10am");
+    snap("edit, for another calendar");
+    picker.invoke_use_calendar();
+    snap("the line, another calendar");
+    next();
+    change("Dentist, bring the form from the clinic");
+    snap("edit, in another calendar");
+    picker.invoke_type("apr 7 10am".into());
+    picker.invoke_save();
+    snap("the question, another calendar");
+    ask.invoke_answer(true);
+    next();
+    looks("the line, another calendar, second");
+    pass(600);
+    ask.invoke_stop();
+    ui.invoke_fold();
+    settings.invoke_set_calendar(0);
 
     // Pinned snaps. The picture in them is the card above, because that's at hand.
     pins(scale, card, |name, page, w, h, dark| {

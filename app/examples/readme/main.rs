@@ -5,6 +5,8 @@
 
 slint::include_modules!();
 
+#[path = "../../src/calendar.rs"]
+mod calendar;
 #[path = "../../src/convert.rs"]
 #[allow(dead_code)]
 mod convert;

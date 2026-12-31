@@ -144,6 +144,14 @@ export global Picker {
     in property <bool> beside; // that is next to the calendar, and not above the note
     in property <View> large; // the same picture as large as it fits, in the place of everything else
     in property <string> sorry; // why it can't be pinned, for a moment
+
+    // The row for the user's own calendar.
+    in property <string> calendar; // "Google Calendar". Empty if they don't use one
+    in property <string> calendar-line; // "Added for 2 PM". Empty if it isn't in there
+    in property <string> calendar-button; // "Add", "Open", "Update" or "Remove"
+    callback name-typed();
+    callback use-calendar(); // saves, and then does what the button says
+    callback forget-calendar(); // it isn't in there
     callback look(); // at the large one
     callback leave(); // and back to the calendar
     callback open(); // the file or the link
@@ -189,6 +197,7 @@ export global Card {
     in property <string> said-name;
     in property <string> said; // "Tomorrow, 9 AM"
     in property <string> said-sorry; // it's saved, but not all of it
+    in property <bool> can-undo: true;
     callback undo();
 
     // Something is due while TaDock is in use, so it shows on a small banner under the panel.
@@ -204,6 +213,54 @@ export global Card {
     callback banner-undo();
     callback banner-open();
     callback banner-pin();
+}
+
+// One line of the small calendar in the question.
+export struct Planned {
+    day: string, // "Thu". Empty if it's the same day as the line above
+    number: string, // "31"
+    time: string, // "2:00 PM"
+    often: string, // "every Thu". Empty if nothing here repeats
+    name: string,
+    old: bool, // it's in there, and shouldn't be
+    crossed: bool, // that time isn't right anymore
+}
+
+// One thing to press in the calendar, drawn the way it looks there.
+export struct Press {
+    text: string, // "Save", or a time
+    more: string, // the name after a time
+    bin: bool, // it's the trash can
+}
+
+// Should it also change in the user's own calendar? And the line that stays on top while they do it there.
+export global Ask {
+    in property <string> title; // "Update it in your Google Calendar too?"
+    in property <string> said; // "Saved: Interview"
+    in property <bool> can-undo;
+    in property <[Planned]> rows;
+    in property <int> from; // the paw takes the one on this line,
+    in property <int> to; // and brings it here
+    in property <bool> moves; // or it only pulls it out
+    in property <string> no; // "Not now"
+    in property <string> yes; // "Update it there"
+    in property <int> count; // goes up with every question, so the paw comes in again
+    in property <bool> ready; // a second click right after the first one doesn't count
+    callback answer(bool);
+    callback undo();
+    callback leave(); // TaDock was closed or opened, so it's a no
+
+    in property <int> steps;
+    in property <int> step;
+    in property <string> verb; // "Press"
+    in property <[Press]> presses;
+    in property <string> tail; // "in the calendar"
+    in property <string> ok; // "I saved it"
+    in property <bool> can-open; // a click on what to press opens the page again
+    in property <bool> opens; // it's on its way
+    callback next();
+    callback again();
+    callback stop();
 }
 
 // A box dragged on the screen, and the reminder found in it.
@@ -454,6 +511,7 @@ export global Settings {
     in property <int> heads-up: 2; // 0: off, then 5, 10 and 30 minutes before
     in property <int> again; // 0: never, then every 5 and 15 minutes
     in property <int> look; // 0: like Windows, 1: light, 2: dark
+    in property <int> calendar; // the user's own. 0: none, 1: Google, 2: another one
     in property <int> shelf: 1; // how long things stay. 0: 1 day, 1: 7 days, 2: until they're removed
     in property <bool> case-copies; // picking a case also copies the text
     in property <bool> paw; // a small pin is a paw, and not a cat
@@ -485,6 +543,7 @@ export global Settings {
     callback set-cat(Cat);
     callback name-cat(string);
     callback set-paw(bool);
+    callback set-calendar(int);
     callback set-shelf(int);
     callback set-case-copies(bool);
     callback set-hides(bool);

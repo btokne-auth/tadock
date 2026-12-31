@@ -5,7 +5,7 @@ import "../fonts/Geist-SemiBold.ttf";
 import { Cat, Look } from "look.slint";
 import { CatHead, CatPaws, CatTail, Mood, Turned } from "cat.slint";
 import { Spot, Tools } from "parts.slint";
-import { Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Folder, Picker, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, View } from "data.slint";
+import { Ask, Card, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Names, Past, Folder, Picker, Planned, Press, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, View } from "data.slint";
 import { ListScreen } from "list.slint";
 import { HistoryScreen } from "history.slint";
 import { EditScreen } from "edit.slint";
@@ -13,21 +13,24 @@ import { CaseScreen, SnippetScreen, SnippetsScreen } from "drawer.slint";
 import { ShelfScreen, TextScreen } from "shelf.slint";
 import { ConvertScreen, DropCard, MadeCard, MakingCard, ProblemCard } from "convert.slint";
 import { AimCard, DueCard, MissedCard, SaidCard, SettingsScreen, SnappedCard } from "cards.slint";
+import { AskCard, GuideLine } from "ask.slint";
 import { NotePage } from "note.slint";
 import { Banner, NoticesScreen } from "notices.slint";
 import { PenColours, PinList, PinMode, Pinned } from "pin.slint";
 import { SavingScreen } from "saving.slint";
 import { TourScreen } from "tour.slint";
 
-export { Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, NotePage, Past, Folder, Picker, PenColours, PinList, PinMode, Pinned, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, Turned, View }
+export { Ask, Card, Cat, Convert, DayCell, Dropped, Heard, History, Item, Kept, LetterCase, Look, Names, NotePage, Past, Folder, Picker, PenColours, PinList, PinMode, Pinned, Planned, Press, Reminders, Saving, Settings, Shelf, Shelved, Sign, Snap, Snippet, Snippets, Thing, Tour, Turned, View }
 
 // nap: only the cat. rest: the pill. open (the list), history, edit, settings, notices (a page of the settings), saving
 // (where new files go), tour ("How to use"), snippets, snippet (adding or changing one), case, convert, shelf and text
 // (one from the shelf) take the keyboard.
 // due, missed and said are cards that come up by themselves, and never take it.
+// ask: a question about the user's own calendar, which waits for an answer. guide: the line on top while they change
+// something there.
 // aim: a box is being dragged on the screen. snapped: what was found in it.
 // dropped: a file is over the cat. making, made and problem: a new file is on its way, is there, or isn't.
-export enum Mode { nap, rest, open, history, edit, settings, notices, saving, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, aim, snapped, dropped, making, made, problem }
+export enum Mode { nap, rest, open, history, edit, settings, notices, saving, tour, snippets, snippet, case, convert, shelf, text, due, missed, said, ask, guide, aim, snapped, dropped, making, made, problem }
 
 // One row per mode, from the table in DESIGN.md.
 struct Shape {
@@ -73,12 +76,15 @@ export component TaDock inherits Window {
     // The panel is open, but another window has the keyboard: for a moment after something was copied,
     // while the text for a new snippet is copied from there, or while a file is dragged from there.
     in-out property <bool> aside;
+    // The question about the calendar was there while the user did something else.
+    in-out property <bool> left-alone;
+    changed aside => { if (aside && mode == Mode.ask) { left-alone = true; } }
     out property <bool> takes-keys: !aside && (mode == Mode.open || mode == Mode.history || mode == Mode.edit || mode == Mode.settings || mode == Mode.notices || mode == Mode.saving
         || mode == Mode.tour
         || mode == Mode.snippets || mode == Mode.snippet || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf
-        || mode == Mode.text || (mode == Mode.made && Convert.renaming));
+        || mode == Mode.text || mode == Mode.ask || (mode == Mode.made && Convert.renaming));
     // These stay open next to other windows.
-    out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert;
+    out property <bool> stays-open: mode == Mode.snippet || mode == Mode.convert || mode == Mode.ask;
     property <bool> with-tools: mode == Mode.open || mode == Mode.history || mode == Mode.snippets || mode == Mode.case || mode == Mode.convert || mode == Mode.shelf;
     out property <bool> small: mode == Mode.nap || mode == Mode.rest;
     // The panel isn't as large as it will be. A field can still be outside of it then, and as soon as the mouse
@@ -116,7 +122,10 @@ export component TaDock inherits Window {
         mode = screen;
     }
     public function open() {
-        if (root.stays-open) {
+        if (mode == Mode.ask) {
+            Ask.leave();
+            root.open-list();
+        } else if (root.stays-open) {
             aside = false; // it was still open
         } else if (Snippets.unfinished) {
             Snippets.unfinished = false;
@@ -193,6 +202,7 @@ export component TaDock inherits Window {
     public function resume-edit() { edit.resume(); }
     public function fold() {
         menu = false;
+        if (mode == Mode.ask || mode == Mode.guide) { Ask.leave(); }
         if (!small) {
             root.clear-focus-now();
             mode = Mode.rest; // then back to sleep, if nothing is late
@@ -231,19 +241,21 @@ export component TaDock inherits Window {
         : mode == Mode.due ? { w: due.full-w, h: due.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.snapped ? { w: 392px, h: 122px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
         : mode == Mode.missed ? { w: 392px, h: 146px, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
-        : { w: mode == Mode.said ? said.full-w : 384px, h: mode == Mode.said ? said.full-h : 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
+        : mode == Mode.ask ? { w: 392px, h: ask.full-h, r: 24px, top: 52px, cat: 76px, cat-x: 20px, cat-y: -42px, tail: 0.95 }
+        : { w: mode == Mode.said ? said.full-w : mode == Mode.guide ? guide.full-w : 384px, h: mode == Mode.said ? said.full-h : 44px, r: 22px, top: 34px, cat: 50px, cat-x: 20px, cat-y: -27px, tail: 0.48 };
 
     property <bool> near: cat-area.has-hover || panel-area.has-hover || above-area.has-hover || on-banner;
     property <bool> stays: near || menu || sliding || Reminders.peek;
     property <bool> copied: (mode == Mode.snippets && Snippets.copied) || (mode == Mode.case && LetterCase.copied);
     property <Mood> mood: mode == Mode.said || mode == Mode.snapped || mode == Mode.making || mode == Mode.made || mode == Mode.history || mode == Mode.shelf || mode == Mode.text || copied ? Mood.happy
-        : mode == Mode.dropped || (mode == Mode.convert && Convert.over) ? Mood.curious
+        : mode == Mode.dropped || mode == Mode.ask || (mode == Mode.convert && Convert.over) ? Mood.curious
         : mode == Mode.problem ? Mood.worried
         : small && watches ? Mood.curious
         : small && !Reminders.late && !Reminders.peek ? Mood.asleep : Mood.awake;
 
     changed mode => {
         if (Settings.learning != 0 && mode != Mode.settings) { Settings.learn(0); }
+        if (mode == Mode.ask) { left-alone = aside; }
         other-screen();
     }
     changed stays => { if (stays && mode == Mode.nap) { mode = Mode.rest; } }
@@ -262,7 +274,7 @@ export component TaDock inherits Window {
     }
     Timer {
         interval: 15s;
-        running: takes-keys;
+        running: takes-keys && mode != Mode.ask;
         triggered => { look-again(); }
     }
     Timer {
@@ -306,8 +318,9 @@ export component TaDock inherits Window {
     property <float> to-x: (seen-x - cat-x - cat-w / 2) / 1px;
     property <float> to-y: (seen-y - cat-y - cat-w * 0.45) / 1px;
     property <float> far: max(24, sqrt(to-x * to-x + to-y * to-y));
-    out property <float> look-x: watches && !Look.calm ? to-x / far : 0;
-    out property <float> look-y: watches && !Look.calm ? to-y / far : 0;
+    // During the question it watches what the paw does.
+    out property <float> look-x: mode == Mode.ask ? 1 : watches && !Look.calm ? to-x / far : 0;
+    out property <float> look-y: mode == Mode.ask ? 1 : watches && !Look.calm ? to-y / far : 0;
     animate look-x, look-y { duration: 90ms; easing: ease-out; }
 
     // A click on the soft shadow counts as a click outside.
@@ -482,6 +495,16 @@ export component TaDock inherits Window {
                 on: mode == Mode.said;
                 x: 0px; y: 0px; width: said.full-w; height: said.full-h;
                 said := SaidCard { }
+            }
+            Screen {
+                on: mode == Mode.ask;
+                x: 0px; y: 0px; width: 392px; height: ask.full-h;
+                ask := AskCard { on: mode == Mode.ask; }
+            }
+            Screen {
+                on: mode == Mode.guide;
+                x: 0px; y: 0px; width: guide.full-w; height: 44px;
+                guide := GuideLine { on: mode == Mode.guide; }
             }
             Screen {
                 on: mode == Mode.aim;

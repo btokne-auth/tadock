@@ -2,6 +2,7 @@
 //!
 //! There is no Windows code in here, so the pictures example can run it with a made-up clock.
 
+use crate::calendar::{Of, Planner};
 use crate::convert::{Converter, News, Why, Zone, name};
 use crate::drawer::Drawer;
 use crate::history::History;
@@ -11,8 +12,8 @@ use crate::saving::Saving;
 use crate::shelf::{self, LONGEST_NAME, Load, OPENING, Put, SORRY, Shelf, in_short as named, own_name};
 use crate::viewer::{Source, Viewer};
 use crate::{
-    Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode, Picker,
-    Reminders, Settings, Shelf as Screen, Snap, TaDock,
+    Ask, Card, Cat, DayCell, Dropped, Heard as Shown, History as Finished, Item, LetterCase, Look, Mode,
+    Picker, Reminders, Settings, Shelf as Screen, Snap, TaDock,
 };
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
@@ -20,11 +21,13 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
+use tadock_core::calendar::Event;
 use tadock_core::convert::{Kind, Way};
 use tadock_core::pinned::{Pen, pens_in_words, read_pens, too_many_pins};
 use tadock_core::snap::{Found, Piece, find, find_again};
 use tadock_core::sound::{Hold, Own, Part};
 use tadock_core::store::{About, Draft, Reminder, Shelved, Store, Ticked, What};
+use tadock_core::zone;
 use tadock_core::{Day, Heard, Keys, Moment, Repeat, Sound, files, read, reading, say};
 
 /// What the user picks a file for.
@@ -57,6 +60,8 @@ pub const PLAYS: &str = "?plays";
 /// What the computer does for the reminders.
 pub trait Computer {
     fn now(&self) -> Moment;
+    /// The time zone that is picked in Windows.
+    fn zone(&self) -> zone::Zone;
     /// `volume` goes from 0 to 100.
     fn sound(&self, sound: Sound, volume: u32);
     /// False if it didn't work. The user already knows then.
@@ -90,6 +95,8 @@ pub trait Computer {
     fn stop_converting(&self);
     /// Opens a file or a folder with the program that Windows uses for it.
     fn open(&self, path: &Path);
+    /// Is there one for files with this ending?
+    fn has_app_for(&self, ending: &str) -> bool;
     /// Opens a web address in the browser.
     fn open_link(&self, address: &str);
     /// Never on top of another file. If it doesn't work, this says why, for the user.
@@ -125,9 +132,9 @@ pub trait Computer {
     fn text_in(&self, path: &Path) -> Result<String, &'static str>;
     /// The user's Downloads. None if there is no such folder.
     fn downloads(&self) -> Option<PathBuf>;
-    /// Saves a text as a TXT file in this folder, or in Downloads if that isn't there. None if it didn't work.
-    /// The user already knows then.
-    fn save_text(&self, name: &str, text: &str, folder: &Path) -> Option<PathBuf>;
+    /// Saves a text in this folder, or in Downloads if that isn't there. `ending` is the kind of file, like "txt".
+    /// None if it didn't work. The user already knows then.
+    fn save_text(&self, name: &str, ending: &str, text: &str, folder: &Path) -> Option<PathBuf>;
     /// The mouse holds this now, to let it go in another app. TaDock steps aside for it.
     fn pull(&self, load: Load);
     /// Leaves TaDock out of everything that shares or records the screen. False if this Windows can't.
@@ -172,7 +179,7 @@ pub const SAMPLES: [&str; 8] = [
 ];
 
 /// What to do to take something back.
-enum How {
+pub enum How {
     Ticked(Ticked),
     /// Deleted or snoozed. This is how it was before.
     Was(Reminder),
@@ -196,7 +203,7 @@ enum Undo {
 
 impl How {
     /// The reminder that comes back.
-    fn reminder(&self) -> &Reminder {
+    pub fn reminder(&self) -> &Reminder {
         match self {
             How::Ticked(ticked) => &ticked.before,
             How::Was(reminder) => reminder,
@@ -272,12 +279,28 @@ struct Pick {
     /// "Every 31st" stays 31 in a shorter month, as long as the day isn't changed.
     date: Option<u32>,
     about: Option<Source>,
+    /// What is in the user's calendar already, for one that was finished and is done again. Anything else that isn't
+    /// new knows it by itself.
+    calendar: Vec<Event>,
+    /// Its number in the history then.
+    finished: Option<i64>,
     /// The first of the seven days, counted from today.
     first: i32,
     /// The whole month is showing: how many months from this one.
     month: Option<i32>,
     /// Why the typed time can't be used.
     bad: Option<String>,
+}
+
+/// What was saved on the edit screen.
+struct Saved {
+    id: i64,
+    name: String,
+    due: Moment,
+    /// How it was before. None if it's new.
+    before: Option<Reminder>,
+    /// Why its picture couldn't be saved.
+    lost: Option<&'static str>,
 }
 
 pub struct Desk {
@@ -294,6 +317,8 @@ pub struct Desk {
     viewer: Rc<Viewer>,
     /// Where new files go.
     saving: Rc<Saving>,
+    /// The user's own calendar.
+    planner: Rc<Planner>,
     items: Rc<VecModel<Item>>,
     leaving: RefCell<Vec<Leaving>>,
     count: Cell<u32>,
@@ -381,6 +406,7 @@ impl Desk {
             drawer: Drawer::new(ui, store.clone(), computer.clone()),
             converter: Converter::new(ui, computer.clone(), saving.clone()),
             shelf: Shelf::new(ui, store.clone(), computer.clone(), viewer.clone()),
+            planner: Planner::new(ui, store.clone(), computer.clone(), saving.clone()),
             history: History::new(ui, store, computer),
             viewer,
             saving: saving.clone(),
@@ -467,6 +493,17 @@ impl Desk {
             on_save => |desk| desk.save();
             on_delete => |desk| desk.delete();
             on_back => |desk| desk.back();
+            on_name_typed => |desk| desk.show_row();
+            on_use_calendar => |desk| desk.use_calendar();
+            on_forget_calendar => |desk| desk.forget_calendar();
+        );
+        on!(self, ui.global::<Ask>(),
+            on_answer => |desk, yes| desk.answer(yes);
+            on_undo => |desk| desk.undo_question();
+            on_leave => |desk| desk.planner.leave();
+            on_next => |desk| desk.next_step();
+            on_again => |desk| desk.planner.again();
+            on_stop => |desk| desk.stop_steps();
         );
         on!(self, ui.global::<Card>(),
             on_done => |desk| desk.done();
@@ -540,6 +577,7 @@ impl Desk {
             on_set_cat => |desk, cat| desk.set("cat", cat_word(cat));
             on_set_paw => |desk, on| desk.set("small pins", if on { "paw" } else { "cat" });
             on_name_cat => |desk, name| desk.name_cat(&name);
+            on_set_calendar => |desk, which| desk.planner.pick(which);
             on_set_shelf => |desk, days| desk.set("shelf", ["1", "7", "never"][days as usize % 3]);
             on_set_case_copies => |desk, on| desk.set("case", if on { "copies" } else { "shows" });
             on_set_hides => |desk, on| desk.set_hides(on);
@@ -598,6 +636,7 @@ impl Desk {
             "never" => 2,
             _ => 1,
         });
+        self.planner.load_settings();
         settings.set_case_copies(self.setting("case", "shows") == "copies");
         settings.set_paw(self.setting("small pins", "cat") == "paw");
         self.pens.set(read_pens(&self.setting("pens", "")));
@@ -1038,6 +1077,7 @@ impl Desk {
         let hows =
             leaving.iter().map(|leaving| &leaving.how).chain(card).chain(banner.iter().map(|(_, how)| how));
         still.extend(hows.filter_map(|how| Some(how.reminder().about.as_ref()?.value.clone())));
+        still.extend(self.planner.with_undo(|r| r.about.as_ref().map(|about| about.value.clone())).flatten());
         if let Some(Pick { about: Some(Source::Saved(about)), .. }) = &*self.pick.borrow() {
             still.push(about.value.clone());
         }
@@ -1207,9 +1247,17 @@ impl Desk {
             self.take_back(&how);
         } else if let Some(Some(ticked)) = self.saved(self.store.tick(id, self.computer.now())) {
             self.ui().invoke_wag();
-            self.leave(How::Ticked(ticked));
+            if !self.asks_after_done(&ticked) {
+                self.leave(How::Ticked(ticked));
+            }
         }
         self.refresh();
+    }
+
+    /// Done before its time in the user's calendar, so that would still remind them. What repeats goes on there, too.
+    fn asks_after_done(&self, ticked: &Ticked) -> bool {
+        let (of, again) = (Of::Finished(ticked.history), How::Ticked(ticked.clone()));
+        ticked.next.is_none() && self.planner.asks(of, &ticked.before, None, "Done", again)
     }
 
     fn undo_delete(&self, id: i64) {
@@ -1328,8 +1376,13 @@ impl Desk {
         // Its picture is gone after a while, and that's nothing to worry about.
         let gone = |about: &About| about.what == What::Picture && self.viewer.is_lost(about);
         let about = old.about.filter(|about| !gone(about)).map(Source::Saved);
-        let pick =
-            Pick { origin: Origin::History, about, ..Pick::new(None, &old.name, at, Repeat::Once, None) };
+        let pick = Pick {
+            origin: Origin::History,
+            about,
+            calendar: self.planner.known(&old.calendar),
+            finished: Some(id),
+            ..Pick::new(None, &old.name, at, Repeat::Once, None)
+        };
         self.start_pick(pick, &old.note, false);
     }
 
@@ -1449,6 +1502,43 @@ impl Desk {
         screen.set_repeat(name(pick.repeat));
         screen.set_repeats(list(Repeat::ALL.map(name).to_vec()));
         screen.set_repeat_picked(Repeat::ALL.iter().position(|r| *r == pick.repeat).unwrap_or(0) as i32);
+        // A snooze never goes in the calendar.
+        let now = (pick.origin != Origin::Due).then(|| self.preview(pick));
+        self.planner.show_row(now.as_ref());
+    }
+
+    /// The same for only the row about the user's calendar, after the name changed.
+    fn show_row(&self) {
+        let pick = self.pick.borrow();
+        let now = pick.as_ref().filter(|pick| pick.origin != Origin::Due).map(|pick| self.preview(pick));
+        self.planner.show_row(now.as_ref());
+    }
+
+    /// What the edit screen says right now.
+    fn draft(&self, pick: &Pick) -> Draft {
+        let ui = self.ui();
+        let screen = Picker::get(&ui);
+        let name = match screen.get_name().trim() {
+            "" => pick.old_name.clone(),
+            name => name.to_string(),
+        };
+        // A change keeps what it's about, and what is new gets its picture after it's saved.
+        let about = if let Some(Source::Saved(about)) = &pick.about { Some(about.clone()) } else { None };
+        Draft {
+            name,
+            note: screen.get_note().to_string(),
+            due: pick.at,
+            repeat: pick.repeat,
+            date: pick.date,
+            about,
+            calendar: pick.calendar.clone(),
+        }
+    }
+
+    /// The reminder, the way it would be if this was saved.
+    fn preview(&self, pick: &Pick) -> Reminder {
+        let (draft, before) = (self.draft(pick), pick.id.and_then(|id| self.store.get(id).ok()?));
+        before.map_or_else(|| draft.as_new(), |before| before.changed(&draft))
     }
 
     /// Changes what is picked, and shows it. A time that has passed becomes the next one possible.
@@ -1542,69 +1632,178 @@ impl Desk {
         }
     }
 
-    fn save(&self) {
+    /// What is on the edit screen, if it can be saved. If not, that screen says why.
+    fn picked(&self) -> Option<Pick> {
         let now = self.computer.now();
         if self.pick.borrow().as_ref().is_none_or(|p| p.bad.is_some() || p.at <= now) {
-            return self.look_again();
+            self.look_again();
+            return None;
         }
-        let Some(pick) = self.pick.take() else { return };
-        let ui = self.ui();
-        let screen = Picker::get(&ui);
-        let name = match screen.get_name().trim() {
-            "" => pick.old_name.clone(),
-            name => name.to_string(),
+        self.pick.take()
+    }
+
+    /// Saves it. Nothing if that didn't work, and the user already knows then.
+    fn save_picked(&self, pick: Pick) -> Option<Saved> {
+        let draft = self.draft(&pick);
+        let (id, before, lost) = match pick.id {
+            Some(id) => (id, self.saved(self.store.change(id, &draft))?, None),
+            None => {
+                let (id, lost) = self.add_new(&draft, pick.about)?;
+                (id, None, lost)
+            }
         };
-        let note = screen.get_note().to_string();
-        match pick.id {
-            Some(id) if pick.origin == Origin::Due => {
-                let Some(Some(before)) = self.saved(self.store.get(id)) else { return self.card_over() };
-                if (&name, note.trim()) != (&before.name, before.note.as_str()) {
-                    let same = Draft {
-                        name: name.clone(),
-                        note,
-                        due: before.when(),
-                        repeat: before.repeat,
-                        date: Some(before.date),
-                        about: None,
-                    };
-                    self.saved(self.store.change(id, &same));
-                }
-                self.saved(self.store.snooze(id, pick.at));
-                self.say(&name, &soon(pick.at, now), Undo::Due(How::Was(before)));
-            }
-            _ if !matches!(pick.origin, Origin::List | Origin::History | Origin::Due) => {
-                let draft =
-                    Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date, about: None };
-                let undo = if pick.origin == Origin::Snap { Undo::Snap } else { Undo::Dropped };
-                self.add_snap(draft, pick.about, now, undo);
-            }
-            id => {
-                // A change keeps what it's about.
-                let about = if let Some(Source::Saved(about)) = pick.about { Some(about) } else { None };
-                let draft = Draft { name, note, due: pick.at, repeat: pick.repeat, date: pick.date, about };
-                let saved = match id {
-                    Some(id) => self.saved(self.store.change(id, &draft)).map(|_| id),
-                    None => self.saved(self.store.add(&draft)),
-                };
-                if let Some(saved) = saved {
-                    if id.is_none() && pick.origin == Origin::List {
-                        Reminders::get(&ui).set_typed("".into());
-                        self.hear();
-                    }
-                    self.light_up(saved);
-                    ui.invoke_wag();
-                }
-                ui.invoke_open_list();
+        if pick.id.is_none() && pick.origin == Origin::List {
+            Reminders::get(&self.ui()).set_typed("".into());
+            self.hear();
+        }
+        // The new one knows what is in the calendar now, so the old one doesn't anymore.
+        if let Some(old) = pick.finished.filter(|_| !pick.calendar.is_empty()) {
+            self.saved(self.store.set_finished_calendar(old, &[]));
+        }
+        Some(Saved { id, name: draft.name, due: draft.due, before, lost })
+    }
+
+    fn save(&self) {
+        let Some(pick) = self.picked() else { return };
+        if pick.origin == Origin::Due {
+            return self.snooze_picked(&pick);
+        }
+        let from = pick.origin;
+        let saved = self.save_picked(pick);
+        let ui = self.ui();
+        if !matches!(from, Origin::List | Origin::History) {
+            // The small card says what it is now, with Undo. If it couldn't be saved, there's nothing to say.
+            let Some(saved) = saved else { return self.card_over() };
+            let undo = if from == Origin::Snap { Undo::Snap(saved.id) } else { Undo::Dropped(saved.id) };
+            return self.say_added(&saved, undo);
+        }
+        if let Some(saved) = saved {
+            self.light_up(saved.id);
+            ui.invoke_wag();
+            if let Some(before) = saved.before
+                && let Some(Some(after)) = self.saved(self.store.get(saved.id))
+                && self.planner.asks(
+                    Of::Waiting(saved.id),
+                    &before,
+                    Some(&after),
+                    "Saved",
+                    How::Was(before.clone()),
+                )
+            {
+                return self.refresh();
             }
         }
+        ui.invoke_open_list();
+    }
+
+    /// "Snooze until". Its name and its text can change, too.
+    fn snooze_picked(&self, pick: &Pick) {
+        let before = pick.id.and_then(|id| self.saved(self.store.get(id))?);
+        let Some(before) = before else { return self.card_over() };
+        let Draft { name, note, .. } = self.draft(pick);
+        if (&name, note.trim()) != (&before.name, before.note.as_str()) {
+            let same = Draft {
+                note,
+                repeat: before.repeat,
+                date: Some(before.date),
+                ..Draft::new(&name, before.when())
+            };
+            self.saved(self.store.change(before.id, &same));
+        }
+        self.saved(self.store.snooze(before.id, pick.at));
+        self.say(&name, &soon(pick.at, self.computer.now()), Undo::Due(How::Was(before)));
     }
 
     fn delete(&self) {
         let id = self.pick.take().and_then(|p| p.id);
         if let Some(Some(gone)) = id.and_then(|id| self.saved(self.store.remove(id))) {
+            if self.planner.asks(Of::Gone, &gone, None, "Deleted", How::Was(gone.clone())) {
+                return self.refresh();
+            }
             self.leave(How::Was(gone));
         }
         self.ui().invoke_open_list();
+    }
+
+    // The user's own calendar
+
+    /// The button on its row. The reminder is saved first, so nothing gets lost without internet.
+    fn use_calendar(&self) {
+        let Some(pick) = self.picked() else { return };
+        let ui = self.ui();
+        let saved = self.save_picked(pick);
+        self.snapped.take(); // its card doesn't come back after this
+        let reminder = saved.as_ref().and_then(|saved| self.saved(self.store.get(saved.id))?);
+        if let (Some(saved), Some(reminder)) = (saved, reminder) {
+            self.light_up(saved.id);
+            ui.invoke_wag();
+            self.refresh();
+            if let Some(why) = saved.lost {
+                self.no_picture(&saved.name, why);
+            }
+            if self.planner.start(saved.id, &reminder) {
+                return;
+            }
+        }
+        ui.invoke_open_list();
+    }
+
+    /// The user says that it isn't in there, so "Add" is back.
+    fn forget_calendar(&self) {
+        if let Some(pick) = self.pick.borrow_mut().as_mut() {
+            pick.calendar.clear();
+            if let Some(id) = pick.id {
+                self.saved(self.store.set_calendar(id, &[]));
+            }
+            if let Some(id) = pick.finished {
+                self.saved(self.store.set_finished_calendar(id, &[]));
+            }
+        }
+        self.show_row();
+    }
+
+    /// The answer to "Update it in your calendar too?"
+    fn answer(&self, yes: bool) {
+        if yes && self.planner.yes() {
+            return;
+        }
+        // Back to the list, like after saving anything else. But not if the user went on with something else
+        // meanwhile.
+        let ui = self.ui();
+        let busy = ui.get_left_alone();
+        self.planner.leave();
+        self.clean_up(); // the picture of what was deleted
+        if busy {
+            ui.set_mode(Mode::Rest);
+            self.show_cards();
+        } else {
+            ui.invoke_open_list();
+        }
+    }
+
+    /// Undo on the question. The calendar was never touched.
+    fn undo_question(&self) {
+        let Some(how) = self.planner.undo() else { return };
+        self.take_back(&how);
+        self.light_up(how.reminder().id);
+        self.refresh();
+        self.ui().invoke_open_list();
+    }
+
+    /// "I saved it": shows the next step, or that it's all done.
+    fn next_step(&self) {
+        if let Some((name, said)) = self.planner.next() {
+            self.clean_up();
+            self.show_said(&name, &said, None);
+        }
+    }
+
+    /// The x on the line.
+    fn stop_steps(&self) {
+        self.planner.leave();
+        self.clean_up();
+        self.ui().set_mode(Mode::Rest);
+        self.show_cards();
     }
 
     fn back(&self) {
@@ -1627,6 +1826,8 @@ impl Desk {
         match self.ui().get_mode() {
             Mode::Edit if self.viewer.leave() => {}
             Mode::Edit => self.back(),
+            Mode::Ask => self.answer(false),
+            Mode::Guide => {}
             Mode::Settings => self.ui().invoke_open_list(),
             Mode::Notices => self.ui().set_mode(Mode::Settings),
             Mode::Saving => self.saving.back(),
@@ -1675,9 +1876,12 @@ impl Desk {
         self.due.borrow_mut().retain(late);
         self.missed.borrow_mut().retain(late);
         let ui = self.ui();
-        match ui.get_mode() {
+        // What is due comes first, and then the question about the calendar or the line for it is back.
+        let mode = ui.get_mode();
+        let free = matches!(mode, Mode::Nap | Mode::Rest | Mode::Ask | Mode::Guide);
+        match mode {
             Mode::Due => self.show_due(),
-            Mode::Nap | Mode::Rest if !self.missed.borrow().is_empty() => {
+            _ if free && !self.missed.borrow().is_empty() => {
                 let ids = self.missed.borrow();
                 let names: Vec<String> =
                     ids.iter().filter_map(|id| Some(self.store.get(*id).ok()??.name)).collect();
@@ -1687,7 +1891,8 @@ impl Desk {
                 ui.set_menu(false);
                 ui.set_mode(Mode::Missed);
             }
-            Mode::Nap | Mode::Rest if !self.due.borrow().is_empty() => self.show_due(),
+            _ if free && !self.due.borrow().is_empty() => self.show_due(),
+            Mode::Nap | Mode::Rest if self.planner.show() => {}
             Mode::Nap | Mode::Rest => self.converter.show_card(),
             _ => {}
         }
@@ -1702,7 +1907,7 @@ impl Desk {
         let ui = self.ui();
         let (card, mode) = (Card::get(&ui), ui.get_mode());
         // At rest, the large card comes up. The others are over in a few seconds, and then it does, too.
-        let at_rest = matches!(mode, Mode::Nap | Mode::Rest | Mode::Due);
+        let at_rest = matches!(mode, Mode::Nap | Mode::Rest | Mode::Due | Mode::Ask | Mode::Guide);
         let busy = !at_rest && !matches!(mode, Mode::Said | Mode::Aim | Mode::Dropped);
         if !busy {
             self.banner_undo.take();
@@ -1875,25 +2080,42 @@ impl Desk {
 
     /// The small card that says what happened, with Undo.
     fn say(&self, name: &str, said: &str, undo: Undo) {
+        self.show_said(name, said, Some(undo));
+    }
+
+    fn show_said(&self, name: &str, said: &str, undo: Option<Undo>) {
         let ui = self.ui();
         let card = Card::get(&ui);
         card.set_said_name(name.into());
         card.set_said(said.into());
         card.set_said_sorry("".into());
-        *self.undo.borrow_mut() = Some(undo);
+        card.set_can_undo(undo.is_some());
+        *self.undo.borrow_mut() = undo;
+        self.answered();
+        self.refresh();
+        ui.set_mode(Mode::Said);
+        ui.invoke_wag();
+    }
+
+    /// The one on the card of what is due got its answer.
+    fn answered(&self) {
         if let Some(id) = self.on_card.take() {
             self.due.borrow_mut().retain(|other| *other != id);
             self.viewer.card_over();
         }
-        self.refresh();
-        ui.set_mode(Mode::Said);
-        ui.invoke_wag();
     }
 
     fn done(&self) {
         let now = self.computer.now();
         let Some(id) = self.on_card.get() else { return self.card_over() };
         let Some(Some(ticked)) = self.saved(self.store.tick(id, now)) else { return self.card_over() };
+        // It was moved to an earlier time, and the calendar still has the old one.
+        if self.asks_after_done(&ticked) {
+            self.answered();
+            self.ui().set_aside(true); // the card never had the keyboard
+            self.refresh();
+            return self.show_cards(); // something else may be due, too
+        }
         let said = ticked.next.map_or("Done".into(), |next| format!("Next: {}", soon(next, now)));
         let name = ticked.before.name.clone();
         self.say(&name, &said, Undo::Due(How::Ticked(ticked)));
@@ -2015,26 +2237,25 @@ impl Desk {
                 Source::Snap(words_of(&found.text)),
             ))
         });
-        match draft {
-            Some((draft, about)) => self.add_snap(draft, Some(about), now, Undo::Snap),
-            None => self.edit_snap(),
+        let Some((draft, about)) = draft else { return self.edit_snap() };
+        if let Some((id, lost)) = self.add_new(&draft, Some(about)) {
+            let saved = Saved { id, name: draft.name, due: draft.due, before: None, lost };
+            self.say_added(&saved, Undo::Snap(id));
         }
     }
 
-    /// Adds a reminder for a snap, or for something that was dropped or is on the shelf. The picture is saved after
-    /// it, so whatever happens to that, the reminder is there.
-    fn add_snap(&self, mut draft: Draft, about: Option<Source>, now: Moment, undo: fn(i64) -> Undo) {
-        let picture = match about {
-            Some(Source::Saved(about)) => {
-                draft.about = Some(about);
-                None
-            }
-            picture => picture,
-        };
-        let Some(id) = self.saved(self.store.add(&draft)) else { return };
+    /// Adds a reminder. Its picture is saved after it, so whatever happens to that, the reminder is there. Gives back
+    /// its number, and why there's no picture if that didn't work.
+    fn add_new(&self, draft: &Draft, about: Option<Source>) -> Option<(i64, Option<&'static str>)> {
+        let id = self.saved(self.store.add(draft))?;
+        let picture = about.filter(|about| !matches!(about, Source::Saved(_)));
         let kept = picture.map(|picture| self.keep_picture(id, &draft.name, picture));
-        self.say(&draft.name, &soon(draft.due, now), undo(id));
-        if let Some(Err(why)) = kept {
+        Some((id, kept.and_then(Result::err)))
+    }
+
+    fn say_added(&self, saved: &Saved, undo: Undo) {
+        self.say(&saved.name, &soon(saved.due, self.computer.now()), undo);
+        if let Some(why) = saved.lost {
             self.say_lost(why);
         }
     }
@@ -2070,8 +2291,13 @@ impl Desk {
         if still && self.ui().get_mode() == Mode::Said {
             self.say_lost(why);
         } else {
-            self.computer.trouble(&format!("“{}” is there, but without its picture. {why}", reminder.name));
+            self.no_picture(&reminder.name, why);
         }
+    }
+
+    /// The same as a message, for when there's no card that could say it.
+    fn no_picture(&self, name: &str, why: &str) {
+        self.computer.trouble(&format!("“{name}” is there, but without its picture. {why}"));
     }
 
     /// A picture that `Viewer` asked for is here. None if it can't be read.
@@ -2363,7 +2589,8 @@ impl Desk {
     /// "Remind me" in the list of a pin, which stays on the screen. The picture of a snap is the last snap now.
     pub fn remind_pin(&self, what: &Reminded) {
         let ui = self.ui();
-        if !ui.get_small() && ui.get_mode() != Mode::Due {
+        // What waits for an answer comes back after this.
+        if !ui.get_small() && !matches!(ui.get_mode(), Mode::Due | Mode::Ask | Mode::Guide) {
             ui.invoke_fold();
         }
         // What is due still waits for an answer, so it comes back after this.
@@ -2473,6 +2700,8 @@ impl Pick {
             repeat,
             date,
             about: None,
+            calendar: Vec::new(),
+            finished: None,
             first: 0,
             month: None,
             bad: None,

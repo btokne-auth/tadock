@@ -152,12 +152,34 @@ component AboutLine inherits Rectangle {
     }
 }
 
+// The user's own calendar: what TaDock put in there for this one, and a button to make both the same.
+component PlannedLine inherits Rectangle {
+    property <bool> known: Picker.calendar-line != "";
+    height: known ? 55px : 45px;
+    Line { x: 14px; y: 0px; width: parent.width - 28px; }
+    Icon { x: 12px; y: 1px + (parent.height - 19px) / 2; size: 18px; tint: Look.muted; commands: Drawings.calendar; }
+    Text { x: 39px; y: known ? 9px : 1px; height: known ? 20px : 44px; text: Picker.calendar; color: Look.text; font-size: 15px; font-weight: 500; vertical-alignment: center; }
+    if known: Text { x: 39px; y: 29px; width: button.x - 48px; height: 17px; text: Picker.calendar-line; color: Look.muted; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    button := Button {
+        x: parent.width - self.width - (known ? 37px : 7px); y: 1px + (parent.height - 31px) / 2; width: self.min-width; height: 30px;
+        visible: Picker.calendar-button != "";
+        radius: 8px;
+        pad: 11px;
+        text: Picker.calendar-button;
+        icon: Drawings.out;
+        off: Picker.bad;
+        clicked => { Picker.use-calendar(); }
+    }
+    if known: IconButton { x: parent.width - 36px; y: button.y; width: 30px; height: 30px; size: 16px; tint: Look.muted; icon: Drawings.clear; clicked => { Picker.forget-calendar(); } }
+}
+
 component Calendar inherits Rectangle {
     in property <length> room; // how tall this can get on this screen
     in property <bool> grows; // the panel isn't that large yet
-    // What is in the box with the note: a picture above it, or a line below it.
+    // What is in the box with the note: a picture above it, and one or two lines below it.
     property <length> above: Picker.view.open && !Picker.beside ? Picker.view.h + 24px : 0px;
-    property <length> below: Picker.thing.sign != Sign.nothing ? 45px : 0px;
+    property <length> planned: Picker.calendar == "" ? 0px : Picker.calendar-line == "" ? 45px : 55px;
+    property <length> below: (Picker.thing.sign != Sign.nothing ? 45px : 0px) + planned;
     property <length> without-note: (Picker.whole-month ? 254px + 32px * weeks : 390px) + above + below;
     property <length> note-h: note.full-h;
     property <length> grow: note-h - 38px + above + below;
@@ -194,11 +216,13 @@ component Calendar inherits Rectangle {
             hint: "Name"; label: "Name";
             size: 17px; weight: 600; spacing: -0.17px;
             text <=> Picker.name;
+            edited => { Picker.name-typed(); }
             accepted => { Picker.save(); }
         }
         Line { x: 14px; y: 41px; width: parent.width - 28px; }
         if above > 0px: Mat { x: 8px; y: 50px; width: parent.width - 16px; view: Picker.view; opens: true; look => { Picker.look(); } }
-        if below > 0px: AboutLine { y: parent.height - 45px; }
+        if Picker.thing.sign != Sign.nothing: AboutLine { y: parent.height - 45px - planned; }
+        if planned > 0px: PlannedLine { y: parent.height - planned; }
         note := Note {
             x: 0px; y: 42px + above; width: parent.width; height: note-h;
             hint: "Add a note"; label: "Note";

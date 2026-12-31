@@ -20,7 +20,7 @@ use crate::reminders::{Computer as _, Desk, Wish};
 use crate::shelf::Load;
 use crate::show::{Answer, SHOWN};
 use crate::turned::turned;
-use crate::{Look, Mode, Settings, Snap, TaDock, Turned, drag, drop};
+use crate::{Ask, Look, Mode, Settings, Snap, TaDock, Turned, drag, drop};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Clipboard, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError};
@@ -606,6 +606,10 @@ impl Notch {
                 self.show_or_hide();
             }
         }
+        // The line that says what to press also shows if the browser takes the whole screen.
+        if self.ui.get_mode() == Mode::Guide && !self.asked.replace(true) && self.full_screen.hides_it() {
+            self.show_or_hide();
+        }
         let in_use = self.ui.get_takes_keys() || self.ui.get_menu();
         if in_use == self.in_use.replace(in_use) {
             return;
@@ -624,7 +628,9 @@ impl Notch {
                 }
             } else {
                 let before = self.app_before.replace(null_mut());
-                if GetForegroundWindow() == self.hwnd && !before.is_null() {
+                // The calendar opens right now. Windows only lets it come to the front if TaDock is there until then.
+                let opens = self.ui.get_mode() == Mode::Guide && self.ui.global::<Ask>().get_opens();
+                if GetForegroundWindow() == self.hwnd && !before.is_null() && !opens {
                     SetForegroundWindow(before);
                 }
             }
@@ -747,8 +753,11 @@ impl Notch {
         self.come_back();
         let front = unsafe { GetForegroundWindow() };
         let before = if front == self.hwnd { self.app_before.get() } else { front };
-        if !self.ui.get_small() {
-            self.ui.invoke_fold();
+        match self.ui.get_mode() {
+            // What waits for an answer comes back after this.
+            Mode::Ask | Mode::Guide => self.ui.set_mode(Mode::Rest),
+            _ if !self.ui.get_small() => self.ui.invoke_fold(),
+            _ => {}
         }
         // Two frames after hiding, TaDock is out of the picture. The sleep is for computers that don't wait.
         let hid = Instant::now();
